@@ -43,7 +43,9 @@ pub use create::{clone_repository, init_repository, repository_url};
 pub use diff::{Diff, commit_diff, diff};
 pub use discard::{Trash, discard};
 pub use discovery::{RepositoryScan, scan_repositories};
-pub use environment::{CAN_CANCEL_COMMIT, find_program, launch, prepare as prepare_environment};
+pub use environment::{
+    CAN_CANCEL_COMMIT, find_program, launch, prepare as prepare_environment, program_command,
+};
 pub use git::{GitError, git_version, set_git_program};
 pub use history::{Commit, CommitDetails, Log, Ref, RefKind, details, log};
 pub use hunk::{Hunk, Span, discard_hunk, hunks, stage_hunk, unstage_hunk};

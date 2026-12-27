@@ -91,7 +91,8 @@ cargo test -p gitok-core --test agents -- --ignored --nocapture
 | `crates/gitok-app/src/components.rs` | Bagian tampilan yang tidak mengenal keadaan aplikasi |
 | `crates/gitok-app/src/theme.rs` | Ukuran teks, jarak, dan arti setiap warna. Tesnya memeriksa kontras di kedua tema |
 | `crates/gitok-app/src/motion.rs` | Durasi gerak, dan latar untuk yang ditunjuk, ditekan, atau dipilih |
-| `scripts` | Pembuatan paket rilis |
+| `scripts` | Pembuatan paket rilis untuk macOS, Windows, dan Linux |
+| `packaging/linux` | Berkas Flatpak dan metadata desktop Linux |
 
 Alasan di balik susunan ini ada di [keputusan arsitektur](keputusan.md). Siapa
 memiliki apa, dan cara menambah operasi baru, dijelaskan di [arsitektur](arsitektur.md).

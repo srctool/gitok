@@ -1903,7 +1903,7 @@ checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
 
 [[package]]
 name = "gitok-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gitok-core",
  "gpui-kit",
@@ -1922,7 +1922,7 @@ dependencies = [
 
 [[package]]
 name = "gitok-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "libc",
  "notify",

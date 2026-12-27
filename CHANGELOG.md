@@ -8,6 +8,10 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ## Belum dirilis
 
+## [0.2.1] - 2026-12-27
+
+Gitok kini tersedia untuk Windows dan Linux, selain macOS. Halaman rilis memuat installer, paket portable, dan paket update untuk sistem itu.
+
 ## [0.2.0] - 2026-12-27
 
 Fondasi Smart Submodule Sync: Gitok menyusun rencana commit pointer dan push dari submodule terdalam sampai repo induk. Tampilan dan tombolnya menyusul.

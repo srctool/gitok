@@ -73,6 +73,20 @@ pub(crate) fn no_file_manager(folder: &Path) -> Option<String> {
     is_missing.then(|| "xdg-open was not found. Install xdg-utils to open folders.".to_owned())
 }
 
+/// Buka folder di pengelola file host. Dipakai di Flatpak, karena portal sistem
+/// di dalam sandbox tidak selalu melihat folder repo.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub(crate) fn reveal(folder: &Path) -> Result<(), String> {
+    if let Some(reason) = no_file_manager(folder) {
+        return Err(reason);
+    }
+    let program = gitok_core::find_program("xdg-open")
+        .ok_or_else(|| "xdg-open was not found. Install xdg-utils to open folders.".to_owned())?;
+    let mut command = gitok_core::program_command(program);
+    command.arg(folder);
+    gitok_core::launch(command).map_err(|error| error.to_string())
+}
+
 #[cfg(target_os = "macos")]
 mod system {
     use std::{path::Path, process::Command};
@@ -282,7 +296,7 @@ mod system {
             command.arg(program);
             command
         } else {
-            Command::new(program)
+            gitok_core::program_command(program)
         };
         command
             .args(

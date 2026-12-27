@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>local.gitok</id>
+  <name>Gitok</name>
+  <summary>Git client for repositories and submodules</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <description>
+    <p>
+      Gitok opens one project or a workspace of repositories, including nested
+      submodules, and keeps Git operations visible while you work.
+    </p>
+  </description>
+  <launchable type="desktop-id">local.gitok.desktop</launchable>
+  <url type="homepage">https://github.com/srctool/gitok</url>
+  <provides>
+    <binary>gitok</binary>
+  </provides>
+</component>

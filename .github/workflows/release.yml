@@ -1,12 +1,15 @@
-# Rilis dibuat setelah CI di main lulus, hanya bila versi di Cargo.toml belum
-# punya GitHub Release. Commit biasa tidak menerbitkan apa pun. Tag dibuat
-# bersama rilisnya, jangan di-push sendiri.
+# Rilis dibuat setelah CI di main lulus, bila versi di Cargo.toml belum punya
+# kesepuluh paket. Rilis yang terbit tanpa paket itu dilengkapi, tanpa
+# mengganti berkas yang sudah ada. Tag dibuat bersama rilisnya, jangan di-push
+# sendiri.
 name: Release
 
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +35,7 @@ jobs:
     name: Prepare
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'release' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -45,8 +49,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-      - name: Check whether this version still needs a release
+          ref: >-
+            ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha
+             || github.event_name == 'release' && github.event.release.tag_name
+             || github.sha }}
+          fetch-depth: 0
+      - name: Check whether this version still needs packages
         id: release
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -54,16 +62,64 @@ jobs:
             echo "Version must be X.Y.Z, got: $version" >&2
             exit 1
           fi
+          if [ "${{ github.event_name }}" = release ] &&
+             [ "${{ github.event.release.tag_name }}" != "v$version" ]; then
+            echo "Release tag ${{ github.event.release.tag_name }} does not match Cargo.toml $version." >&2
+            exit 1
+          fi
+
           sha=$(git rev-parse HEAD)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          if gh release view "v$version" >/dev/null 2>&1; then
-            echo "v$version already exists; skip packaging."
-            echo "needed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "v$version is new; pack and publish."
-            echo "needed=true" >> "$GITHUB_OUTPUT"
+
+          expected="
+          Gitok-$version-macos-universal.zip
+          Gitok-$version-macos-universal.dmg
+          Gitok-$version-windows-x64.zip
+          Gitok-$version-windows-x64-portable.zip
+          Gitok-$version-windows-x64-setup.exe
+          Gitok-$version-linux-x86_64.tar.gz
+          Gitok-$version-linux-x86_64.AppImage
+          Gitok-$version-linux-amd64.deb
+          Gitok-$version-linux-x86_64.rpm
+          Gitok-$version-linux-x86_64.flatpak
+          "
+          assets=""
+          if gh release view "v$version" --json assets --jq '.assets[].name' > assets.txt 2>/dev/null; then
+            assets=$(cat assets.txt)
           fi
+          present=0
+          missing=0
+          for name in $expected; do
+            if printf '%s\n' "$assets" | grep -Fxq "$name"; then
+              present=$((present + 1))
+            else
+              missing=$((missing + 1))
+            fi
+          done
+
+          if [ "$missing" -eq 0 ]; then
+            echo "v$version already has every package; skip packaging."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$present" -ne 0 ]; then
+            echo "v$version already has a package. Do not replace published release contents." >&2
+            exit 1
+          fi
+
+          git fetch --tags --force origin
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            tag_sha=$(git rev-list -n 1 "v$version")
+            if [ "$tag_sha" != "$sha" ]; then
+              echo "Tag v$version points at $tag_sha, not $sha." >&2
+              echo "Delete the empty release and tag, then publish again from this commit." >&2
+              exit 1
+            fi
+          fi
+
+          echo "v$version still needs its release packages."
+          echo "needed=true" >> "$GITHUB_OUTPUT"
 
   macos:
     name: macOS
@@ -85,7 +141,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos
-          path: dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal.zip
+          path: |
+            dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal.zip
+            dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal.dmg
           if-no-files-found: error
           retention-days: 3
 
@@ -102,19 +160,62 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $installer
+          $setup = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Inno Setup installer exited with $($setup.ExitCode)" }
       - name: Package
         shell: pwsh
         run: ./scripts/package-windows.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows
-          path: dist/Gitok-${{ needs.prepare.outputs.version }}-windows-x64.zip
+          path: |
+            dist/Gitok-${{ needs.prepare.outputs.version }}-windows-x64.zip
+            dist/Gitok-${{ needs.prepare.outputs.version }}-windows-x64-portable.zip
+            dist/Gitok-${{ needs.prepare.outputs.version }}-windows-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  linux:
+    name: Linux
+    needs: prepare
+    if: needs.prepare.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential cmake pkg-config \
+            libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libfreetype-dev \
+            rpm flatpak flatpak-builder desktop-file-utils elfutils
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - name: Package
+        run: ./scripts/package-linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux
+          path: |
+            dist/Gitok-${{ needs.prepare.outputs.version }}-linux-x86_64.tar.gz
+            dist/Gitok-${{ needs.prepare.outputs.version }}-linux-x86_64.AppImage
+            dist/Gitok-${{ needs.prepare.outputs.version }}-linux-amd64.deb
+            dist/Gitok-${{ needs.prepare.outputs.version }}-linux-x86_64.rpm
+            dist/Gitok-${{ needs.prepare.outputs.version }}-linux-x86_64.flatpak
           if-no-files-found: error
           retention-days: 3
 
   publish:
     name: Publish
-    needs: [prepare, macos, windows]
+    needs: [prepare, macos, windows, linux]
     if: needs.prepare.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -124,14 +225,29 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Create the GitHub release
+      - name: Publish the GitHub release packages
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           SHA: ${{ needs.prepare.outputs.sha }}
         run: |
-          macos="dist/Gitok-$VERSION-macos-universal.zip"
-          windows="dist/Gitok-$VERSION-windows-x64.zip"
-          test -f "$macos"
-          test -f "$windows"
-          gh release create "v$VERSION" "$macos" "$windows" \
-            --title "v$VERSION" --target "$SHA"
+          files="
+            dist/Gitok-$VERSION-macos-universal.zip
+            dist/Gitok-$VERSION-macos-universal.dmg
+            dist/Gitok-$VERSION-windows-x64.zip
+            dist/Gitok-$VERSION-windows-x64-portable.zip
+            dist/Gitok-$VERSION-windows-x64-setup.exe
+            dist/Gitok-$VERSION-linux-x86_64.tar.gz
+            dist/Gitok-$VERSION-linux-x86_64.AppImage
+            dist/Gitok-$VERSION-linux-amd64.deb
+            dist/Gitok-$VERSION-linux-x86_64.rpm
+            dist/Gitok-$VERSION-linux-x86_64.flatpak
+          "
+          for file in $files; do
+            test -f "$file"
+          done
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" $files
+          else
+            gh release create "v$VERSION" $files \
+              --title "v$VERSION" --target "$SHA"
+          fi

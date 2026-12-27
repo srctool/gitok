@@ -35,6 +35,38 @@ function Get-PeSubsystem([string]$Program) {
     return [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
 }
 
+function Find-InnoSetup {
+    $candidates = @(
+        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+        (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+    )
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path $candidate)) {
+            return $candidate
+        }
+    }
+    throw 'ISCC.exe tidak ditemukan. Pasang Inno Setup 6 untuk membuat installer Windows.'
+}
+
+function Assert-GitokPackage([string]$Program, [string]$Version) {
+    $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Program)
+    if ($info.ProductName -ne 'Gitok') {
+        throw "ProductName di paket: $($info.ProductName)"
+    }
+    if ($info.ProductVersion -ne $Version) {
+        throw "ProductVersion di paket: $($info.ProductVersion)"
+    }
+    if ((Get-PeSubsystem $Program) -ne 2) {
+        throw 'Paket Windows harus berupa aplikasi GUI, tanpa jendela konsol.'
+    }
+    $expected = "Gitok $Version (local.gitok)"
+    $actual = Get-GitokVersionOutput $Program
+    if ($actual -ne $expected) {
+        throw "Versi di paket: $actual"
+    }
+}
+
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
@@ -58,31 +90,91 @@ try {
     $dist = Join-Path (Get-Location) 'dist'
     New-Item -ItemType Directory -Path $dist -Force | Out-Null
     $zip = Join-Path $dist "Gitok-$version-windows-$arch.zip"
-    if (Test-Path $zip) {
-        Remove-Item $zip
+    $portableZip = Join-Path $dist "Gitok-$version-windows-$arch-portable.zip"
+    $setup = Join-Path $dist "Gitok-$version-windows-$arch-setup.exe"
+    foreach ($artifact in @($zip, $portableZip, $setup)) {
+        if (Test-Path $artifact) {
+            Remove-Item $artifact
+        }
     }
     Compress-Archive -Path $exe -DestinationPath $zip
+
+    $portable = Join-Path $stage 'portable'
+    New-Item -ItemType Directory -Path $portable | Out-Null
+    Copy-Item $exe (Join-Path $portable 'Gitok.exe')
+    New-Item -ItemType File -Path (Join-Path $portable 'portable') | Out-Null
+    Compress-Archive -Path (Join-Path $portable '*') -DestinationPath $portableZip
+
+    $iss = Join-Path $stage 'gitok.iss'
+    @"
+#define MyAppVersion "$version"
+[Setup]
+AppName=Gitok
+AppVersion={#MyAppVersion}
+AppPublisher=Gitok
+DefaultDirName={autopf}\Gitok
+DefaultGroupName=Gitok
+OutputDir=$dist
+OutputBaseFilename=Gitok-$version-windows-$arch-setup
+Compression=lzma
+SolidCompression=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+UninstallDisplayIcon={app}\Gitok.exe
+SetupIconFile=$((Resolve-Path 'assets\icon.ico').Path)
+[Files]
+Source: "$exe"; DestDir: "{app}"; Flags: ignoreversion
+[Icons]
+Name: "{autoprograms}\Gitok"; Filename: "{app}\Gitok.exe"
+Name: "{autodesktop}\Gitok"; Filename: "{app}\Gitok.exe"; Tasks: desktopicon
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+"@ | Set-Content -Path $iss -Encoding ASCII
+    $iscc = Find-InnoSetup
+    & $iscc $iss
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Inno Setup gagal membuat installer.'
+    }
+    if (-not (Test-Path $setup)) {
+        throw "Installer tidak ditemukan: $setup"
+    }
 
     # Yang diunduh orang harus tetap bisa jalan, berkanal production, dan bernomor versi yang sama.
     $check = Join-Path $stage 'check'
     Expand-Archive -Path $zip -DestinationPath $check
-    $packed = Join-Path $check 'Gitok.exe'
-    $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($packed)
-    if ($info.ProductName -ne 'Gitok') {
-        throw "ProductName di paket: $($info.ProductName)"
+    Assert-GitokPackage (Join-Path $check 'Gitok.exe') $version
+
+    $portableCheck = Join-Path $stage 'portable-check'
+    Expand-Archive -Path $portableZip -DestinationPath $portableCheck
+    if (-not (Test-Path (Join-Path $portableCheck 'portable'))) {
+        throw 'Paket portable harus berisi penanda portable.'
     }
-    if ($info.ProductVersion -ne $version) {
-        throw "ProductVersion di paket: $($info.ProductVersion)"
+    Assert-GitokPackage (Join-Path $portableCheck 'Gitok.exe') $version
+
+    $install = Join-Path $stage 'install'
+    $setupProcess = Start-Process -FilePath $setup -ArgumentList @(
+        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$install`""
+    ) -Wait -PassThru
+    if ($setupProcess.ExitCode -ne 0) {
+        throw "Installer keluar dengan kode $($setupProcess.ExitCode)"
     }
-    if ((Get-PeSubsystem $packed) -ne 2) {
-        throw 'Paket Windows harus berupa aplikasi GUI, tanpa jendela konsol.'
+    Assert-GitokPackage (Join-Path $install 'Gitok.exe') $version
+    $uninstaller = Get-ChildItem $install -Filter 'unins*.exe' | Select-Object -First 1
+    if (-not $uninstaller) {
+        throw 'Installer tidak memasang uninstaller.'
     }
-    $expected = "Gitok $version (local.gitok)"
-    $actual = Get-GitokVersionOutput $packed
-    if ($actual -ne $expected) {
-        throw "Versi di paket: $actual"
+    $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList @(
+        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+    ) -Wait -PassThru
+    if ($uninstall.ExitCode -ne 0) {
+        throw "Uninstaller keluar dengan kode $($uninstall.ExitCode)"
     }
+
     Write-Output "Packed: $zip"
+    Write-Output "Packed: $portableZip"
+    Write-Output "Packed: $setup"
 }
 finally {
     Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue

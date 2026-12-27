@@ -161,7 +161,7 @@ impl Agent {
     }
 
     fn command(self, program: &Path, folder: &Path) -> Command {
-        let mut command = Command::new(program);
+        let mut command = crate::environment::program_command(program);
         match self {
             Self::Claude => command.args([
                 "-p",

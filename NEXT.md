@@ -36,7 +36,7 @@ Versi di bawah merupakan target awal. Centang pekerjaan di bagian masing-masing 
 | v0.9.0 | FEAT-17 | Agent Worktrees |
 | v1.0.0 | Rilis stabil | Performa, keandalan, signing, dan distribusi |
 
-Mulai `UX-01` hingga `UX-04` pada komponen yang sudah ada di v0.2.0. Terapkan `UX-05` hingga `UX-18` saat fitur terkait tersedia. `FEAT-19` hingga `FEAT-35` adalah kandidat tanpa target versi. Prioritaskan `FEAT-19` dan `FEAT-20` saat mengevaluasi perluasan roadmap. Ke depan, Gitok juga harus bisa membuka beberapa repo sekaligus; rinciannya di `FEAT-34`.
+Mulai `UX-01` hingga `UX-04` pada komponen yang sudah ada di v0.2.0. Terapkan `UX-05` hingga `UX-18` saat fitur terkait tersedia. `FEAT-19` hingga `FEAT-36` adalah kandidat tanpa target versi. Prioritaskan `FEAT-19` dan `FEAT-20` saat mengevaluasi perluasan roadmap. Ke depan, Gitok juga harus bisa membuka beberapa repo sekaligus; rinciannya di `FEAT-34`. Switch tema aplikasi dicatat di `FEAT-36`.
 
 ## Persiapan repo
 
@@ -379,6 +379,7 @@ Contohnya, untuk `https://github.com/srctool/gitok.git` dan folder induk `~/Deve
 - [ ] `FEAT-33` **Repository Health**: Ringkas masalah konfigurasi, upstream, operasi tertunda, dan submodule. Tawarkan langkah perbaikan yang dapat ditinjau pengguna.
 - [ ] `FEAT-34` **Membuka beberapa repo**: Ke depan, Gitok harus bisa membuka beberapa repo sekaligus, bukan hanya satu proyek di satu jendela. Saat ini workspace sudah menampung beberapa repo, tetapi membuka folder baru mengganti proyek aktif. Sediakan cara membuka repo lain tanpa menutup yang sedang dikerjakan, misalnya di jendela berbeda. Pisahkan navigasi dan draft tiap konteks, serta koordinasikan operasi ketika dua jendela membuka worktree yang sama.
 - [ ] `FEAT-35` **Patch Management**: Buat dan ekspor patch dari perubahan terpilih. Pratinjau penerapan patch, periksa kecocokan, dan laporkan konflik sebelum mengubah file.
+- [ ] `FEAT-36` **Switch tema aplikasi**: Ke depan, Gitok harus bisa mengganti tema aplikasi. **Settings → Appearance** saat ini sudah memilih sistem, terang, atau gelap (`FEAT-05.01`). Fitur ini menambahkan pilihan tema tampilan lain, menerapkan paletnya ke seluruh jendela, dan menyimpan pilihan untuk sesi berikutnya. Setiap tema harus tetap terbaca, termasuk status, diff, dan fokus keyboard.
 
 ### Referensi desain
 
@@ -419,7 +420,7 @@ Angka berikut merupakan sasaran awal untuk `ENG-01`. Belum ada hasil pengukuran.
 ## Persiapan rilis stabil v1.0.0
 
 - [ ] `REL-01` Ukur respons UI dan pemakaian sumber daya pada workspace besar, lalu uji ulang alur utama dengan banyak repo dan submodule.
-- [ ] `REL-02` Otomatiskan paket per OS. Pertahankan build universal macOS dengan Developer ID dan notarization, siapkan distribusi Windows bertanda tangan, dan pilih format paket Linux berdasarkan distro yang diuji. **Belum selesai**: [workflow rilis](.github/workflows/release.yml) mengemas macOS dan Windows setelah CI di `main` lulus, lalu membuat GitHub Release bila versi di `Cargo.toml` belum punya tag. Paket Windows ada di [scripts/package-windows.ps1](scripts/package-windows.ps1). Belum dicoba pada rilis sungguhan. Tanda tangan Developer ID, notarization, distribusi Windows bertanda tangan, dan paket Linux masih terbuka.
+- [ ] `REL-02` Otomatiskan paket per OS. Pertahankan build universal macOS dengan Developer ID dan notarization, siapkan distribusi Windows bertanda tangan, dan pilih format paket Linux berdasarkan distro yang diuji. **Belum selesai**: [workflow rilis](.github/workflows/release.yml) mengemas macOS, Windows, dan Linux setelah CI di `main` lulus, lalu menerbitkan atau melengkapi GitHub Release sampai kesepuluh paket ada: zip dan `.dmg` macOS universal, zip, zip portable, dan installer Windows x64, serta `.tar.gz`, AppImage, `.deb`, `.rpm`, dan Flatpak Linux x86-64. Skripnya [package-macos.sh](scripts/package-macos.sh), [package-windows.ps1](scripts/package-windows.ps1), dan [package-linux.sh](scripts/package-linux.sh). Rilis `v0.2.1` sempat terbit tanpa paket karena tag dibuat manual sementara `Cargo.toml` masih `0.2.0`. Tanda tangan Developer ID, notarization, dan distribusi Windows bertanda tangan masih terbuka. Paket Linux belum diuji di distro selain Ubuntu 24.04.
 - [ ] `REL-03` Dari paket sebenarnya di tiap OS, uji instalasi bersih, peluncuran dari desktop, upgrade yang mempertahankan konfigurasi, pemisahan Dev dan production, nomor versi, dan tautan update yang sesuai OS serta arsitektur.
 
 ## Ditunda sampai ada kebutuhan nyata

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/gitok-core", "crates/gitok-app"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 # Batas bawah dari gpui-macros 0.3.0.
 rust-version = "1.100"

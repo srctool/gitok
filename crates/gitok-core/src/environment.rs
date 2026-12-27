@@ -181,6 +181,18 @@ fn in_terminal() -> bool {
     env::var_os("TERM").is_some()
 }
 
+/// Perintah untuk program di komputer ini. Di Flatpak, program itu ada di host.
+pub fn program_command(program: impl AsRef<OsStr>) -> Command {
+    #[cfg(target_os = "linux")]
+    if env::var_os("FLATPAK_ID").is_some() {
+        let mut command = Command::new("flatpak-spawn");
+        command.args(["--host", "--"]);
+        command.arg(program);
+        return command;
+    }
+    Command::new(program)
+}
+
 /// Mulai `command` sebagai program yang berdiri sendiri dan tetap hidup setelah
 /// Gitok ditutup. Menunggu sebentar, supaya yang langsung gagal bisa dilaporkan.
 pub fn launch(mut command: Command) -> io::Result<()> {
@@ -214,6 +226,10 @@ pub fn launch(mut command: Command) -> io::Result<()> {
 /// Lokasi program bernama `name` di PATH pengguna. Bisa perlu beberapa detik saat
 /// pertama kali, karena PATH ditanyakan ke shell-nya.
 pub fn find_program(name: &str) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if env::var_os("FLATPAK_ID").is_some() {
+        return find_on_host(name);
+    }
     let folders = match path() {
         Some(path) => path.to_owned(),
         None => env::var_os("PATH")?,
@@ -222,6 +238,20 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
         // Folder relatif menunjuk ke tempat yang berbeda-beda.
         .filter(|folder| folder.is_absolute())
         .find_map(|folder| program_in(&folder, name))
+}
+
+#[cfg(target_os = "linux")]
+fn find_on_host(name: &str) -> Option<PathBuf> {
+    let output = program_command("sh")
+        .args(["-c", "command -v -- \"$1\"", "sh", name])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    path.is_absolute().then_some(path)
 }
 
 /// Program bernama `name` di `folder`, bila bisa dijalankan.

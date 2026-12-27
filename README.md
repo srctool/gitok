@@ -210,7 +210,7 @@ sudah dibagikan dengan tim.
 | macOS Apple Silicon | Lulus | Lulus | Dipakai dan diuji |
 | macOS Intel | Lulus | Belum dijalankan | Belum diuji |
 | Windows x64 | Lulus | Lulus | Jendela terbuka di CI, belum dipakai sehari-hari |
-| Linux x64 | Lulus | Lulus | Jendela terbuka di CI (X11 dan Wayland), belum dipakai sehari-hari |
+| Linux x64 | Lulus | Lulus | Jendela terbuka di CI (X11 dan Wayland). Paket rilis: `.tar.gz`, AppImage, `.deb`, `.rpm`, dan Flatpak |
 
 ## Dokumentasi
 

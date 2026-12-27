@@ -95,6 +95,15 @@ impl Gitok {
             );
         let opening = cx.spawn(async move |_, cx| {
             check.await?;
+            #[cfg(all(unix, not(target_os = "macos")))]
+            if std::env::var_os("FLATPAK_ID").is_some() {
+                return cx
+                    .background_spawn({
+                        let folder = folder.clone();
+                        async move { programs::reveal(&folder) }
+                    })
+                    .await;
+            }
             cx.update(|cx| cx.open_with_system(&folder));
             Ok(())
         });

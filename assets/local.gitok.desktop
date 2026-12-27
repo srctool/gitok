@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Gitok
+Comment=Git client for repositories and submodules
+Exec=gitok %F
+Icon=local.gitok
+Terminal=false
+Categories=Development;RevisionControl;
+StartupWMClass=local.gitok
+StartupNotify=true

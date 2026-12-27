@@ -82,7 +82,7 @@ pub fn git_version(program: &Path) -> Result<String, GitError> {
             program.display()
         ))
     };
-    let mut command = Command::new(program);
+    let mut command = environment::program_command(program);
     command
         .arg("--version")
         .env_remove("GIT_DIR")
@@ -116,8 +116,8 @@ pub fn git_version(program: &Path) -> Result<String, GitError> {
 /// Perintah git di dalam `dir`, terisolasi dari environment pemanggil.
 fn command(dir: &Path) -> Command {
     let mut command = match program() {
-        Some(program) => Command::new(program),
-        None => Command::new("git"),
+        Some(program) => environment::program_command(program),
+        None => environment::program_command("git"),
     };
     command
         .arg("--no-pager")

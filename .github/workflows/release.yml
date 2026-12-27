@@ -1,22 +1,16 @@
-# Rilis dibuat setelah CI di main lulus, bila versi di Cargo.toml belum punya
-# kesepuluh paket. Rilis yang terbit tanpa paket itu dilengkapi, tanpa
-# mengganti berkas yang sudah ada. Tag dibuat bersama rilisnya, jangan di-push
-# sendiri.
 name: Release
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -33,13 +27,7 @@ defaults:
 jobs:
   prepare:
     name: Prepare
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'release' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.ref_type == 'tag' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -49,26 +37,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: >-
-            ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha
-             || github.event_name == 'release' && github.event.release.tag_name
-             || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Check whether this version still needs packages
         id: release
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "Version must be X.Y.Z, got: $version" >&2
-            exit 1
-          fi
-          if [ "${{ github.event_name }}" = release ] &&
-             [ "${{ github.event.release.tag_name }}" != "v$version" ]; then
-            echo "Release tag ${{ github.event.release.tag_name }} does not match Cargo.toml $version." >&2
-            exit 1
-          fi
-
+          tag="$GITHUB_REF_NAME"
+          python scripts/release-version.py "$tag"
+          version=${tag#v}
           sha=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$sha" origin/main
+          passed=$(gh run list --workflow ci.yml --commit "$sha" --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$passed" ]; then
+            echo "Wait for CI on main to pass for $sha and rerun this workflow." >&2
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
@@ -108,16 +91,6 @@ jobs:
             exit 1
           fi
 
-          git fetch --tags --force origin
-          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            tag_sha=$(git rev-list -n 1 "v$version")
-            if [ "$tag_sha" != "$sha" ]; then
-              echo "Tag v$version points at $tag_sha, not $sha." >&2
-              echo "Delete the empty release and tag, then publish again from this commit." >&2
-              exit 1
-            fi
-          fi
-
           echo "v$version still needs its release packages."
           echo "needed=true" >> "$GITHUB_OUTPUT"
 
@@ -136,6 +109,8 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - name: Apply tag version
+        run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         run: ./scripts/package-macos.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,6 +142,8 @@ jobs:
           Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $installer
           $setup = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Inno Setup installer exited with $($setup.ExitCode)" }
+      - name: Apply tag version
+        run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         shell: pwsh
         run: ./scripts/package-windows.ps1
@@ -199,6 +176,8 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libfreetype-dev \
             rpm flatpak flatpak-builder desktop-file-utils elfutils
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - name: Apply tag version
+        run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         run: ./scripts/package-linux.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -214,6 +193,8 @@ jobs:
           retention-days: 3
 
   publish:
+    permissions:
+      contents: write
     name: Publish
     needs: [prepare, macos, windows, linux]
     if: needs.prepare.outputs.needed == 'true'
@@ -228,26 +209,62 @@ jobs:
       - name: Publish the GitHub release packages
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.prepare.outputs.sha }}
         run: |
-          files="
-            dist/Gitok-$VERSION-macos-universal.zip
-            dist/Gitok-$VERSION-macos-universal.dmg
-            dist/Gitok-$VERSION-windows-x64.zip
-            dist/Gitok-$VERSION-windows-x64-portable.zip
-            dist/Gitok-$VERSION-windows-x64-setup.exe
-            dist/Gitok-$VERSION-linux-x86_64.tar.gz
-            dist/Gitok-$VERSION-linux-x86_64.AppImage
-            dist/Gitok-$VERSION-linux-amd64.deb
-            dist/Gitok-$VERSION-linux-x86_64.rpm
-            dist/Gitok-$VERSION-linux-x86_64.flatpak
-          "
-          for file in $files; do
+          files=(
+            "dist/Gitok-$VERSION-macos-universal.zip"
+            "dist/Gitok-$VERSION-macos-universal.dmg"
+            "dist/Gitok-$VERSION-windows-x64.zip"
+            "dist/Gitok-$VERSION-windows-x64-portable.zip"
+            "dist/Gitok-$VERSION-windows-x64-setup.exe"
+            "dist/Gitok-$VERSION-linux-x86_64.tar.gz"
+            "dist/Gitok-$VERSION-linux-x86_64.AppImage"
+            "dist/Gitok-$VERSION-linux-amd64.deb"
+            "dist/Gitok-$VERSION-linux-x86_64.rpm"
+            "dist/Gitok-$VERSION-linux-x86_64.flatpak"
+          )
+          for file in "${files[@]}"; do
             test -f "$file"
           done
+          actual=$(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha)
+          test "$actual" = "$SHA"
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" $files
+            gh release upload "v$VERSION" "${files[@]}"
           else
-            gh release create "v$VERSION" $files \
-              --title "v$VERSION" --target "$SHA"
+            gh release create "v$VERSION" "${files[@]}" \
+              --title "v$VERSION" --verify-tag
           fi
+
+  sync-version:
+    name: Propose version update on main
+    needs: [prepare, publish]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.publish.result == 'success' || needs.prepare.outputs.needed == 'false')
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Open version pull request
+        run: |
+          tag="$GITHUB_REF_NAME"
+          branch="release/version-$tag"
+          python scripts/release-version.py "$tag"
+          if git diff --quiet -- Cargo.toml Cargo.lock; then exit 0; fi
+          existing=$(gh pr list --base main --head "$branch" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then exit 0; fi
+          git switch -c "$branch"
+          git add Cargo.toml Cargo.lock
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Sync workspace version to $tag"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git fetch origin "refs/heads/$branch"
+            git diff --exit-code HEAD FETCH_HEAD
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" --title "Sync workspace version to $tag" --body "Match Cargo.toml and Cargo.lock to the published release $tag."

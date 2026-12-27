@@ -543,6 +543,7 @@ impl Gitok {
                                 )
                             }),
                     )
+                    .children(self.file_history_button(opened, cx))
                     .when(!files.is_empty(), |bar| {
                         let (label, next) = if self.settings.split_diff() {
                             ("Unified", DiffMode::Unified)

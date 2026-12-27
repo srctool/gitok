@@ -60,6 +60,23 @@ memeriksa format dan membatasi ukuran gambar di thread latar. Tekstur dilepas
 saat perbandingan diganti atau ditutup. File teks berekstensi gambar, misalnya
 pointer Git LFS, tetap memakai diff teks.
 
+## Grafik commit dan riwayat file
+
+[History](../crates/gitok-core/src/history.rs) membaca commit dalam urutan
+topologis agar anak tampil sebelum induknya. [Grafik](../crates/gitok-app/src/app/history/graph.rs)
+menetapkan kolom berdasarkan hash induk yang belum ditemui. Kolom bebas bisa
+dipakai lagi. Menambah halaman mempertahankan posisi simpul selama referensi
+Git tetap sama. Tiap kolom menyimpan rentang baris yang dilintasi. Hanya jalur
+dan baris yang terlihat yang digambar.
+
+[Riwayat file](../crates/gitok-core/src/file_history.rs) memakai hash lengkap
+sebagai titik awal. Setiap revisi menyimpan nama file saat itu dan nama
+sebelumnya dari `git log --follow --raw -z`. Panel diff memakai pasangan
+commit dan perubahan tersebut. [Tab](../crates/gitok-app/src/app/file_history.rs)
+menyimpan pilihan revisi selama Blame dan detail commit terbuka. Blame
+membaca blob teks sampai 4 MiB dan membatasi keluaran Git sampai 16 MiB.
+Baris dengan commit yang sama berbagi hash dan nama penulis.
+
 ## Berpindah proyek
 
 Memilih proyek dari sidebar, membuka folder, atau menyeret folder ke jendela
@@ -153,6 +170,33 @@ sesuai urutan klik. Jalur dan repo yang berbeda tidak saling menunggu.
   berubah, push menunggu pembacaan ulang status dan upstream.
 
 Semua aturan bergantung pada `Kind`, bukan pada tindakannya satu per satu.
+
+## Smart Submodule Sync
+
+[Dialog](../crates/gitok-app/src/app/submodule_sync.rs) membaca ulang satu
+induk beserta semua submodule-nya di latar belakang. Induk ditentukan lewat
+`Workspace::root_for` saat dialog dibuka. Repo independen lain di workspace
+tidak ikut. [Core](../crates/gitok-core/src/submodule_sync.rs) menyusun langkah
+dari repo terdalam. Jika repo tengah akan membuat commit pointer, induknya
+juga mendapat langkah untuk mencatat hash baru itu.
+
+`Kind::SmartSync` memakai jalur `Files`. Setiap langkah memegang rencana yang
+sama. Selama rencana berjalan, antrean dan Auto Fetch menunggu di semua repo
+yang terlibat. Sebelum langkah pertama, `SyncPlan::verify` memeriksa seluruh
+target. Setiap langkah memeriksa kembali repo yang akan diubah, termasuk
+branch, HEAD, konfigurasi tujuan push, dan pointer terkait.
+
+Gitok memakai `git commit --only` dengan path literal. Sesudahnya, Gitok
+memeriksa induk commit dan seluruh perubahan gitlink. Hanya hash yang lolos
+pemeriksaan yang bisa dikirim atau dicatat di tingkat berikutnya. Push
+memakai hash dan ref tujuan eksplisit, tanpa force. Pemeriksaan dan operasi
+Git tetap merupakan proses terpisah. Proses lain bisa mengubah repo di
+antara keduanya.
+
+Saat gagal atau dihentikan, antrean tidak menjadwalkan langkah berikutnya.
+Commit yang sedang ditulis dibiarkan selesai. Dialog mempertahankan laporan
+sampai pengguna menutupnya atau meminta pratinjau baru. Persetujuan sebelumnya
+tidak berlaku untuk rencana baru.
 
 ## Remote dan pilihan Git
 

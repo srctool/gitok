@@ -14,6 +14,7 @@ use super::{
     Gitok,
     changes::Arrival,
     diff::OpenedFile,
+    file_history::Timeline,
     history::OpenedCommit,
     listing::{LOG_STEP, Listing},
 };
@@ -72,8 +73,11 @@ pub(super) struct Tab {
     opening: Task<()>,
     /// Jumlah commit yang dibaca di tab History.
     pub(super) log_limit: usize,
+    pub(super) all_branches: bool,
+    pub(super) first_lane: usize,
     /// Commit atau stash yang sedang dibuka.
     pub(super) commit: Option<OpenedCommit>,
+    pub(super) timeline: Option<Timeline>,
     /// File yang diff-nya sedang dibuka.
     pub(super) file: Option<OpenedFile>,
     /// Yang sudah dipindahkan git, tetapi belum terbaca di tempat barunya.
@@ -91,7 +95,10 @@ impl Default for Tab {
             reading: Task::ready(()),
             opening: Task::ready(()),
             log_limit: LOG_STEP,
+            all_branches: false,
+            first_lane: 0,
             commit: None,
+            timeline: None,
             file: None,
             moved: Vec::new(),
             arrivals: Vec::new(),
@@ -157,14 +164,45 @@ impl Navigation {
         self.tab.listing = listing;
     }
 
+    pub(super) fn set_history_scope(&mut self, all: bool) -> bool {
+        if self.page != Page::History || self.tab.all_branches == all {
+            return false;
+        }
+        self.reset();
+        self.tab.all_branches = all;
+        true
+    }
+
     pub(super) fn show_more_commits(&mut self) {
         self.tab.log_limit += LOG_STEP;
+    }
+
+    pub(super) fn show_lanes_from(&mut self, first: usize) {
+        self.tab.first_lane = first;
     }
 
     /// Simpan pencarian proyek yang memuat sebuah worktree. Bila pengguna
     /// berpindah sebelum selesai, proyeknya tidak jadi dibuka.
     pub(super) fn open_project_later(&mut self, opening: Task<()>) {
         self.tab.opening = opening;
+    }
+
+    pub(super) fn open_timeline(&mut self, timeline: Timeline) {
+        self.tab.commit = None;
+        self.tab.file = None;
+        self.tab.timeline = Some(timeline);
+    }
+
+    pub(super) fn timeline_mut(&mut self) -> Option<&mut Timeline> {
+        self.tab.timeline.as_mut()
+    }
+
+    pub(super) fn close_timeline(&mut self) -> bool {
+        if self.tab.timeline.take().is_none() {
+            return false;
+        }
+        self.tab.file = None;
+        true
     }
 
     pub(super) fn open_commit(&mut self, commit: OpenedCommit) {
@@ -215,7 +253,7 @@ impl Navigation {
 
     /// Tutup yang paling baru dibuka. `false` bila tidak ada.
     fn close_last(&mut self) -> bool {
-        self.close_file() || self.tab.commit.take().is_some()
+        self.close_file() || self.close_commit() || self.close_timeline()
     }
 
     /// Kembali ke daftar. `false` bila sudah di sana.
@@ -260,12 +298,18 @@ impl Gitok {
         } else {
             // Menekan tab yang sama kembali ke daftarnya.
             self.close_commit(cx);
+            if self.navigation.close_timeline() {
+                cx.notify();
+            }
         }
     }
 
     /// Tutup yang paling baru dibuka.
     pub(super) fn back(&mut self, cx: &mut Context<Self>) {
         if self.close_settings(cx) || self.close_chooser(cx) {
+            return;
+        }
+        if self.navigation.tab().commit.is_none() && self.close_blame(cx) {
             return;
         }
         if self.navigation.close_last() {

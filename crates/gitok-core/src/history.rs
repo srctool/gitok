@@ -77,34 +77,47 @@ pub struct CommitDetails {
     pub changes: Vec<Change>,
 }
 
-const FIELDS: usize = 7;
+pub(crate) const FIELDS: usize = 7;
 
 /// Paling banyak `limit` commit terakhir dari HEAD. HEAD harus punya commit.
 pub fn log(repo: &Path, limit: usize) -> Result<Log, GitError> {
+    graph_log(repo, limit, false)
+}
+
+/// Urutkan anak sebelum induk meski jam pembuat commit berbeda. Stash dan
+/// catatan internal tidak ikut ketika semua branch ditampilkan.
+pub fn graph_log(repo: &Path, limit: usize, all_branches: bool) -> Result<Log, GitError> {
     // Satu lebih banyak, untuk mengetahui apakah masih ada sisanya.
     let count = format!("--max-count={}", limit.saturating_add(1));
-    let mut commits = commits(repo, &[&count, "HEAD"])?;
+    let mut selection = vec![count.as_str(), "--topo-order", "HEAD"];
+    if all_branches {
+        selection.extend(["--branches", "--remotes", "--tags"]);
+    }
+    let mut commits = commits(repo, &selection)?;
     let has_more = commits.len() > limit;
     commits.truncate(limit);
     Ok(Log { commits, has_more })
 }
 
+pub(crate) const LOG_OPTIONS: &[&str] = &[
+    "--literal-pathspecs",
+    "-c",
+    "i18n.logOutputEncoding=UTF-8",
+    "log",
+    "-z",
+    "--no-color",
+    "--no-notes",
+    "--no-show-signature",
+    "--decorate=full",
+    "--date=format-local:%d %b %Y|%H:%M",
+    "--format=%H%x00%P%x00%an%x00%cd%x00%D%x00%s%x00",
+];
+
 /// Commit yang dipilih `selection`, yaitu argumen untuk `git log`.
 pub(crate) fn commits(repo: &Path, selection: &[&str]) -> Result<Vec<Commit>, GitError> {
-    let options = [
-        "-c",
-        "i18n.logOutputEncoding=UTF-8",
-        "log",
-        "-z",
-        "--no-color",
-        "--no-show-signature",
-        "--decorate=full",
-        "--date=format-local:%d %b %Y|%H:%M",
-        "--format=%H%x00%P%x00%an%x00%cd%x00%D%x00%s%x00",
-    ];
     parse_log(&git::read(
         repo,
-        options.iter().chain(selection).chain(&["--"]),
+        LOG_OPTIONS.iter().chain(selection).chain(&["--"]),
     )?)
 }
 
@@ -115,22 +128,24 @@ fn parse_log(output: &[u8]) -> Result<Vec<Commit>, GitError> {
     fields
         .chunks(FIELDS)
         .filter(|record| record.len() > 1)
-        .map(|record| {
-            let [oid, parents, author, date, refs, subject, _] = record else {
-                return Err(GitError::Unexpected(record.join(" ")));
-            };
-            let (day, time) = date.split_once('|').unwrap_or((date, ""));
-            Ok(Commit {
-                oid: (*oid).to_owned(),
-                parents: parents.split_whitespace().map(str::to_owned).collect(),
-                author: (*author).to_owned(),
-                day: day.to_owned(),
-                time: time.to_owned(),
-                refs: refs.split(", ").filter_map(parse_ref).collect(),
-                subject: (*subject).to_owned(),
-            })
-        })
+        .map(parse_commit)
         .collect()
+}
+
+pub(crate) fn parse_commit(record: &[&str]) -> Result<Commit, GitError> {
+    let [oid, parents, author, date, refs, subject, _] = record else {
+        return Err(GitError::Unexpected(record.join(" ")));
+    };
+    let (day, time) = date.split_once('|').unwrap_or((date, ""));
+    Ok(Commit {
+        oid: (*oid).to_owned(),
+        parents: parents.split_whitespace().map(str::to_owned).collect(),
+        author: (*author).to_owned(),
+        day: day.to_owned(),
+        time: time.to_owned(),
+        refs: refs.split(", ").filter_map(parse_ref).collect(),
+        subject: (*subject).to_owned(),
+    })
 }
 
 /// Satu bagian dari `%D` dengan `--decorate=full`.
@@ -194,24 +209,37 @@ fn parse_changes(output: &[u8]) -> Result<Vec<Change>, GitError> {
     let mut changes = Vec::new();
     let mut fields = output.split(|byte| *byte == 0);
     while let Some(header) = fields.next().filter(|header| !header.is_empty()) {
-        let unexpected = || GitError::Unexpected(String::from_utf8_lossy(header).into_owned());
-        let parts = header.split(|byte| *byte == b' ').collect::<Vec<_>>();
-        let [old, new, _, _, status] = parts[..] else {
-            return Err(unexpected());
-        };
-        let code = *status.first().ok_or_else(unexpected)?;
-        let kind = ChangeKind::from_code(code)?.ok_or_else(unexpected)?;
-        let mut path = || fields.next().map(path_from_bytes).ok_or_else(unexpected);
-        let original = matches!(kind, ChangeKind::Renamed | ChangeKind::Copied)
-            .then(&mut path)
-            .transpose()?;
-        changes.push(Change {
-            path: path()?,
-            kind,
-            original,
-            is_submodule: old == b":160000" || new == b"160000",
-            snapshot: Snapshot::default(),
-        });
+        changes.push(parse_change(header, &mut fields)?);
     }
     Ok(changes)
+}
+
+pub(crate) fn parse_change<'a>(
+    header: &[u8],
+    fields: &mut impl Iterator<Item = &'a [u8]>,
+) -> Result<Change, GitError> {
+    let unexpected = || GitError::Unexpected(String::from_utf8_lossy(header).into_owned());
+    let parts = header.split(|byte| *byte == b' ').collect::<Vec<_>>();
+    // Pada diff gabungan (-c) ada satu titik dua, mode, hash dan kode
+    // perubahan per induk. Panel diff membandingkan dengan induk pertama.
+    let parents = header.iter().take_while(|&&b| b == b':').count();
+    if parents == 0 || parts.len() != 2 * (parents + 1) + 1 {
+        return Err(unexpected());
+    }
+    let old = &parts[0][parents..];
+    let new = parts[parents];
+    let status = parts.last().ok_or_else(unexpected)?;
+    let code = *status.first().ok_or_else(unexpected)?;
+    let kind = ChangeKind::from_code(code)?.ok_or_else(unexpected)?;
+    let mut path = || fields.next().map(path_from_bytes).ok_or_else(unexpected);
+    let original = (parents == 1 && matches!(kind, ChangeKind::Renamed | ChangeKind::Copied))
+        .then(&mut path)
+        .transpose()?;
+    Ok(Change {
+        path: path()?,
+        kind,
+        original,
+        is_submodule: old == b"160000" || new == b"160000",
+        snapshot: Snapshot::default(),
+    })
 }

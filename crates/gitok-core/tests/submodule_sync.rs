@@ -50,6 +50,7 @@ fn the_plan_goes_from_the_deepest_submodule_to_the_parent() {
         repo,
         target,
         after_commit,
+        ..
     } = &plan.steps[0]
     else {
         panic!("{:?}", plan.steps[0]);
@@ -63,6 +64,7 @@ fn the_plan_goes_from_the_deepest_submodule_to_the_parent() {
         pointers,
         branch,
         message,
+        ..
     } = &plan.steps[1]
     else {
         panic!("{:?}", plan.steps[1]);
@@ -77,6 +79,7 @@ fn the_plan_goes_from_the_deepest_submodule_to_the_parent() {
         repo,
         target: _,
         after_commit,
+        ..
     } = &plan.steps[2]
     else {
         panic!("{:?}", plan.steps[2]);
@@ -164,4 +167,216 @@ fn the_plan_refuses_a_detached_head_with_commits_to_push() {
     let workspace = Workspace::open(&app).unwrap();
     let error = plan_submodule_sync(&workspace).unwrap_err().to_string();
     assert!(error.contains("detached HEAD"), "{error}");
+}
+
+fn preview(app: &Path) -> gitok_core::SyncPlan {
+    plan_submodule_sync(&Workspace::open(app).unwrap()).unwrap()
+}
+
+fn run_all(plan: &gitok_core::SyncPlan) {
+    plan.verify(&Cancel::default()).unwrap();
+    for step in &plan.steps {
+        run_submodule_sync(step, &Cancel::default()).unwrap();
+    }
+}
+
+#[test]
+fn a_new_middle_commit_reaches_the_top_without_touching_other_staged_files() {
+    let (remotes, app, sub) = nested();
+    let top = Remotes::new(&["top"]);
+    let root = top.clone("top", "top");
+    let url = remotes.url("app");
+    git(&root, &["submodule", "add", &url, "module"]);
+    git(&root, &["commit", "-qm", "Add middle"]);
+    push(&root).unwrap();
+    let middle = root.join("module");
+    configure(&middle);
+    git(&middle, &["submodule", "update", "--init"]);
+    let leaf = middle.join("libs");
+    configure(&leaf);
+    git(&leaf, &["switch", "main"]);
+    save(&leaf, "b.txt", "deepest\n");
+    common::write(&middle, "a.txt", "staged\n");
+    git(&middle, &["add", "a.txt"]);
+    common::write(&middle, "a.txt", "unstaged\n");
+    let staged = git(&middle, &["diff", "--cached"]);
+    let unstaged = git(&middle, &["diff", "--", "a.txt"]);
+    let plan = preview(&root);
+    assert_eq!(plan.steps.len(), 5);
+    assert_eq!(plan.repos(), [&leaf, &middle, &root].map(PathBuf::clone));
+    assert!(plan.steps[0].review().outgoing()[0].contains("deepest"));
+    let SyncStep::CommitPointers { pointers, .. } = &plan.steps[3] else {
+        panic!()
+    };
+    assert!(pointers[0].follows_commit());
+    assert_eq!(pointers[0].recorded, pointers[0].oid);
+    assert_eq!(git(&app, &["rev-parse", "HEAD"]), pointers[0].recorded);
+    assert_ne!(
+        git(&sub, &["rev-parse", "HEAD"]),
+        git(&leaf, &["rev-parse", "HEAD"])
+    );
+    run_all(&plan);
+    let published = git(&bare(&top, "top"), &["rev-parse", "main:module"]);
+    assert_eq!(published, git(&middle, &["rev-parse", "HEAD"]));
+    assert_eq!(
+        published,
+        git(&bare(&remotes, "app"), &["rev-parse", "main"])
+    );
+    assert_eq!(
+        git(&bare(&remotes, "app"), &["rev-parse", "main:libs"]),
+        git(&leaf, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(&middle, &["diff", "--cached"]), staged);
+    assert_eq!(git(&middle, &["diff", "--", "a.txt"]), unstaged);
+    assert!(preview(&root).is_empty());
+}
+
+#[test]
+fn a_refused_child_push_blocks_the_pointer_and_a_fresh_plan_resumes() {
+    let (remotes, app, sub) = nested();
+    save(&sub, "b.txt", "pending\n");
+    let plan = preview(&app);
+    let hook = bare(&remotes, "libs").join("hooks/pre-receive");
+    common::hook(&hook, "exit 1");
+    let before = git(&app, &["rev-parse", "HEAD"]);
+    for step in &plan.steps {
+        assert!(run_submodule_sync(step, &Cancel::default()).is_err());
+    }
+    assert_eq!(git(&app, &["rev-parse", "HEAD"]), before);
+    std::fs::remove_file(hook).unwrap();
+    let plan = preview(&app);
+    run_submodule_sync(&plan.steps[0], &Cancel::default()).unwrap();
+    let rest = preview(&app);
+    assert_eq!(rest.steps.len(), 2);
+    run_all(&rest);
+    assert!(preview(&app).is_empty());
+}
+
+#[test]
+fn only_the_exact_pointer_commit_can_be_pushed() {
+    let (remotes, app, sub) = nested();
+    save(&sub, "b.txt", "new\n");
+    let plan = preview(&app);
+    for step in &plan.steps[..2] {
+        run_submodule_sync(step, &Cancel::default()).unwrap();
+    }
+    let before = subjects(&bare(&remotes, "app"));
+    save(&app, "extra", "not reviewed");
+    assert!(run_submodule_sync(&plan.steps[2], &Cancel::default()).is_err());
+    assert_eq!(subjects(&bare(&remotes, "app")), before);
+}
+
+#[test]
+fn preflight_checks_the_parent_and_each_step_checks_its_destination() {
+    let (remotes, app, sub) = nested();
+    save(&sub, "b.txt", "new\n");
+    let plan = preview(&app);
+    plan.verify(&Cancel::default()).unwrap();
+    git(
+        &app,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            &remotes.url("libs"),
+        ],
+    );
+    assert!(plan.verify(&Cancel::default()).is_err());
+    git(&sub, &["remote", "set-url", "origin", &remotes.url("app")]);
+    assert!(run_submodule_sync(&plan.steps[0], &Cancel::default()).is_err());
+    assert_eq!(subjects(&bare(&remotes, "libs")), ["b.txt: initial"]);
+}
+
+#[test]
+fn a_changed_index_or_parent_head_never_gets_overwritten() {
+    let (_remotes, app, sub) = nested();
+    save(&sub, "b.txt", "new\n");
+    push(&sub).unwrap();
+    let plan = preview(&app);
+    git(&app, &["add", "libs"]);
+    assert!(run_submodule_sync(&plan.steps[0], &Cancel::default()).is_err());
+    assert!(plan_submodule_sync(&Workspace::open(&app).unwrap()).is_err());
+    assert_eq!(git(&app, &["diff", "--cached", "--name-only"]), "libs");
+    git(&app, &["restore", "--staged", "libs"]);
+    save(&app, "a.txt", "local commit\n");
+    assert!(run_submodule_sync(&plan.steps[0], &Cancel::default()).is_err());
+    assert_eq!(
+        git(&app, &["log", "-1", "--format=%s"]),
+        "a.txt: local commit"
+    );
+}
+
+#[test]
+fn a_hook_that_adds_an_unreviewed_file_stops_before_push() {
+    let (remotes, app, sub) = nested();
+    save(&sub, "b.txt", "new\n");
+    push(&sub).unwrap();
+    let plan = preview(&app);
+    common::hook(
+        &app.join(".git/hooks/pre-commit"),
+        "echo unexpected > extra && git add extra",
+    );
+    let before = subjects(&bare(&remotes, "app"));
+    let error = run_submodule_sync(&plan.steps[0], &Cancel::default()).unwrap_err();
+    assert!(error.to_string().contains("differs"), "{error}");
+    assert!(run_submodule_sync(&plan.steps[1], &Cancel::default()).is_err());
+    assert_eq!(subjects(&bare(&remotes, "app")), before);
+}
+
+#[test]
+fn a_cancelled_sync_cannot_publish_or_advance_its_parent() {
+    let (remotes, app, sub) = nested();
+    save(&sub, "b.txt", "new\n");
+    let plan = preview(&app);
+    let cancel = Cancel::default();
+    assert!(cancel.request());
+    assert!(plan.verify(&cancel).is_err());
+    assert!(run_submodule_sync(&plan.steps[0], &cancel).is_err());
+    assert!(run_submodule_sync(&plan.steps[1], &Cancel::default()).is_err());
+    assert_eq!(subjects(&bare(&remotes, "libs")), ["b.txt: initial"]);
+    assert_eq!(git(&app, &["log", "-1", "--format=%s"]), "Add libs");
+}
+
+#[test]
+fn an_external_push_or_a_switch_to_the_same_commit_requires_review() {
+    let (_remotes, app, sub) = nested();
+    save(&sub, "b.txt", "new\n");
+    let plan = preview(&app);
+    push(&sub).unwrap();
+    assert!(plan.verify(&Cancel::default()).is_err());
+    let rest = preview(&app);
+    git(&sub, &["switch", "-qc", "other"]);
+    assert!(run_submodule_sync(&rest.steps[0], &Cancel::default()).is_err());
+    assert_eq!(git(&app, &["log", "-1", "--format=%s"]), "Add libs");
+}
+
+#[test]
+fn only_the_reviewed_remote_branch_receives_commits() {
+    let (remotes, app, sub) = nested();
+    let remote = bare(&remotes, "libs");
+    git(&sub, &["switch", "-c", "private"]);
+    save(&sub, "private.txt", "keep here\n");
+    git(&sub, &["switch", "main"]);
+    git(
+        &sub,
+        &[
+            "config",
+            "remote.origin.push",
+            "refs/heads/private:refs/heads/private",
+        ],
+    );
+    save(&sub, "b.txt", "new\n");
+    let plan = preview(&app);
+    assert_eq!(plan.steps[0].review().remote().name, "origin");
+    assert_eq!(plan.steps[0].review().remote_branch(), "main");
+    run_all(&plan);
+    assert_eq!(
+        git(&remote, &["branch", "--format=%(refname:short)"]),
+        "main"
+    );
+    assert_eq!(
+        git(&remote, &["rev-parse", "main"]),
+        git(&sub, &["rev-parse", "HEAD"])
+    );
 }

@@ -12,6 +12,7 @@ mod diff;
 mod discard;
 mod discovery;
 mod environment;
+mod file_history;
 mod git;
 mod history;
 mod hunk;
@@ -46,8 +47,11 @@ pub use discovery::{RepositoryScan, scan_repositories};
 pub use environment::{
     CAN_CANCEL_COMMIT, find_program, launch, prepare as prepare_environment, program_command,
 };
+pub use file_history::{
+    BlameLine, FileHistory, FileRevision, blame, commit_by_oid, committed_files, file_history,
+};
 pub use git::{GitError, git_version, set_git_program};
-pub use history::{Commit, CommitDetails, Log, Ref, RefKind, details, log};
+pub use history::{Commit, CommitDetails, Log, Ref, RefKind, details, graph_log, log};
 pub use hunk::{Hunk, Span, discard_hunk, hunks, stage_hunk, unstage_hunk};
 pub use index::{commit, stage, unstage};
 pub use ongoing::Ongoing;
@@ -64,7 +68,8 @@ pub use stash::{
 pub use status::{Area, Branch, Change, ChangeKind, Head, RepoStatus, Snapshot};
 pub use submodule::update as update_submodule;
 pub use submodule_sync::{
-    PointerUpdate, SyncPlan, SyncStep, plan as plan_submodule_sync, run as run_submodule_sync,
+    PointerUpdate, SyncPlan, SyncReview, SyncStep, plan as plan_submodule_sync,
+    run as run_submodule_sync,
 };
 pub use versions::{FileContent, commit_versions, versions};
 pub use watch::{Changed, News, Watch};

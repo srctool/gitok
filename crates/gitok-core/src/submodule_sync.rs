@@ -1,230 +1,408 @@
-//! Rencana Smart Submodule Sync: susun commit pointer dan push dari submodule
-//! terdalam sampai repo induk, lalu jalankan langkahnya satu per satu sambil
-//! memeriksa ulang keadaan repo sebelum bertindak.
+//! Smart Submodule Sync. Setiap repo berbagi satu hasil commit dan push
+//! dengan langkah yang bergantung padanya. Hash baru hanya boleh berasal
+//! dari commit pointer yang sudah diperiksa.
 
 use std::{
     cmp::Reverse,
     collections::HashMap,
     ffi::OsStr,
     path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
 };
 
 use crate::{
-    cancel::Cancel,
-    git::{self, GitError},
-    ongoing,
-    remote::{self, PushTarget},
-    status::{Branch, Head},
-    submodule,
-    workspace::{RepoKind, RepoNode, Workspace},
+    Branch, Cancel, GitError, Head, PushTarget, RemoteEntry, RepoKind, RepoNode, RepoState,
+    Workspace, git, ongoing, paths::path_bytes, remote, repository_root, submodule,
 };
 
-/// Pointer submodule yang dicatat ulang di repo induknya.
+fn changed(repo: &Path) -> GitError {
+    GitError::Failed(format!(
+        "{} has changed since the plan was made. Review the plan again.",
+        repo.display()
+    ))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Destination {
+    remote: RemoteEntry,
+    branch: String,
+    upstream: Option<String>,
+    tracking: Option<String>,
+}
+
+impl Destination {
+    fn read(repo: &Path, branch: &str) -> Result<Self, GitError> {
+        let name = remote::publish_remote(repo, branch)?;
+        let remote = remote::remotes(repo)?
+            .into_iter()
+            .find(|entry| entry.name == name)
+            .ok_or_else(|| {
+                GitError::Failed(format!("Review the push remote for {branch} first."))
+            })?;
+        if remote.push.as_ref().is_some_and(|url| url.contains('\n')) {
+            return Err(GitError::Failed(format!(
+                "{name} has multiple push addresses. Push this repository separately."
+            )));
+        }
+        let tracking = remote::setting(repo, &format!("branch.{branch}.remote"));
+        let upstream = remote::setting(repo, &format!("branch.{branch}.merge"));
+        let destination = if tracking.as_deref() == Some(&name)
+            && let Some(merge) = &upstream
+        {
+            merge.strip_prefix("refs/heads/").ok_or_else(|| {
+                GitError::Failed(format!("Choose an upstream branch for {branch} first."))
+            })?
+        } else {
+            branch
+        };
+        let reference = format!("refs/heads/{destination}");
+        git::read(repo, ["check-ref-format", &reference])?;
+        Ok(Self {
+            remote,
+            branch: destination.to_owned(),
+            upstream,
+            tracking,
+        })
+    }
+}
+
+/// Data yang disetujui pengguna dan hasil yang hanya boleh diisi sekali.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SyncReview {
+    before: PushTarget,
+    destination: Destination,
+    outgoing: Vec<String>,
+    ahead: u32,
+    created: Option<OnceLock<String>>,
+    pushed: Option<OnceLock<()>>,
+}
+
+impl SyncReview {
+    pub fn remote(&self) -> &RemoteEntry {
+        &self.destination.remote
+    }
+
+    pub fn remote_branch(&self) -> &str {
+        &self.destination.branch
+    }
+
+    pub fn branch(&self) -> &str {
+        &self.before.branch
+    }
+
+    pub fn outgoing(&self) -> &[String] {
+        &self.outgoing
+    }
+
+    pub fn ahead(&self) -> u32 {
+        self.ahead
+    }
+
+    pub fn created(&self) -> Option<&str> {
+        self.created.as_ref()?.get().map(String::as_str)
+    }
+
+    fn tip(&self, repo: &Path) -> Result<&str, GitError> {
+        match &self.created {
+            Some(result) => result
+                .get()
+                .map(String::as_str)
+                .ok_or_else(|| changed(repo)),
+            None => Ok(&self.before.commit),
+        }
+    }
+
+    fn verify(&self, repo: &Path, expected: &str) -> Result<(), GitError> {
+        if repository_root(repo)? != repo {
+            return Err(changed(repo));
+        }
+        let now = Branch::read(repo)?;
+        if now.head != Head::Branch(self.before.branch.clone()) {
+            return Err(GitError::Failed(format!(
+                "This repository is on {} now, not {}, so nothing was committed or pushed.",
+                now.label(),
+                self.before.branch
+            )));
+        }
+        let sent = self
+            .pushed
+            .as_ref()
+            .is_some_and(|result| result.get().is_some());
+        let created = u32::from(self.created().is_some());
+        if now.oid.as_deref() != Some(expected)
+            || (!sent && now.ahead != self.ahead.saturating_add(created))
+            || now.behind > 0
+            || Destination::read(repo, self.branch())? != self.destination
+        {
+            return Err(changed(repo));
+        }
+        if git::directory(repo).join("index.lock").exists() {
+            return Err(GitError::Failed(
+                "The Git index is locked. Wait and review the plan again.".into(),
+            ));
+        }
+        if git::has_conflicts(repo) {
+            return Err(GitError::Failed("Resolve the conflicts first.".into()));
+        }
+        ongoing::refuse(repo)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PointerUpdate {
     /// Path submodule relatif terhadap induknya.
     pub path: PathBuf,
-    /// Commit submodule yang dicatat.
+    pub recorded: String,
+    /// HEAD saat pratinjau. Jika anak juga membuat commit, hasilnya menggantikan hash ini.
     pub oid: String,
+    child: Arc<SyncReview>,
 }
 
-/// Satu langkah rencana, dikerjakan berurutan dari yang pertama.
+impl PointerUpdate {
+    pub fn child(&self) -> &SyncReview {
+        &self.child
+    }
+
+    pub fn follows_commit(&self) -> bool {
+        self.child.created.is_some()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncStep {
-    /// Catat pointer submodule yang sudah maju ke dalam commit induk.
     CommitPointers {
         repo: PathBuf,
         pointers: Vec<PointerUpdate>,
-        /// Branch induk yang menerima commit. Dicek ulang sebelum commit.
         branch: String,
         message: String,
+        review: Arc<SyncReview>,
     },
-    /// Kirim commit yang belum ada di remote. `after_commit` berarti sebuah
-    /// commit pointer baru saja ditambahkan di langkah sebelumnya, sehingga
-    /// ujung branch-nya tidak lagi sama dengan `target.commit`.
     Push {
         repo: PathBuf,
         target: PushTarget,
         after_commit: bool,
+        review: Arc<SyncReview>,
     },
 }
 
 impl SyncStep {
-    /// Repo yang dikerjakan langkah ini.
     pub fn repo(&self) -> &Path {
         match self {
             Self::CommitPointers { repo, .. } | Self::Push { repo, .. } => repo,
         }
     }
+
+    pub fn review(&self) -> &SyncReview {
+        match self {
+            Self::CommitPointers { review, .. } | Self::Push { review, .. } => review,
+        }
+    }
 }
 
-/// Rencana yang siap ditinjau pengguna.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncPlan {
     pub steps: Vec<SyncStep>,
+    repos: Vec<PathBuf>,
 }
 
 impl SyncPlan {
     pub fn is_empty(&self) -> bool {
         self.steps.is_empty()
     }
+
+    /// Termasuk anak yang sudah dikirim tetapi belum dicatat induknya.
+    pub fn repos(&self) -> &[PathBuf] {
+        &self.repos
+    }
+
+    /// Sebelum langkah pertama, periksa juga target langkah yang lebih akhir.
+    pub fn verify(&self, cancel: &Cancel) -> Result<(), GitError> {
+        for step in &self.steps {
+            check_stop(cancel)?;
+            let review = step.review();
+            match step {
+                SyncStep::CommitPointers { repo, pointers, .. } => {
+                    review.verify(repo, &review.before.commit)?;
+                    verify_pointers(repo, pointers, false, cancel)?;
+                }
+                SyncStep::Push {
+                    repo,
+                    after_commit: false,
+                    ..
+                } => {
+                    review.verify(repo, &review.before.commit)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
 }
 
-/// Susun rencana dari `workspace`, atau jelaskan apa yang menghalanginya.
+/// Tinjau dari bawah agar commit baru di tengah ikut dicatat oleh semua induk.
 pub fn plan(workspace: &Workspace) -> Result<SyncPlan, GitError> {
     let mut repos = workspace.repos.iter().collect::<Vec<_>>();
-    // Submodule selalu lebih dalam dari induknya, jadi yang terdalam maju
-    // lebih dulu; yang sejajar tetap seurutan dengan daftarnya.
     repos.sort_by_key(|repo| Reverse(repo.depth));
     let mut steps = Vec::new();
+    let mut pending = HashMap::<PathBuf, Vec<PointerUpdate>>::new();
+    let mut involved = Vec::new();
     for repo in repos {
-        let Some(status) = repo.status() else {
-            continue;
+        let status = match &repo.state {
+            RepoState::Ready(status) => status,
+            RepoState::Failed(error) => return Err(error.clone()),
+            RepoState::Uninitialized => continue,
         };
-        let pointers = pointer_updates(repo, workspace)?;
-        let has_pointers = !pointers.is_empty();
-        // HEAD terlepas tidak punya branch, jadi commit barunya tidak bisa
-        // dikirim, padahal induk akan menunjuk ke sana.
-        let unrecorded = repo.drift.is_some_and(|drift| drift.ahead > 0);
-        if unrecorded && status.branch.is_detached() {
+        if status.staged.iter().any(|change| change.is_submodule) {
             return Err(GitError::Failed(format!(
-                "{} has a detached HEAD, so its new commits cannot be pushed. Check out a branch \
-                 in it first.",
+                "Commit or unstage the staged submodule pointers in {} first.",
                 repo.name()
             )));
         }
-        if has_pointers {
-            refuse_messy(repo, status)?;
-            let branch = match &status.branch.head {
-                Head::Branch(branch) => branch.clone(),
-                Head::Detached => {
-                    return Err(GitError::Failed(format!(
-                        "{} has a detached HEAD. Check out a branch first.",
-                        repo.name()
-                    )));
-                }
-            };
+        let pointers = pending.remove(&repo.path).unwrap_or_default();
+        let will_commit = !pointers.is_empty();
+        let update = needs_update(repo, will_commit)?;
+        let will_push = status.branch.ahead > 0 || will_commit;
+        if !will_push && !update {
+            continue;
+        }
+        if !status.conflicts.is_empty() || status.ongoing.is_some() {
+            return Err(GitError::Failed(format!(
+                "Resolve conflicts and finish the ongoing operation in {} first.",
+                repo.name()
+            )));
+        }
+        let review = Arc::new(review(repo, &status.branch, will_commit, will_push)?);
+        involved.push(repo.path.clone());
+        if update
+            && let RepoKind::Submodule {
+                parent,
+                path,
+                recorded,
+                ..
+            } = &repo.kind
+        {
+            pending
+                .entry(parent.clone())
+                .or_default()
+                .push(PointerUpdate {
+                    path: path.clone(),
+                    recorded: recorded.clone(),
+                    oid: review.before.commit.clone(),
+                    child: review.clone(),
+                });
+        }
+        if will_commit {
             steps.push(SyncStep::CommitPointers {
                 repo: repo.path.clone(),
                 message: pointer_message(&pointers),
-                branch,
+                branch: review.before.branch.clone(),
                 pointers,
+                review: review.clone(),
             });
         }
-        // Sebuah commit pointer juga menambah satu commit yang belum terkirim.
-        let needs_push = status.branch.ahead > 0 || has_pointers;
-        if needs_push {
-            refuse_messy(repo, status)?;
-            if status.branch.is_detached() {
-                return Err(GitError::Failed(format!(
-                    "{} has a detached HEAD, so there is no branch to push. Check out a branch first.",
-                    repo.name()
-                )));
-            }
-            if !status.branch.has_remote {
-                return Err(GitError::Failed(format!(
-                    "{} has no remote to push to.",
-                    repo.name()
-                )));
-            }
-            let target = status.branch.push_target().ok_or_else(|| {
-                GitError::Failed(format!("{} has no commit to push.", repo.name()))
-            })?;
+        if will_push {
             steps.push(SyncStep::Push {
                 repo: repo.path.clone(),
-                after_commit: has_pointers,
-                target,
+                after_commit: will_commit,
+                target: review.before.clone(),
+                review,
             });
         }
     }
-    Ok(SyncPlan { steps })
+    Ok(SyncPlan {
+        steps,
+        repos: involved,
+    })
 }
 
-/// Jalankan satu langkah, sesudah memeriksa ulang keadaannya. Kembaliannya
-/// keterangan singkat untuk laporan.
-pub fn run(step: &SyncStep, cancel: &Cancel) -> Result<String, GitError> {
-    match step {
-        SyncStep::CommitPointers {
-            repo,
-            pointers,
-            branch,
-            message,
-        } => commit_pointers(repo, pointers, branch, message),
-        SyncStep::Push {
-            repo,
-            target,
-            after_commit,
-        } => push(repo, target, *after_commit, cancel),
-    }
-}
-
-/// Apakah repo induk punya pointer yang belum dicatat dan tidak bercabang.
-fn pointer_updates(repo: &RepoNode, workspace: &Workspace) -> Result<Vec<PointerUpdate>, GitError> {
-    let children = workspace.repos.iter().filter(
-        |child| matches!(&child.kind, RepoKind::Submodule { parent, .. } if parent == &repo.path),
-    );
-    let recorded = submodule::list(&repo.path)?
-        .into_iter()
-        .map(|entry| (entry.path, entry.recorded))
-        .collect::<HashMap<_, _>>();
-    let mut pointers = Vec::new();
-    for child in children {
-        let RepoKind::Submodule { path, .. } = &child.kind else {
-            continue;
-        };
-        let Some(oid) = child.status().and_then(|status| status.branch.oid.clone()) else {
-            continue;
-        };
-        let Some(recorded) = recorded.get(path) else {
-            continue;
-        };
-        if &oid == recorded {
-            continue;
-        }
-        match child.drift {
-            Some(drift) if drift.ahead > 0 && drift.behind == 0 => {
-                pointers.push(PointerUpdate {
-                    path: path.clone(),
-                    oid,
-                });
-            }
-            Some(drift) if drift.behind > 0 && drift.ahead == 0 => {
-                return Err(GitError::Failed(format!(
-                    "{} is behind the commit its parent records. Update the submodule first.",
-                    child.name()
-                )));
-            }
-            Some(_) => {
-                return Err(GitError::Failed(format!(
-                    "{} and the commit its parent records have diverged. Update the submodule first.",
-                    child.name()
-                )));
-            }
-            None => {
-                return Err(GitError::Failed(format!(
-                    "{} records a commit that is not here yet. Update the submodule first.",
-                    child.name()
-                )));
-            }
-        }
-    }
-    Ok(pointers)
-}
-
-/// Benar bila repo sudah bersih dari konflik dan operasi yang belum selesai.
-fn refuse_messy(repo: &RepoNode, status: &crate::RepoStatus) -> Result<(), GitError> {
-    if !status.conflicts.is_empty() {
+fn review(
+    repo: &RepoNode,
+    branch: &Branch,
+    commit: bool,
+    push: bool,
+) -> Result<SyncReview, GitError> {
+    let name = repo.name();
+    let before = branch.push_target().ok_or_else(|| {
+        GitError::Failed(format!(
+            "{name} has a detached HEAD or no commit. Check out a branch with a commit first."
+        ))
+    })?;
+    if !branch.has_remote {
         return Err(GitError::Failed(format!(
-            "Resolve the conflicts in {} first.",
-            repo.name()
+            "{name} has no remote to push to."
         )));
     }
-    ongoing::refuse(&repo.path).map_err(|_| {
-        GitError::Failed(format!(
-            "Finish the ongoing operation in {} first.",
-            repo.name()
-        ))
+    if branch.behind > 0 {
+        return Err(GitError::Failed(format!(
+            "Pull the remote changes in {name} first."
+        )));
+    }
+    let destination = Destination::read(&repo.path, &before.branch)?;
+    let mut outgoing = Vec::new();
+    if branch.ahead > 0 {
+        let mut args = vec![
+            "log",
+            "--no-show-signature",
+            "--no-color",
+            "-10",
+            "--format=%h %s",
+            &before.commit,
+            "--not",
+        ];
+        args.push(if branch.upstream.is_some() {
+            "@{upstream}"
+        } else {
+            "--remotes"
+        });
+        args.push("--");
+        let output = git::read(&repo.path, args)?;
+        outgoing = String::from_utf8_lossy(&output)
+            .lines()
+            .map(str::to_owned)
+            .collect();
+    }
+    Ok(SyncReview {
+        before,
+        destination,
+        outgoing,
+        ahead: branch.ahead,
+        created: commit.then(OnceLock::new),
+        pushed: push.then(OnceLock::new),
     })
+}
+
+fn needs_update(repo: &RepoNode, will_commit: bool) -> Result<bool, GitError> {
+    let RepoKind::Submodule { recorded, .. } = &repo.kind else {
+        return Ok(false);
+    };
+    let Some(oid) = repo.status().and_then(|s| s.branch.oid.as_ref()) else {
+        return Err(changed(&repo.path));
+    };
+    if recorded == oid {
+        return Ok(will_commit);
+    }
+    match repo.drift {
+        Some(drift) if drift.ahead > 0 && drift.behind == 0 => {}
+        Some(drift) if drift.ahead == 0 => {
+            return Err(GitError::Failed(format!(
+                "{} is behind the commit its parent records. Update the submodule first.",
+                repo.name()
+            )));
+        }
+        Some(_) => {
+            return Err(GitError::Failed(format!(
+                "{} and the commit its parent records have diverged. Update the submodule first.",
+                repo.name()
+            )));
+        }
+        None => {
+            return Err(GitError::Failed(format!(
+                "{} records a commit that is not here yet. Update the submodule first.",
+                repo.name()
+            )));
+        }
+    }
+    Ok(true)
 }
 
 fn pointer_message(pointers: &[PointerUpdate]) -> String {
@@ -238,109 +416,179 @@ fn pointer_message(pointers: &[PointerUpdate]) -> String {
     }
 }
 
-fn commit_pointers(
+fn verify_pointers(
     repo: &Path,
     pointers: &[PointerUpdate],
-    branch: &str,
-    message: &str,
-) -> Result<String, GitError> {
-    let now = Branch::read(repo)?;
-    match &now.head {
-        Head::Branch(name) if name == branch => {}
-        Head::Branch(name) => {
-            return Err(GitError::Failed(format!(
-                "This repository is on {name} now, not {branch}, so nothing was committed."
-            )));
-        }
-        Head::Detached => {
-            return Err(GitError::Failed(
-                "HEAD is detached, so nothing was committed.".into(),
-            ));
-        }
-    }
-    if git::has_conflicts(repo) {
-        return Err(GitError::Failed("Resolve the conflicts first.".into()));
-    }
-    ongoing::refuse(repo)?;
+    ready: bool,
+    cancel: &Cancel,
+) -> Result<(), GitError> {
     let recorded = submodule::list(repo)?
         .into_iter()
         .map(|entry| (entry.path, entry.recorded))
         .collect::<HashMap<_, _>>();
     for pointer in pointers {
-        let Some(recorded) = recorded.get(&pointer.path) else {
-            return Err(GitError::Failed(format!(
-                "{} is no longer a submodule.",
-                pointer.path.display()
-            )));
+        check_stop(cancel)?;
+        let path = repo.join(&pointer.path);
+        if recorded.get(&pointer.path) != Some(&pointer.recorded) {
+            return Err(changed(&path));
+        }
+        let child = &pointer.child;
+        // Saat pemeriksaan awal, anak yang punya langkah push sudah diperiksa.
+        if !ready && child.pushed.is_some() {
+            continue;
+        }
+        let expected = if ready {
+            child.tip(&path)?
+        } else {
+            &pointer.oid
         };
-        if recorded == &pointer.oid {
+        child.verify(&path, expected)?;
+        if ready
+            && child
+                .pushed
+                .as_ref()
+                .is_some_and(|result| result.get().is_none())
+        {
             return Err(GitError::Failed(format!(
-                "The pointer of {} is already recorded. Review the plan again.",
-                pointer.path.display()
-            )));
-        }
-        let head = Branch::read(&repo.join(&pointer.path))?;
-        if head.oid.as_deref() != Some(&pointer.oid) {
-            return Err(GitError::Failed(format!(
-                "{} has changed since the plan was made. Review the plan again.",
+                "Push {} before updating its parent.",
                 pointer.path.display()
             )));
         }
     }
-    let mut arguments: Vec<&OsStr> = vec![
-        OsStr::new("--literal-pathspecs"),
-        OsStr::new("commit"),
-        OsStr::new("--quiet"),
-        OsStr::new("-m"),
-        OsStr::new(message),
-        OsStr::new("--"),
-    ];
-    for pointer in pointers {
-        arguments.push(pointer.path.as_os_str());
-    }
-    git::write(repo, arguments, Vec::new())?;
-    let hash = git::read(repo, ["rev-parse", "--short", "HEAD"])?;
-    Ok(String::from_utf8_lossy(&hash).trim().to_owned())
+    Ok(())
 }
 
-fn push(
-    repo: &Path,
-    planned: &PushTarget,
-    after_commit: bool,
-    cancel: &Cancel,
-) -> Result<String, GitError> {
-    let now = Branch::read(repo)?;
-    let Head::Branch(name) = &now.head else {
-        return Err(GitError::Failed(
-            "HEAD is detached, so there is no branch to push.".into(),
-        ));
-    };
-    if name != &planned.branch {
-        return Err(GitError::Failed(format!(
-            "This repository is on {name} now, not {}, so nothing was pushed.",
-            planned.branch
-        )));
+fn check_stop(cancel: &Cancel) -> Result<(), GitError> {
+    if cancel.is_requested() {
+        return Err(GitError::Cancelled("Sync stopped before this step."));
     }
-    let target = if after_commit {
-        if now.oid.as_ref() == Some(&planned.commit) {
-            return Err(GitError::Failed(format!(
-                "{} did not record the planned pointer commit. Review the plan again.",
-                planned.branch
-            )));
+    Ok(())
+}
+
+/// Jalankan satu langkah. Hash hasil commit digunakan oleh push di repo ini
+/// serta oleh commit di induk langsung, termasuk pada submodule bertingkat.
+pub fn run(step: &SyncStep, cancel: &Cancel) -> Result<String, GitError> {
+    check_stop(cancel)?;
+    let repo = step.repo();
+    let review = step.review();
+    match step {
+        SyncStep::CommitPointers {
+            pointers, message, ..
+        } => {
+            review.verify(repo, &review.before.commit)?;
+            verify_pointers(repo, pointers, true, cancel)?;
+            let result = review.created.as_ref().ok_or_else(|| changed(repo))?;
+            if result.get().is_some() {
+                return Err(changed(repo));
+            }
+            // Setelah git commit dimulai, Stop hanya membatalkan langkah berikutnya.
+            check_stop(cancel)?;
+            let mut args: Vec<&OsStr> = [
+                "--literal-pathspecs",
+                "commit",
+                "--quiet",
+                "--only",
+                "-m",
+                message,
+                "--",
+            ]
+            .into_iter()
+            .map(OsStr::new)
+            .collect();
+            args.extend(pointers.iter().map(|pointer| pointer.path.as_os_str()));
+            git::write(repo, args, Vec::new())?;
+            let oid = verify_commit(repo, &review.before.commit, pointers)?;
+            result.set(oid.clone()).map_err(|_| changed(repo))?;
+            Ok(oid)
         }
-        PushTarget {
-            branch: planned.branch.clone(),
-            commit: now
-                .oid
-                .ok_or_else(|| GitError::Failed("This branch has no commit to push.".into()))?,
+        SyncStep::Push { .. } => {
+            let oid = review.tip(repo)?;
+            review.verify(repo, oid)?;
+            let result = review.pushed.as_ref().ok_or_else(|| changed(repo))?;
+            if result.get().is_some() {
+                return Err(changed(repo));
+            }
+            // Satu hash dan satu ref yang ditinjau. Jangan biarkan konfigurasi
+            // push matching, tag, atau rekursi menambah target yang lain.
+            let refspec = format!("{oid}:refs/heads/{}", review.remote_branch());
+            git::write_until(
+                repo,
+                [
+                    "push",
+                    "--quiet",
+                    "--no-follow-tags",
+                    "--recurse-submodules=check",
+                    "--",
+                    &review.remote().name,
+                    &refspec,
+                ],
+                Vec::new(),
+                cancel,
+                remote::PUSH_CANCELLED,
+            )?;
+            result.set(()).map_err(|_| changed(repo))?;
+            Ok(oid.to_owned())
         }
-    } else if now.oid.as_ref() != Some(&planned.commit) {
-        return Err(GitError::Failed(format!(
-            "{name} has changed since the plan was made. Review the plan again."
-        )));
-    } else {
-        planned.clone()
+    }
+}
+
+/// Hook bisa mengubah index atau bahkan membuat commit lain. Jangan pernah
+/// mengirim hasil itu sebagai pengganti commit pointer yang disetujui.
+fn verify_commit(
+    repo: &Path,
+    before: &str,
+    pointers: &[PointerUpdate],
+) -> Result<String, GitError> {
+    let unexpected = || {
+        GitError::Failed(
+            "A local commit was made, but it differs from the reviewed pointers. \
+             Check History before pushing."
+                .into(),
+        )
     };
-    remote::push(repo, &target, cancel)?;
-    Ok(target.branch)
+    let output = git::read(
+        repo,
+        [
+            "--no-replace-objects",
+            "rev-list",
+            "--parents",
+            "-1",
+            "HEAD",
+        ],
+    )?;
+    let text = String::from_utf8_lossy(&output);
+    let fields = text.split_whitespace().collect::<Vec<_>>();
+    let [oid, parent] = fields.as_slice() else {
+        return Err(unexpected());
+    };
+    if *parent != before {
+        return Err(unexpected());
+    }
+    let diff = git::read(
+        repo,
+        [
+            "--no-replace-objects",
+            "diff-tree",
+            "--no-renames",
+            "--no-abbrev",
+            "--raw",
+            "-r",
+            "-z",
+            "--ignore-submodules=none",
+            before,
+            oid,
+            "--",
+        ],
+    )?;
+    let mut expected = Vec::new();
+    for pointer in pointers {
+        let tip = pointer.child.tip(&repo.join(&pointer.path))?;
+        expected.extend(format!(":160000 160000 {} {tip} M\0", pointer.recorded).as_bytes());
+        expected.extend(path_bytes(&pointer.path)?);
+        expected.push(0);
+    }
+    if diff != expected {
+        return Err(unexpected());
+    }
+    Ok((*oid).to_owned())
 }

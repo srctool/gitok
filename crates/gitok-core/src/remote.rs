@@ -30,7 +30,7 @@ pub enum Pulled {
 
 const FETCH_CANCELLED: &str = "The fetch was cancelled. Your branches and files are unchanged.";
 const PULL_CANCELLED: &str = "The pull was cancelled. Your branches and files are unchanged.";
-const PUSH_CANCELLED: &str = "The push was cancelled, but the remote may already have received it. \
+pub(crate) const PUSH_CANCELLED: &str = "The push was cancelled, but the remote may already have received it. \
                               Fetch to check before you push again.";
 
 /// Ambil commit baru dari remote tanpa mengubah branch atau file.
@@ -347,7 +347,7 @@ fn explain(repo: &Path, error: GitError, cancel: &Cancel) -> GitError {
     error
 }
 
-fn setting(repo: &Path, key: &str) -> Option<String> {
+pub(crate) fn setting(repo: &Path, key: &str) -> Option<String> {
     let output = git::read(repo, ["config", "--get", key]).ok()?;
     Some(String::from_utf8_lossy(&output).trim_end().to_owned())
 }
@@ -364,7 +364,7 @@ pub(crate) fn merge_message(directory: &Path) -> String {
 }
 
 /// Remote untuk branch baru, dengan urutan pilihan yang sama seperti git.
-fn publish_remote(repo: &Path, branch: &str) -> Result<String, GitError> {
+pub(crate) fn publish_remote(repo: &Path, branch: &str) -> Result<String, GitError> {
     let chosen = [
         format!("branch.{branch}.pushRemote"),
         "remote.pushDefault".into(),

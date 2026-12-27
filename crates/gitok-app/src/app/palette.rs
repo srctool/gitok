@@ -31,6 +31,7 @@ use crate::{platform::shortcuts, theme};
 enum Mode {
     Actions,
     Files,
+    FileHistory,
     Commits,
 }
 
@@ -45,7 +46,9 @@ enum Choice {
     Git(Box<Action>),
     ToggleAll(Area),
     Review(Edit),
+    SmartSync(PathBuf),
     File(PathBuf, Option<Area>),
+    HistoryFile(PathBuf),
     Commit(Box<Commit>),
     /// Aksi massal untuk seluruh workspace.
     Batch(notice::Batch),
@@ -129,6 +132,7 @@ pub(super) struct Palette {
     pub(super) state: Entity<CommandState>,
     mode: Mode,
     files: Vec<search::File>,
+    anchor: Option<String>,
     commits: Vec<Commit>,
     loading: Option<Task<()>>,
     problem: Option<String>,
@@ -146,6 +150,9 @@ impl Gitok {
         }
         let owner = cx.entity();
         let repo = self.navigation.repo().cloned();
+        let anchor = self
+            .selected_repo()
+            .and_then(|repo| repo.status()?.branch.oid.clone());
         let palette = cx.new(|cx| {
             // Alasan penolakan dapat berubah saat Git selesai bekerja.
             cx.observe(&owner, |_, _, cx| cx.notify()).detach();
@@ -156,6 +163,7 @@ impl Gitok {
                 state: cx.new(|cx| CommandState::new(window, cx)),
                 mode: Mode::Actions,
                 files: Vec::new(),
+                anchor,
                 commits: Vec::new(),
                 loading: None,
                 problem: None,
@@ -178,12 +186,25 @@ impl Gitok {
         });
     }
 
+    pub(super) fn pick_history_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_palette(window, cx);
+        if let Some(view) = self.palette.as_ref().and_then(WeakEntity::upgrade) {
+            view.update(cx, |palette, cx| {
+                palette.start_search(Mode::FileHistory, window, cx)
+            });
+        }
+    }
+
     /// Gunakan pembuat tindakan dan alasan penolakan yang sama dengan tombol.
     fn commands(&self, cx: &App) -> Vec<Entry> {
         let mut entries = Vec::new();
         let selected = self.selected_repo().filter(|_| !self.is_covered());
         if let Some(status) = selected.and_then(|repo| repo.status()) {
             entries.push(Entry::new("Find files", Choice::Find(Mode::Files)));
+            entries.push(
+                Entry::new("File history", Choice::Find(Mode::FileHistory))
+                    .blocked(status.branch.oid.is_none().then_some("No commits yet")),
+            );
             entries.push(
                 Entry::new("Find commits", Choice::Find(Mode::Commits))
                     .blocked(status.branch.oid.is_none().then_some("No commits yet")),
@@ -198,6 +219,12 @@ impl Gitok {
         if let Some(all) = self.project.workspace()
             && all.repos.len() > 1
         {
+            if let Some(root) = self.sync_root() {
+                entries.push(
+                    Entry::new("Smart Submodule Sync", Choice::SmartSync(root.to_owned()))
+                        .detail(super::repositories::short_path(root)),
+                );
+            }
             let push = self.push_all_targets();
             let blocked = self.push_all_refusal(&push);
             entries.push(
@@ -323,9 +350,15 @@ impl Palette {
                 Choice::Settings => app.open_settings(owner),
                 Choice::Refresh => app.reload(window, owner),
                 Choice::Page(page) => app.show_page(page, owner),
+                Choice::SmartSync(root) => app.review_sync(&root, window, owner),
                 Choice::Review(edit) => app.review(edit, window, owner),
                 Choice::Git(action) => app.act_here(Some(*action), window, owner),
                 Choice::ToggleAll(area) => app.toggle_all(area, window, owner),
+                Choice::HistoryFile(path) => {
+                    if let Some(oid) = self.anchor.clone() {
+                        app.open_timeline(oid, path, window, owner);
+                    }
+                }
                 Choice::File(path, area) => app.show_found_file(path, area, window, owner),
                 Choice::Commit(commit) => {
                     app.show_page(Page::History, owner);
@@ -360,7 +393,7 @@ impl Render for Palette {
                 .owner
                 .read_with(cx, Gitok::commands)
                 .unwrap_or_default(),
-            Mode::Files => self.matching_files(&query),
+            Mode::Files | Mode::FileHistory => self.matching_files(&query),
             Mode::Commits => self
                 .commits
                 .iter()
@@ -385,6 +418,11 @@ impl Render for Palette {
         }
         let (title, placeholder, empty) = match self.mode {
             Mode::Actions => ("Command Palette", "Find a command…", "No matching commands"),
+            Mode::FileHistory => (
+                "File history",
+                "Search committed files…",
+                "No matching files",
+            ),
             Mode::Files => ("Files", "Search by file name or path…", "No matching files"),
             Mode::Commits => (
                 "Commits",

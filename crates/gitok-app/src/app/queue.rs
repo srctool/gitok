@@ -12,7 +12,8 @@ use std::{
 
 use gitok_core::{
     Agent, Branch, BranchEntry, Cancel, Change, GitError, Hunk, Merged, Ongoing, PullStrategy,
-    Pulled, PushTarget, RemoteEntry, RepoNode, Restored, Revision, Scope, Stash,
+    Pulled, PushTarget, RemoteEntry, RepoNode, Restored, Revision, Scope, Stash, SyncPlan,
+    SyncStep,
 };
 
 use super::auto_commit::compose;
@@ -53,6 +54,7 @@ pub(super) enum Action {
         strategy: Option<PullStrategy>,
     },
     Push(PushTarget),
+    SmartSync(Arc<SyncPlan>, usize),
     Switch(BranchEntry),
     CheckoutCommit {
         from: Branch,
@@ -155,6 +157,7 @@ pub(super) enum Kind {
     Config,
     Commit,
     Rewrite,
+    SmartSync,
     /// Memindahkan HEAD ke branch atau commit lain.
     Checkout,
     Initialize,
@@ -194,6 +197,7 @@ impl Kind {
             | Self::Edit
             | Self::Commit
             | Self::Rewrite
+            | Self::SmartSync
             | Self::Checkout
             | Self::Initialize
             | Self::Stash
@@ -203,14 +207,22 @@ impl Kind {
     }
 
     fn uses_remote(self) -> bool {
-        matches!(self, Self::Pull | Self::Fetch | Self::Push)
+        matches!(
+            self,
+            Self::Pull | Self::Fetch | Self::Push | Self::SmartSync
+        )
     }
 
     /// HEAD menunjuk ke commit atau branch lain sesudahnya.
     fn moves_head(self) -> bool {
         matches!(
             self,
-            Self::Commit | Self::Rewrite | Self::Checkout | Self::Initialize | Self::Pull
+            Self::Commit
+                | Self::Rewrite
+                | Self::SmartSync
+                | Self::Checkout
+                | Self::Initialize
+                | Self::Pull
         )
     }
 
@@ -218,11 +230,14 @@ impl Kind {
     fn excludes(self, new: Self) -> bool {
         // Persetujuan berlaku hanya untuk HEAD, index, dan remote yang
         // ditinjau. Jangan mengantrekan operasi lain di sela-selanya.
-        if matches!(self, Self::Rewrite | Self::Create | Self::Config) {
+        if matches!(
+            self,
+            Self::Rewrite | Self::Create | Self::Config | Self::SmartSync
+        ) {
             return true;
         }
         match new {
-            Self::Rewrite | Self::Create | Self::Config => true,
+            Self::Rewrite | Self::Create | Self::Config | Self::SmartSync => true,
             Self::Edit => false,
             // Yang dibaca harus sudah termasuk semua yang diminta sebelumnya.
             Self::Compose => matches!(self.lane(), Lane::Files | Lane::Message),
@@ -242,6 +257,7 @@ impl Kind {
             Self::Create => "Wait for the repository to be created",
             Self::Edit => "Wait for your last change to finish",
             Self::Compose => "Wait for Auto Commit to finish",
+            Self::SmartSync => "Wait for Smart Submodule Sync to finish",
             Self::Config => "Wait for the remote change to finish",
             Self::Rewrite => "Wait for the last commit to be updated",
             Self::Commit => "Wait for the commit to finish",
@@ -287,6 +303,7 @@ impl Action {
             Self::Pull { .. } => Kind::Pull,
             Self::Fetch => Kind::Fetch,
             Self::Push(_) => Kind::Push,
+            Self::SmartSync(..) => Kind::SmartSync,
             Self::AddWorktree { .. } | Self::RemoveWorktree(_) => Kind::Worktree,
             Self::AddRemote { .. } | Self::SetRemoteUrl { .. } | Self::RemoveRemote(_) => {
                 Kind::Config
@@ -340,6 +357,12 @@ impl Action {
                 return gitok_core::pull(repo, branch, *strategy, cancel).map(Outcome::from);
             }
             Self::Push(target) => gitok_core::push(repo, target, cancel),
+            Self::SmartSync(plan, index) => {
+                if *index == 0 {
+                    plan.verify(cancel)?;
+                }
+                gitok_core::run_submodule_sync(&plan.steps[*index], cancel).map(drop)
+            }
             Self::Switch(branch) => gitok_core::switch(repo, branch),
             Self::CheckoutCommit { from, oid } => gitok_core::checkout_commit(repo, from, oid),
             Self::CreateBranch(name) => gitok_core::create_branch(repo, name),
@@ -385,6 +408,10 @@ impl Action {
             Self::Fetch => "Fetching",
             Self::Pull { .. } => "Pulling",
             Self::Push(_) => "Pushing",
+            Self::SmartSync(plan, index) => match plan.steps[*index] {
+                SyncStep::Push { .. } => "Pushing",
+                SyncStep::CommitPointers { .. } => "Committing submodule pointers",
+            },
             Self::Switch(_) => "Switching branch",
             Self::CheckoutCommit { .. } => "Checking out commit",
             Self::CreateBranch(_) => "Creating branch",
@@ -419,6 +446,7 @@ impl Action {
             Self::Fetch => "fetch",
             Self::Pull { .. } => "pull",
             Self::Push(_) => "push",
+            Self::SmartSync(..) => "sync submodules",
             Self::Switch(_) => "switch branch",
             Self::CheckoutCommit { .. } => "check out commit",
             Self::CreateBranch(_) => "create branch",
@@ -573,6 +601,14 @@ impl Job {
         self.action.run(&self.repo, &self.cancel)
     }
 
+    /// Selama sinkronisasi, repo pada langkah selanjutnya juga sudah dipesan.
+    pub(super) fn covers(&self, repo: &Path) -> bool {
+        match &self.action {
+            Action::SmartSync(plan, _) => plan.repos().iter().any(|path| path == repo),
+            _ => self.repo == repo,
+        }
+    }
+
     pub(super) fn can_cancel(&self) -> bool {
         self.action.can_cancel() && self.cancel.is_open()
     }
@@ -701,6 +737,9 @@ impl Operations {
                 return Some(IN_FETCH_ALL);
             }
         }
+        if new == Kind::SmartSync && self.compose_all.iter().any(|(waiting, _)| waiting == repo) {
+            return Some(Kind::Compose.wait());
+        }
         if new == Kind::Initialize && self.kinds(None).any(|kind| kind == Kind::Initialize) {
             // Semuanya menulis ke konfigurasi induk yang sama.
             return Some(Kind::Initialize.wait());
@@ -739,15 +778,18 @@ impl Operations {
 
     fn kinds(&self, repo: Option<&Path>) -> impl Iterator<Item = Kind> {
         self.lanes
-            .iter()
-            .filter(move |((path, _), _)| repo.is_none_or(|repo| repo == path))
-            .flat_map(|(_, queue)| queue.iter().map(|job| job.action.kind()))
+            .values()
+            .flatten()
+            .filter(move |job| repo.is_none_or(|repo| job.covers(repo)))
+            .map(|job| job.action.kind())
     }
 
     /// Ada tindakan di `repo` yang perlu didahulukan oleh Auto Fetch.
     pub(super) fn blocks_auto_fetch(&self, repo: &Path) -> bool {
-        let mut queues = self.lanes.iter().filter(|((path, _), _)| path == repo);
-        queues.any(|(_, queue)| queue.iter().any(|job| job.action.blocks_auto_fetch()))
+        self.lanes
+            .values()
+            .flatten()
+            .any(|job| job.covers(repo) && job.action.blocks_auto_fetch())
     }
 
     pub(super) fn is_doing(&self, repo: &Path, kind: Kind) -> bool {
@@ -803,6 +845,24 @@ impl Operations {
             self.outdated.insert(job.repo.clone(), Instant::now());
         }
         match (&job.action, ending) {
+            (Action::SmartSync(plan, index), _) => {
+                let next = index + 1;
+                if !has_stopped
+                    && !job.cancel.is_requested()
+                    && let Some(step) = plan.steps.get(next)
+                {
+                    finished.then = Some(job.followed_by(
+                        step.repo().to_owned(),
+                        Action::SmartSync(plan.clone(), next),
+                    ));
+                } else {
+                    // Hook yang gagal bisa saja sudah mengubah repo.
+                    let now = Instant::now();
+                    for path in plan.repos() {
+                        self.outdated.insert(path.clone(), now);
+                    }
+                }
+            }
             (
                 Action::Pull {
                     then_push: true, ..
@@ -1072,7 +1132,11 @@ impl Operations {
             self.compose_all.len(),
         ]
         .map(|len| len.saturating_sub(1));
-        queued.sum::<usize>() + batches.iter().sum::<usize>()
+        let sync = self.active().map(|job| match &job.action {
+            Action::SmartSync(plan, index) => plan.steps.len() - index - 1,
+            _ => 0,
+        });
+        queued.sum::<usize>() + batches.iter().sum::<usize>() + sync.sum::<usize>()
     }
 
     /// Selesaikan yang sudah diterima, dan tolak yang baru.

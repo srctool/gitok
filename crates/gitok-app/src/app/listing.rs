@@ -19,6 +19,7 @@ pub(super) const LOG_STEP: usize = 200;
 pub(super) enum Listing {
     History {
         rows: Arc<Vec<HistoryRow>>,
+        graph: Arc<history::Graph>,
         commits: usize,
         has_more: bool,
     },
@@ -38,6 +39,7 @@ fn history_of(listing: &Option<Result<Listing, GitError>>) -> Option<&[HistoryRo
 impl Gitok {
     /// Baca isi tab ini. Isi lama tetap tampil sampai yang baru siap.
     pub(super) fn load_listing(&mut self, cx: &mut Context<Self>) {
+        let all_branches = self.navigation.tab().all_branches;
         let (page, limit) = (self.navigation.page(), self.navigation.tab().log_limit);
         let repo = self.selected_repo().and_then(|repo| {
             let has_commits = repo.status()?.branch.oid.is_some();
@@ -65,14 +67,18 @@ impl Gitok {
                         Page::Changes | Page::History => {
                             // `git log` gagal di repo yang belum punya commit.
                             let log = if has_commits {
-                                gitok_core::log(&repo, limit)?
+                                gitok_core::graph_log(&repo, limit, all_branches)?
                             } else {
                                 gitok_core::Log::default()
                             };
+                            let commits = log.commits.len();
+                            let has_more = log.has_more;
+                            let rows = history::rows(log);
                             Listing::History {
-                                commits: log.commits.len(),
-                                has_more: log.has_more,
-                                rows: Arc::new(history::rows(log)),
+                                commits,
+                                has_more,
+                                graph: Arc::new(history::Graph::new(&rows)),
+                                rows: Arc::new(rows),
                             }
                         }
                         Page::Branches => Listing::Branches(Arc::new(gitok_core::branches(&repo)?)),
@@ -119,6 +125,9 @@ impl Gitok {
                 Some(Ok(details)) => plural(details.changes.len(), "file changed", "files changed"),
                 _ => String::new(),
             };
+        }
+        if let Some(timeline) = &tab.timeline {
+            return timeline.summary();
         }
         match &tab.listing {
             _ if self.navigation.page() == Page::Changes => changes::summary(status),

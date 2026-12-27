@@ -50,21 +50,29 @@ impl Palette {
         self.mode = mode;
         self.state = cx.new(|cx| CommandState::new(window, cx));
         window.focus(&self.state.focus_handle(cx), cx);
-        if mode == Mode::Files {
+        if matches!(mode, Mode::Files | Mode::FileHistory) {
+            let history = mode == Mode::FileHistory;
+            let anchor = self.anchor.clone();
             // Tampilkan kedua versi file yang baru di-stage sebagian, juga
             // file terhapus yang sudah tidak ada di index.
-            self.files = self
-                .owner
-                .read_with(cx, |app, _| {
-                    app.selected_repo()
-                        .and_then(|repo| repo.status())
-                        .map(changes)
-                        .unwrap_or_default()
-                })
-                .unwrap_or_default();
+            if !history {
+                self.files = self
+                    .owner
+                    .read_with(cx, |app, _| {
+                        app.selected_repo()
+                            .and_then(|repo| repo.status())
+                            .map(changes)
+                            .unwrap_or_default()
+                    })
+                    .unwrap_or_default();
+            }
             let changed: HashSet<_> = self.files.iter().map(|file| file.path.clone()).collect();
             let reading = cx.background_spawn(async move {
-                let paths = gitok_core::files(&repo)?;
+                let paths = if history {
+                    gitok_core::committed_files(&repo, anchor.as_deref().unwrap_or_default())?
+                } else {
+                    gitok_core::files(&repo)?
+                };
                 Ok::<_, gitok_core::GitError>(
                     paths
                         .into_iter()
@@ -97,6 +105,13 @@ impl Palette {
             .filter(|file| file.key.contains(&query))
             .take(LIMIT + 1)
             .map(|file| {
+                if self.mode == Mode::FileHistory {
+                    return Entry::new(
+                        file.path.display().to_string(),
+                        Choice::HistoryFile(file.path.clone()),
+                    )
+                    .detail("File history");
+                }
                 let detail = match file.area {
                     Some(Area::Conflicts) => "Conflict",
                     Some(Area::Staged) => "Staged",

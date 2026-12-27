@@ -141,6 +141,22 @@ impl Gitok {
     ) {
         let repo = &job.repo;
         let finished = self.operations.finish(lane, Ending::from(&result));
+        if let Action::SmartSync(plan, index) = &job.action {
+            let failed = result.is_err();
+            if !failed && matches!(plan.steps[*index], gitok_core::SyncStep::Push { .. }) {
+                self.project.fetching.has_reached(repo);
+            }
+            self.sync_progress(plan, *index, result.err(), finished.then.is_some(), cx);
+            if let Some(next) = finished.then {
+                let next = self.operations.enqueue(next);
+                self.work(next.filter(|next| next != lane), window, cx);
+            } else {
+                self.refresh(window, cx);
+                self.quit_when_done(failed, window, cx);
+            }
+            cx.notify();
+            return;
+        }
         if job.action.kind() == Kind::Create {
             let failed = result.is_err();
             self.finish_setup(repo, result.err(), window, cx);

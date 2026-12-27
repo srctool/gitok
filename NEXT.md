@@ -9,8 +9,8 @@ Mulai dari [persiapan repo](#persiapan-repo), lalu kerjakan `REF-P0` hingga `REF
 | Key | Daftar pekerjaan | Kapan dikerjakan |
 | --- | --- | --- |
 | REPO | [Riwayat dan dokumentasi](#persiapan-repo) | Pastikan riwayat dan commit acuan tersedia sebelum mengubah kode |
-| REF | [Refactoring dan stabilisasi](#tahap-1--refactoring-dan-stabilisasi) | Mulai dari fondasi multiplatform dan [risiko kehilangan data](#perlindungan-data-dan-operasi-yang-terputus) |
-| FEAT | [Fitur terjadwal](#tahap-2--pengembangan-fitur) · [Kandidat](#kandidat-fitur-tambahan) · [Ditunda](#ditunda-sampai-ada-kebutuhan-nyata) | Ikuti urutan versi |
+| REF | [Refactoring dan stabilisasi](#tahap-1-refactoring-dan-stabilisasi) | Mulai dari fondasi multiplatform dan [risiko kehilangan data](#perlindungan-data-dan-operasi-yang-terputus) |
+| FEAT | [Fitur terjadwal](#tahap-2-pengembangan-fitur) · [Kandidat](#kandidat-fitur-tambahan) · [Ditunda](#ditunda-sampai-ada-kebutuhan-nyata) | Ikuti urutan versi |
 | UX | [Interaksi dan aksesibilitas](#kualitas-interaksi-setelah-refactoring) | Sesudah refactoring, bersama fitur terkait |
 | ENG | [Kualitas teknis](#kualitas-teknis) · [Target performa](#target-performa) | Sejak pengujian awal hingga rilis |
 | REL | [Pemeriksaan rilis](#persiapan-rilis-stabil-v100) | Sebelum distribusi stabil |
@@ -36,7 +36,7 @@ Versi di bawah merupakan target awal. Centang pekerjaan di bagian masing-masing 
 | v0.9.0 | FEAT-17 | Agent Worktrees |
 | v1.0.0 | Rilis stabil | Performa, keandalan, signing, dan distribusi |
 
-Mulai `UX-01` hingga `UX-04` pada komponen yang sudah ada di v0.2.0. Terapkan `UX-05` hingga `UX-18` saat fitur terkait tersedia. `FEAT-19` hingga `FEAT-36` adalah kandidat tanpa target versi. Prioritaskan `FEAT-19` dan `FEAT-20` saat mengevaluasi perluasan roadmap. Ke depan, Gitok juga harus bisa membuka beberapa repo sekaligus; rinciannya di `FEAT-34`. Switch tema aplikasi dicatat di `FEAT-36`.
+Mulai `UX-01` hingga `UX-04` pada komponen yang sudah ada di v0.2.0. Terapkan `UX-05` hingga `UX-18` saat fitur terkait tersedia. `FEAT-18` hingga `FEAT-46` adalah kandidat tanpa target versi. Untuk [Issues dan antrean pull request](#feat-18-issues-dan-antrean-pull-request-github), dukung GitHub terlebih dahulu. Prioritaskan `FEAT-19` dan `FEAT-20` saat mengevaluasi perluasan roadmap. Untuk [pengelolaan banyak proyek dan review kode](#prioritas-multi-proyek-dan-review-kode), mulai dari sidebar `FEAT-34` dan diff layar penuh `UX-16`. Switch tema aplikasi dicatat di `FEAT-36`.
 
 ## Persiapan repo
 
@@ -239,17 +239,17 @@ Contohnya, untuk `https://github.com/srctool/gitok.git` dan folder induk `~/Deve
 
 ### FEAT-10: Smart Submodule Sync
 
-- [ ] `FEAT-10.01` Tampilkan urutan commit, push, dan pembaruan pointer dari submodule terdalam sampai repo induk. Minta pengguna meninjau branch, remote, dan perubahan sebelum menjalankan rencana.
-- [ ] `FEAT-10.02` Jika satu langkah gagal atau target berubah, hentikan langkah yang bergantung padanya. Tampilkan langkah yang berhasil dan tersisa. Periksa ulang keadaan repo sebelum melanjutkan.
+- [x] `FEAT-10.01` Tampilkan urutan commit, push, dan pembaruan pointer dari submodule terdalam sampai repo induk. Minta pengguna meninjau branch, remote, dan perubahan sebelum menjalankan rencana. **Checkpoint 27 Desember 2026, selesai**. [Smart Submodule Sync](crates/gitok-app/src/app/submodule_sync.rs) bisa dibuka dari sidebar dan Command Palette. Pratinjau mencakup induk dari repo terpilih dan semua submodule yang sudah diinisialisasi. Pengguna meninjau branch, tujuan push, commit yang akan dikirim, dan perubahan pointer. [Tes Git](crates/gitok-core/tests/submodule_sync.rs) membuktikan hash baru diteruskan sampai induk pada tiga tingkat repo. File lain yang di-stage sebagian tetap utuh.
+- [x] `FEAT-10.02` Jika satu langkah gagal atau target berubah, hentikan langkah yang bergantung padanya. Tampilkan langkah yang berhasil dan tersisa. Periksa ulang keadaan repo sebelum melanjutkan. **Checkpoint 27 Desember 2026, selesai**. [Core](crates/gitok-core/src/submodule_sync.rs) memeriksa semua target sebelum mulai dan memeriksa ulang tiap langkah. Dalam [tes GUI macOS](crates/gitok-app/src/app/flows.rs), hook menolak commit induk setelah push anak berhasil. Dialog menampilkan satu dari tiga langkah selesai. **Review remaining steps** membaca ulang repo dan meminta persetujuan untuk dua langkah tersisa. Di macOS, 298 tes workspace (termasuk 14 tes Smart Submodule Sync), tes kanal production, 107 pemeriksaan GUI, fmt dan Clippy lulus. Core dan tesnya lulus `cargo check` untuk Windows dan Linux. GUI kedua OS itu belum diuji langsung.
 
 ### FEAT-11: Commit Graph
 
-- [ ] `FEAT-11.01` Visualisasikan hubungan antar-commit, branch, tag, dan merge di History. Pastikan jalur grafik tetap konsisten ketika riwayat berikutnya dimuat.
+- [x] `FEAT-11.01` Visualisasikan hubungan antar-commit, branch, tag, dan merge di History. Pastikan jalur grafik tetap konsisten ketika riwayat berikutnya dimuat. **Checkpoint 27 Desember 2026, selesai**. [Grafik](crates/gitok-app/src/app/history/graph.rs) menampilkan branch, tag, dan merge. Pilih **Current branch** atau **All branches**. Panah menggeser tampilan bila ada lebih dari sepuluh jalur. Tes memastikan posisi simpul tetap saat riwayat bertambah dan 13 jalur tetap terpisah. [Tes GUI macOS](crates/gitok-app/src/app/flows.rs) memeriksa branch yang belum digabung.
 
 ### FEAT-12: File History dan Blame
 
-- [ ] `FEAT-12.01` Telusuri riwayat satu file, termasuk rename, dan buka diff pada commit terpilih.
-- [ ] `FEAT-12.02` Tampilkan commit dan penulis terakhir per baris dengan navigasi ke detail commit.
+- [x] `FEAT-12.01` Telusuri riwayat satu file, termasuk rename, dan buka diff pada commit terpilih. **Checkpoint 27 Desember 2026, selesai**. Buka [File history](crates/gitok-app/src/app/file_history.rs) dari History, Command Palette, atau panel diff. [Tes Git](crates/gitok-core/tests/file_history.rs) mencakup dua kali rename, penghapusan, rename dari branch lain, file yang dibuat saat merge, serta path yang sebelumnya berupa folder. Tes GUI macOS membuka diff dengan nama lama memakai tombol panah.
+- [x] `FEAT-12.02` Tampilkan commit dan penulis terakhir per baris dengan navigasi ke detail commit. **Checkpoint 27 Desember 2026, selesai**. [Blame](crates/gitok-core/src/file_history.rs) membaca teks pada commit pilihan, termasuk versi sebelum penghapusan. [Tes Git](crates/gitok-core/tests/file_history.rs) memeriksa penulis sebelum rename, perubahan lokal, nama file khusus, serta file kosong, biner, dan terlalu besar. Di [tes GUI macOS](crates/gitok-app/src/app/flows.rs), Enter membuka detail commit asal baris dan Back mengembalikan revisi pilihan. Untuk FEAT-11 dan FEAT-12, 309 tes workspace, tes kanal production, fmt, dan Clippy lulus. Tes waktu peluncuran program lulus setelah diulang terpisah dari GUI. Putaran terakhir GUI macOS mencatat 109 pemeriksaan lulus tanpa kegagalan. Trash dan Terminal khusus CI, sedangkan pengukuran animasi dilewati karena tidak ada frame gerak yang terekam. Core dan tesnya lulus `cargo check` untuk Windows dan Linux. GUI kedua OS itu belum diuji langsung.
 
 ### FEAT-13: AI Code Review
 
@@ -325,11 +325,49 @@ Contohnya, untuk `https://github.com/srctool/gitok.git` dan folder induk `~/Deve
 - [ ] `UX-13` **Diff per kata**: Sorot bagian yang berubah di dalam baris. Uji perubahan spasi, Unicode, dan baris panjang.
 - [ ] `UX-14` **Quick Preview**: Tekan Space untuk meninjau file terpilih dan Esc untuk kembali. Pertahankan fungsi spasi saat pengguna mengetik.
 - [ ] `UX-15` **Back dan Forward**: Telusuri kembali repo, commit, dan diff yang pernah dibuka tanpa mengubah branch atau working tree.
-- [ ] `UX-16` **Focus Mode**: Perluas diff dengan menyembunyikan panel lain. Pulihkan tata letak dan posisi baca saat keluar.
+- [ ] `UX-16` **Focus Mode dan Advanced Diff Viewer**. Sediakan **Full Screen** di **Changes** dan saat membandingkan revisi (`FEAT-19`). Sembunyikan panel lain agar diff memenuhi layar dalam mode **Unified** maupun **Side by side**. Pulihkan tata letak sebelumnya saat pengguna menekan `Esc` atau tombol **Exit Full Screen**. Pertahankan file terpilih, mode diff, dan posisi baca saat masuk dan keluar dari layar penuh.
+  - [ ] `UX-16.01` Izinkan pengguna menggeser pembatas dua kolom, membungkus baris panjang (**Word Wrap**) dan menyalakan pewarnaan sintaks. Pastikan baris yang berpasangan tetap sejajar saat lebarnya berubah.
+  - [ ] `UX-16.02` Sediakan **Ignore Whitespace**, **Expand Context** dan **Show Full File**. Tandai saat perubahan spasi disembunyikan. Sebelum stage atau discard, tampilkan seluruh perubahan yang akan terdampak, termasuk spasi.
+  - [ ] `UX-16.03` Cari teks dalam diff dengan `⌘F` atau `Ctrl+F`. Tambahkan peta mini dan tombol **Previous Change** serta **Next Change** untuk berpindah antarbagian yang berubah tanpa keluar dari layar penuh.
+  - [ ] `UX-16.04` Sediakan **Mark as Reviewed** dengan penanda dari `FEAT-23`. Buka file di editor pilihan pengguna pada baris yang ditinjau jika baris itu masih ada di working tree.
 - [ ] `UX-17` **Pembaca layar**: Uji nama kontrol, urutan fokus, status pilihan, progres, dan pesan gagal dengan VoiceOver, Narrator, dan Orca.
 - [ ] `UX-18` **Alur stage, commit, dan push yang ringkas**: Kurangi perpindahan tab dan jarak tombol untuk pekerjaan yang paling sering berurutan. Arahkan pengguna dari baris perubahan ke stage, lalu ke Commit dan Push, tanpa harus mencari tombolnya di sisi lain jendela. Ukur langkah klik dan jarak pointer pada alur pilih repo → buka diff → stage → commit → push, di jendela terlebar maupun tersempit.
 
 ## Kandidat fitur tambahan
+
+### Prioritas multi-proyek dan review kode
+
+Urutan usulan ini berlaku untuk pengembangan alur kerja lintas repo dan review kode. Target versi pada roadmap tetap sama.
+
+| Urutan | Key | Hasil yang diharapkan |
+| --- | --- | --- |
+| 1 | `FEAT-34` | Beberapa proyek terbuka bersamaan di satu sidebar |
+| 2 | `UX-16` | Diff layar penuh dengan pencarian dan navigasi antarperubahan |
+| 3 | `FEAT-37` | Ringkasan semua repo di Repository Dashboard |
+| 4 | `FEAT-38` | Review dan staging lintas repo di All Changes |
+| 5 | `FEAT-39` | Tab terpisah untuk setiap repo atau worktree |
+| 6 | `FEAT-40` | Pratinjau commit masuk dan keluar sebelum pull atau push |
+| 7 | `FEAT-11.02` | Filter Solo dan Hide di Commit Graph |
+| 8 | `FEAT-41` | Changelists untuk memisahkan perubahan berdasarkan tugas |
+| 9 | `FEAT-10.03` | Rencana sinkronisasi lintas repo dan submodule |
+| 10 | `FEAT-42` | Ringkasan kerja harian dari repo pilihan |
+
+### Perluasan Smart Submodule Sync dan Commit Graph
+
+- [ ] `FEAT-10.03` **Smart Workspace Sync**. Perluas `FEAT-10.01` dan `FEAT-10.02` ke repo terpilih dalam workspace. Deteksi hubungan induk dan submodule. Tampilkan simulasi urutan pull, commit, pembaruan pointer, dan push beserta branch dan remote tiap repo. Minta persetujuan sebelum menjalankan rencana. Jika satu langkah gagal, periksa ulang kondisi repo dan lanjutkan hanya langkah yang masih diperlukan tanpa mengulang yang berhasil.
+- [ ] `FEAT-11.02` **Solo dan Hide**. Di Commit Graph, tampilkan hanya branch, tag, atau remote pilihan dengan **Solo**, atau sembunyikan yang dipilih dengan **Hide**. Tunjukkan filter aktif dan sediakan **Show All** untuk mengembalikan grafik lengkap tanpa mengubah repo.
+
+### FEAT-18: Issues dan antrean pull request GitHub
+
+Tahap pertama hanya membaca data GitHub untuk repo terpilih. Dari sidebar, pilih repo lalu buka **Issues** atau **Pull Requests**. Tampilkan nama `owner/repo` di atas daftar. Sediakan **Open on GitHub** di halaman detail untuk menanggapi issue, memberi review, atau melakukan merge.
+
+- [ ] `FEAT-18.01` **Pilih repo GitHub**. Kenali URL HTTPS dan SSH dari [daftar remote](crates/gitok-core/src/remote.rs). Jika `origin` mengarah ke fork dan `upstream` ke repo utama, izinkan pengguna memilih sumber Issues dan PR. Simpan pilihan per repo tanpa mengubah konfigurasi Git.
+- [ ] `FEAT-18.02` **Issues**. Tampilkan issue terbuka beserta nomor, judul, label, penanggung jawab, dan waktu pembaruan. Sediakan pencarian, filter **Open**, **Closed**, dan **Assigned to me**, serta detail deskripsi dan komentar. Jika memakai [REST Issues](https://docs.github.com/en/rest/issues/issues), keluarkan entri dengan atribut `pull_request` dari daftar dan hitungan issue.
+- [ ] `FEAT-18.03` **Pull Requests**. Tampilkan PR terbuka, penulis, branch asal dan tujuan, status draft, keputusan review, dan [status CI](https://docs.github.com/en/pull-requests/reference/status-checks). Sediakan filter **Awaiting review**, **Review requested from me**, **Changes requested**, dan **Checks pending**. Buka detail PR dan diff tanpa checkout.
+- [ ] `FEAT-18.04` **Merge Queue**. Tampilkan PR yang sudah masuk antrean per branch tujuan beserta posisinya jika tersedia dari [API GitHub](https://docs.github.com/en/graphql/reference/pulls#mergequeueentry). Bedakan PR yang menunggu review, antrean kosong, dan data antrean yang tidak tersedia. Jangan simpulkan posisi dari urutan PR terbuka.
+- [ ] `FEAT-18.05` **Akses dan pembaruan**. Sediakan koneksi akun dengan izin baca sesuai kebutuhan untuk repo privat dan filter pribadi. Lindungi kredensial dari log dan konfigurasi teks biasa. Muat daftar bertahap, sediakan **Refresh**, dan tampilkan waktu pembaruan terakhir. Saat offline, akses ditolak, atau batas API tercapai, jelaskan kendalanya tanpa menghambat pekerjaan Git lokal.
+- [ ] `FEAT-18.06` **Abstraksi layanan**. Definisikan antarmuka `HostingProvider` di `gitok-core` untuk membaca issue, PR/MR, hasil review, status CI, dan antrean merge. Mulai dengan `GitHubProvider`. Tangani autentikasi API, [versi REST](https://docs.github.com/en/rest/about-the-rest-api/api-versions), dan paginasi di adapter. Petakan PR dan MR ke model bersama `ChangeRequest`. UI menampilkan istilah dan fitur yang didukung tiap layanan. Tangani perbedaan versi Git lokal secara terpisah di `ENG-07`.
+- [ ] `FEAT-18.07` **Verifikasi**. Uji repo publik dan privat, fork dengan dua remote, PR yang muncul di respons Issues, serta PR yang sudah disetujui tetapi belum masuk antrean. Uji juga provider tiruan tanpa Merge Queue. Saat pengguna berpindah repo atau akun, pastikan hasil lama tidak muncul di daftar baru.
 
 ### FEAT-19: Bandingkan dua revisi hingga ke dalam submodule
 
@@ -377,11 +415,38 @@ Contohnya, untuk `https://github.com/srctool/gitok.git` dan folder induk `~/Deve
 - [ ] `FEAT-31` **Git Bisect Assistant**: Pilih revisi yang baik dan bermasalah, pandu penilaian tiap langkah, lalu tampilkan hasil dan kembalikan pengguna ke kondisi awal saat selesai atau dibatalkan.
 - [ ] `FEAT-32` **Gitignore Assistant**: Jelaskan aturan yang membuat path diabaikan. Pratinjau perubahan aturan dan file yang akan terpengaruh sebelum menyimpan.
 - [ ] `FEAT-33` **Repository Health**: Ringkas masalah konfigurasi, upstream, operasi tertunda, dan submodule. Tawarkan langkah perbaikan yang dapat ditinjau pengguna.
-- [ ] `FEAT-34` **Membuka beberapa repo**: Ke depan, Gitok harus bisa membuka beberapa repo sekaligus, bukan hanya satu proyek di satu jendela. Saat ini workspace sudah menampung beberapa repo, tetapi membuka folder baru mengganti proyek aktif. Sediakan cara membuka repo lain tanpa menutup yang sedang dikerjakan, misalnya di jendela berbeda. Pisahkan navigasi dan draft tiap konteks, serta koordinasikan operasi ketika dua jendela membuka worktree yang sama.
+- [ ] `FEAT-34` **Multi-Project Sidebar**. Tampilkan beberapa proyek atau workspace sekaligus di satu sidebar. Pengguna bisa menambahkan proyek tanpa mengganti proyek aktif, lalu berpindah repo dengan satu klik. Pertahankan navigasi dan draf setiap repo. Koordinasikan operasi saat beberapa tab atau jendela membuka worktree yang sama.
+  - [ ] `FEAT-34.01` Sediakan **Add Repository** dan **New Group**. Izinkan pengguna membuka atau menutup grup, menyematkan favorit, serta menyeret repo dan grup untuk mengubah susunan tanpa memindahkan folder di disk. Pulihkan susunan dan grup yang terbuka saat Gitok dijalankan kembali.
+  - [ ] `FEAT-34.02` Tampilkan branch, jumlah perubahan, konflik, dan commit masuk atau keluar per repo (`FEAT-09.02`). Ringkas status pada judul grup meski grup tertutup. Tambahkan pencarian nama serta filter **All**, **Changed**, **Conflicts**, **Unpushed**, dan **Behind**.
+  - [ ] `FEAT-34.03` Jalankan **Fetch** atau **Push** untuk satu grup atau beberapa repo terpilih. Tampilkan daftar target sebelum push dan hasil per repo. Uji repo yang muncul di grup dan favorit agar satu operasi hanya dijalankan sekali.
+  - [ ] `FEAT-34.04` Tawarkan pemantauan folder pilihan. Saat repo baru terdeteksi, tampilkan pilihan untuk menambahkannya ke grup terkait. Gunakan aturan pemindaian dan penanganan submodule dari `FEAT-09`.
+  - [ ] `FEAT-34.05` Izinkan pengguna memberi label warna dan ikon pada proyek atau repo. Nama dan status harus tetap terbaca tanpa mengandalkan warna.
 - [ ] `FEAT-35` **Patch Management**: Buat dan ekspor patch dari perubahan terpilih. Pratinjau penerapan patch, periksa kecocokan, dan laporkan konflik sebelum mengubah file.
 - [ ] `FEAT-36` **Switch tema aplikasi**: Ke depan, Gitok harus bisa mengganti tema aplikasi. **Settings → Appearance** saat ini sudah memilih sistem, terang, atau gelap (`FEAT-05.01`). Fitur ini menambahkan pilihan tema tampilan lain, menerapkan paletnya ke seluruh jendela, dan menyimpan pilihan untuk sesi berikutnya. Setiap tema harus tetap terbaca, termasuk status, diff, dan fokus keyboard.
 
+### Pengelolaan proyek dan perubahan lintas repo
+
+**Contoh penggunaan.** Satu tugas mengubah `frontend` dan `backend` di proyek Toko. Pilih grup Toko di sidebar, buka **All Changes**, lalu tinjau perubahan kedua repo dalam layar penuh. Stage file yang relevan dan periksa dua draf commit terpisah. Perubahan di proyek lain tetap utuh.
+
+- [ ] `FEAT-37` **Repository Dashboard**. Ringkas semua proyek dalam satu halaman. Tampilkan jumlah repo yang berubah, berkonflik, atau punya commit yang belum dikirim. Tampilkan branch, jumlah perubahan, dan commit masuk atau keluar pada tiap baris. Klik baris untuk membuka repo atau pilih beberapa baris untuk menjalankan aksi dari `FEAT-34.03`.
+- [ ] `FEAT-38` **Universal Changes**. Di **All Changes**, tampilkan perubahan dari semua proyek terbuka atau grup pilihan. Kelompokkan menurut proyek, repo, atau jenis perubahan. Izinkan review, stage, dan unstage langsung dari daftar. Tampilkan repo dan branch tujuan di setiap diff. Pisahkan pratinjau, pesan, dan hasil commit per repo. Uji dua repo dengan nama file yang sama dan staging sebagian.
+- [ ] `FEAT-39` **Repository Tabs**. Buka repo atau worktree di tab atau jendela baru tanpa menutup tab aktif. Pertahankan pilihan file, posisi baca, dan draf saat berpindah. Bedakan repo bernama sama dan pastikan operasi yang masih berjalan tetap terlihat setelah tab ditutup.
+- [ ] `FEAT-40` **Incoming & Outgoing Commits**. Klik angka ↓ atau ↑ untuk melihat daftar commit dan diff sebelum pull atau push. Tampilkan branch pembanding, tujuan push, dan waktu fetch terakhir. Jika data belum tersedia, jelaskan apakah pengguna perlu melakukan fetch atau menetapkan upstream.
+- [ ] `FEAT-41` **Changelists**. Kelompokkan perubahan lokal secara manual ke daftar bernama, misalnya *Perbaikan login* dan *Dokumentasi*. Izinkan pengguna memindahkan perubahan ke daftar lain, meninjau isinya, lalu membuat commit terpisah untuk tiap daftar. Pertahankan staging di luar pilihan. Hubungkan daftar ini dengan usulan pengelompokan dari `FEAT-14`.
+- [ ] `FEAT-42` **AI Daily Summary**. Buat draf laporan harian dari commit pengguna di repo pilihan. Pisahkan pekerjaan yang sudah di-commit hari ini dari perubahan lokal yang masih terbuka. Sediakan ringkasan lokal, pilihan penyusunan oleh agent sesuai `ENG-12`, serta pratinjau yang bisa diedit dan disalin sebagai Markdown untuk standup.
+
+### Penelusuran riwayat, konflik, dan sesi kerja
+
+- [ ] `FEAT-43` **Browse Repository at Commit**. Dari History, jelajahi folder dan isi file pada commit pilihan tanpa checkout. Buka diff terhadap versi di working tree tanpa mengubah file atau staging.
+- [ ] `FEAT-44` **External Diff Tool**. Izinkan pengguna memilih aplikasi pembanding di Settings dan membuka kedua versi file dari `UX-16`. Pastikan urutan versi sesuai tampilan Gitok dan jelaskan bila aplikasi tidak tersedia.
+- [ ] `FEAT-45` **Smart Conflict Prediction**. Sebelum merge, tampilkan pratinjau hasil penggabungan dan file yang berpotensi bentrok tanpa mengubah working tree atau staging. Jika salah satu branch berubah, hitung ulang pratinjau. Hubungkan konflik saat merge dengan `FEAT-15`.
+- [ ] `FEAT-46` **Workspace Sessions**. Simpan sesi bernama seperti *Kantor*, *Klien*, atau *Pribadi*. Pulihkan proyek terbuka, tab, branch yang sedang dilihat, draf commit, dan posisi review. Jika branch aktif di disk berubah, tampilkan keadaan terbaru tanpa checkout otomatis. Gunakan `UX-10` dan `ENG-04` untuk pemulihan tampilan dan sesi.
+
 ### Referensi desain
+
+- Untuk sidebar dan operasi lintas repo, pelajari [Workspaces di GitKraken](https://help.gitkraken.com/gitkraken-desktop/workspaces/), [pengelompokan repo di Tower](https://www.git-tower.com/help/guides/manage-repositories/organize-repositories/mac), dan [tampilan multi-repo di VS Code](https://code.visualstudio.com/docs/sourcecontrol/repos-remotes).
+- Untuk navigasi dan review, lihat [tab repo](https://help.gitkraken.com/gitkraken-desktop/interface/), [Solo dan Hide](https://help.gitkraken.com/gitkraken-desktop/hiding-and-soloing/), dan [diff di GitKraken](https://help.gitkraken.com/gitkraken-desktop/diff/), serta [pengaturan diff di GitHub Desktop](https://docs.github.com/en/desktop/making-changes-in-a-branch/committing-and-reviewing-changes-to-your-project-in-github-desktop).
+- Untuk pengelompokan pekerjaan dan penelusuran riwayat, lihat [changelists di IntelliJ IDEA](https://www.jetbrains.com/help/idea/managing-changelists.html) dan [penelusuran file pada commit di Fork](https://fork.dev/).
 
 Untuk pemulihan, pelajari [reflog di Tower](https://www.git-tower.com/help/guides/commit-history/reflog/mac) dan [Undo](https://www.git-tower.com/help/guides/faq-and-tips/undoing-things/mac). Untuk staging dan perbandingan, lihat [seleksi per baris di Fork](https://git-fork.com/) dan [Changeset di Kaleidoscope](https://kaleidoscope.app/). Gunakan [panduan gerak Apple](https://developer.apple.com/design/human-interface-guidelines/motion) sebagai acuan interaksi. Durasi di atas adalah usulan awal untuk Gitok.
 
@@ -395,7 +460,7 @@ Untuk pemulihan, pelajari [reflog di Tower](https://www.git-tower.com/help/guide
 - [ ] `ENG-04` **Pemulihan sesi**: Uji penghentian mendadak saat operasi berjalan. Pulihkan draft dan konteks yang masih valid, laporkan pekerjaan terputus, dan cocokkan ulang dengan status aktual Git.
 - [ ] `ENG-05` **Log dan diagnosis**: Catat operasi, durasi, dan hasil secara terstruktur. Batasi masa simpan, samarkan data sensitif, dan tampilkan pratinjau laporan sebelum pengguna mengekspor.
 - [ ] `ENG-06` **Migrasi konfigurasi**: Beri versi pada format pengaturan. Uji upgrade, konfigurasi rusak, dan pemulihan dari cadangan untuk kanal Dev dan production.
-- [ ] `ENG-07` **Kompatibilitas Git**: Tentukan versi minimum dari perintah yang digunakan. Uji versi minimum dan versi lebih baru pada tiap OS, termasuk saat kemampuan tertentu tidak tersedia.
+- [ ] `ENG-07` **Kompatibilitas Git**. Tentukan versi minimum dari perintah yang digunakan. Jika opsi atau format keluaran berbeda antarversi, periksa kemampuan Git yang dipilih pengguna dan tangani perbedaannya di `gitok-core`. Sediakan cara alternatif yang setara bila tersedia. Jika tidak, jelaskan batasan pada fitur terkait. Uji versi minimum dan versi lebih baru pada tiap OS tanpa menyebarkan pemeriksaan versi ke UI atau adapter layanan.
 - [ ] `ENG-08` **Uji beban**: Uji repo besar dengan ribuan perubahan, riwayat panjang, dan ratusan submodule. Ukur pemindaian, scroll, penggunaan memori, dan jumlah proses Git aktif.
 
 ### Distribusi dan privasi
@@ -420,11 +485,11 @@ Angka berikut merupakan sasaran awal untuk `ENG-01`. Belum ada hasil pengukuran.
 ## Persiapan rilis stabil v1.0.0
 
 - [ ] `REL-01` Ukur respons UI dan pemakaian sumber daya pada workspace besar, lalu uji ulang alur utama dengan banyak repo dan submodule.
-- [ ] `REL-02` Otomatiskan paket per OS. Pertahankan build universal macOS dengan Developer ID dan notarization, siapkan distribusi Windows bertanda tangan, dan pilih format paket Linux berdasarkan distro yang diuji. **Belum selesai**: [workflow rilis](.github/workflows/release.yml) mengemas macOS, Windows, dan Linux setelah CI di `main` lulus, lalu menerbitkan atau melengkapi GitHub Release sampai kesepuluh paket ada: zip dan `.dmg` macOS universal, zip, zip portable, dan installer Windows x64, serta `.tar.gz`, AppImage, `.deb`, `.rpm`, dan Flatpak Linux x86-64. Skripnya [package-macos.sh](scripts/package-macos.sh), [package-windows.ps1](scripts/package-windows.ps1), dan [package-linux.sh](scripts/package-linux.sh). Rilis `v0.2.1` sempat terbit tanpa paket karena tag dibuat manual sementara `Cargo.toml` masih `0.2.0`. Tanda tangan Developer ID, notarization, dan distribusi Windows bertanda tangan masih terbuka. Paket Linux belum diuji di distro selain Ubuntu 24.04.
+- [ ] `REL-02` Otomatiskan paket per OS. Pertahankan build universal macOS dengan Developer ID dan notarization, siapkan distribusi Windows bertanda tangan, dan pilih format paket Linux berdasarkan distro yang diuji. **Belum selesai**: [workflow rilis](.github/workflows/release.yml) mengemas macOS, Windows, dan Linux setelah CI di `main` lulus, lalu menerbitkan atau melengkapi GitHub Release sampai kesepuluh paket ada: zip dan `.dmg` macOS universal, zip, zip portable, dan installer Windows x64, serta `.tar.gz`, AppImage, `.deb`, `.rpm`, dan Flatpak Linux x86-64. Skripnya [package-macos.sh](scripts/package-macos.sh), [package-windows.ps1](scripts/package-windows.ps1), dan [package-linux.sh](scripts/package-linux.sh). Rilis `v0.2.1` sempat terbit tanpa paket karena tag dibuat manual sementara `Cargo.toml` masih `0.2.0`. Tanda tangan Developer ID, notarization, dan distribusi Windows bertanda tangan masih terbuka. Paket Linux belum diuji di distro selain Ubuntu 24.04. **Checkpoint 27 Desember 2026**. Izin eksekusi [skrip Linux](scripts/package-linux.sh) untuk `ISSUE-01` sudah diperbaiki dan teruji di checkout sementara. Pembuatan dan pengunggahan lima paket `release-linux` masih perlu diverifikasi di Ubuntu. **Checkpoint rilis berbasis tag**. [Workflow](.github/workflows/release.yml) dipicu oleh push tag `vX.Y.Z` setelah CI pada commit di main lulus. [Skrip versi](scripts/release-version.py) memperbarui kedua berkas Cargo saat build. Setelah publikasi, bot membuka PR ke main. actionlint dan simulasi lokal v0.6.0 lulus. Verifikasi build, publikasi, dan izin PR di GitHub Actions masih menunggu. **Checkpoint kuota 5%**. Pekerjaan dihentikan sebelum commit dan push ke `origin/main`. Perubahan masih di direktori kerja.
 - [ ] `REL-03` Dari paket sebenarnya di tiap OS, uji instalasi bersih, peluncuran dari desktop, upgrade yang mempertahankan konfigurasi, pemisahan Dev dan production, nomor versi, dan tautan update yang sesuai OS serta arsitektur.
 
 ## Ditunda sampai ada kebutuhan nyata
 
-- [ ] `FEAT-18` Integrasi GitHub dan GitLab untuk pull request dan status CI. Belum ada target versi.
+- [ ] `FEAT-18.08` **GitLab**. Setelah integrasi GitHub, tambahkan adapter GitLab melalui `HostingProvider` bila dibutuhkan. Gunakan istilah **Merge Requests (MR)** di UI GitLab dan petakan status review serta pipeline sesuai kemampuan layanan.
 
 Editor kode dan terminal bawaan, chatbot, marketplace plugin, Kanban, sinkronisasi cloud, serta agent tambahan di luar Claude, OpenCode, dan Hermes tetap di luar cakupan roadmap ini.

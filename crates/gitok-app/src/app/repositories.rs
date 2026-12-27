@@ -449,6 +449,20 @@ impl Gitok {
                 .on_click(cx.listener(|this, _, window, cx| this.edit_compose_all(window, cx)));
             buttons.push(button.into_any_element());
         }
+        if let Some(root) = self.sync_root() {
+            let tip = format!(
+                "Smart Submodule Sync. Review pointer commits and pushes for {}",
+                short_path(root)
+            );
+            let root = root.to_owned();
+            buttons.push(
+                icon_button("smart-sync", IconName::FolderSync, tip, cx)
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.review_sync(&root, window, cx)),
+                    )
+                    .into_any_element(),
+            );
+        }
         if buttons.is_empty() {
             return None;
         }

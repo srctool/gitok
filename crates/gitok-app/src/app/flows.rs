@@ -84,6 +84,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             core_repo: root.join("libs/core"),
             root,
         };
+        file_history(&mut flow, &repos).await;
         appearance(&mut flow, &repos).await;
         palette(&mut flow, &repos).await;
         part_of_a_file(&mut flow, &repos).await;
@@ -99,6 +100,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         sync(&mut flow, &repos).await;
         sync_with_conflicts(&mut flow, &repos).await;
         push_all(&mut flow, &repos).await;
+        smart_sync(&mut flow, &repos).await;
         fetch_all(&mut flow, &repos).await;
         auto_commit_all(&mut flow, &repos).await;
         discard(&mut flow, &repos).await;
@@ -1026,6 +1028,101 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
             && done == Some((Place::PushAll, "Pushed 3 repos".into())),
         format_args!("order {order:?}, error {error:?}, done {done:?}"),
     );
+}
+
+/// Pratinjau tidak mengubah apa pun. Hook induk menolak commit setelah
+/// push anak berhasil. Rencana baru tidak boleh mengirim ulang anak.
+async fn smart_sync(flow: &mut Flow<'_>, repos: &Repos) {
+    let root = &repos.root;
+    let auth = &repos.auth;
+    let remote = repos.beside("auth.git");
+    let before = head(root);
+    let published = head(&remote);
+    save(auth, "sync.txt", "preview\n");
+    flow.reload().await;
+    flow.select(auth);
+    flow.press(shortcuts::PALETTE);
+    flow.query("Smart Submodule Sync");
+    flow.press("enter");
+    flow.draw();
+    let view = flow
+        .with(|this, _, _| this.sync_dialog.as_ref().and_then(WeakEntity::upgrade))
+        .expect("Smart Submodule Sync dialog");
+    let report = |flow: &mut Flow<'_>| {
+        flow.with_window(|_, cx| {
+            view.read(cx)
+                .report()
+                .map(|(done, count, error)| (done, count, error.map(str::to_owned)))
+        })
+    };
+    for expected in [3, 2] {
+        let start = Instant::now();
+        while report(flow).is_none() && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        let preview = report(flow);
+        flow.check(
+            "Smart Submodule Sync waits for review before writing",
+            preview == Some((0, expected, None))
+                && head(root) == before
+                && head(&remote)
+                    == if expected == 3 {
+                        published.clone()
+                    } else {
+                        head(auth)
+                    },
+            format_args!("expected {expected} steps, got {preview:?}"),
+        );
+        if expected == 3 {
+            hook(root, "pre-commit", "echo rejected-by-hook >&2; exit 1");
+        }
+        flow.with_window(|window, cx| {
+            view.update(cx, |dialog, cx| {
+                dialog.submit(window, cx);
+                dialog.submit(window, cx);
+            })
+        });
+        let reserved = flow.with(|this, _, _| {
+            this.operations.waiting() == expected - 1
+                && [root, auth].into_iter().all(|repo| {
+                    this.refusal(repo, super::queue::Kind::Edit).is_some()
+                        && this.operations.blocks_auto_fetch(repo)
+                })
+                && this
+                    .refusal(&repos.core_repo, super::queue::Kind::Edit)
+                    .is_none()
+        });
+        flow.check(
+            "sync reserves its repositories once and leaves others available",
+            reserved,
+            expected,
+        );
+        flow.idle().await;
+        let result = report(flow);
+        if expected == 3 {
+            flow.check(
+                "a rejected pointer commit keeps the successful push and stops its parent",
+                matches!(&result, Some((1, 3, Some(error))) if error.contains("rejected-by-hook"))
+                    && head(&remote) == head(auth)
+                    && head(root) == before
+                    && head(&repos.beside("app.git")) == before,
+                format_args!("{result:?}"),
+            );
+            fs::remove_file(git_dir(root).join("hooks/pre-commit")).unwrap();
+            flow.with_window(|_, cx| view.update(cx, |dialog, cx| dialog.read_plan(cx)));
+        } else {
+            flow.check(
+                "reviewing the remaining steps publishes the exact submodule commit",
+                result == Some((2, 2, None))
+                    && head(root) != before
+                    && head(&repos.beside("app.git")) == head(root)
+                    && git(root, &["rev-parse", "HEAD:libs/auth"]) == head(auth),
+                format_args!("{result:?}"),
+            );
+        }
+    }
+    flow.with_window(|window, cx| view.update(cx, |dialog, cx| dialog.close(window, cx)));
+    flow.draw();
 }
 
 /// Semua repo workspace diambil satu per satu. Yang remote-nya tidak bisa
@@ -2382,6 +2479,137 @@ async fn create_projects(flow: &mut Flow<'_>, repos: &Repos) {
         opened && head(&target) == head(&source) && flow.projects()[0] == "copy",
         format_args!("{:?}", flow.projects()),
     );
+    flow.open_project(&repos.root).await;
+}
+
+/// Dari grafik ke versi lama, lalu ikuti baris yang bertahan setelah rename.
+async fn file_history(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("timeline");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "old.txt", "first\nold\n");
+    let original = head(&repo);
+    git(&repo, &["switch", "-qc", "side"]);
+    save(&repo, "other.txt", "other branch");
+    git(&repo, &["switch", "-q", "main"]);
+    git(&repo, &["mv", "old.txt", "new.txt"]);
+    git(&repo, &["commit", "-qm", "Rename"]);
+    save(&repo, "new.txt", "first\nnew\n");
+    flow.open_project(&repo).await;
+    flow.with(|this, _, cx| this.show_page(Page::History, cx));
+    flow.listed().await;
+    flow.draw();
+    let count = |this: &Gitok| match &this.navigation.tab().listing {
+        Some(Ok(Listing::History { commits, .. })) => *commits,
+        _ => 0,
+    };
+    let current = flow.with(|this, _, cx| {
+        let current = count(this);
+        this.navigation.set_history_scope(true);
+        this.load_listing(cx);
+        current
+    });
+    flow.listed().await;
+    flow.draw();
+    let all = flow.with(|this, _, _| count(this));
+    flow.check(
+        "the graph can include an unmerged branch",
+        current == 3 && all == 4,
+        format_args!("{current} current, {all} total"),
+    );
+
+    flow.with(|this, window, cx| this.pick_history_file(window, cx));
+    flow.query("new.txt");
+    let start = Instant::now();
+    while flow.palette_state().1 != 1 && start.elapsed() < Duration::from_secs(5) {
+        flow.pause(PAUSE).await;
+    }
+    flow.press("enter");
+    flow.until("file history", |this| {
+        this.navigation
+            .tab()
+            .timeline
+            .as_ref()
+            .is_some_and(|v| v.history.is_some())
+    })
+    .await;
+    flow.pause(Duration::from_millis(300)).await;
+    flow.press("up");
+    let start = Instant::now();
+    let path = loop {
+        flow.draw();
+        let path = flow.with(|this, _, cx| {
+            this.navigation
+                .tab()
+                .file
+                .as_ref()
+                .and_then(|f| f.shown_path(cx))
+        });
+        if path.is_some() || start.elapsed() > Duration::from_secs(5) {
+            break path;
+        }
+        flow.pause(PAUSE).await;
+    };
+    flow.check(
+        "file history opens a diff under its pre-rename name",
+        path.as_deref() == Some("old.txt"),
+        format_args!("{path:?}"),
+    );
+    flow.press("up");
+    flow.press("up");
+    flow.with(|this, window, cx| this.show_blame(window, cx));
+    flow.until("line history", |this| {
+        this.navigation
+            .tab()
+            .timeline
+            .as_ref()
+            .and_then(|v| v.blame.as_ref())
+            .is_some_and(|b| b.lines.is_some())
+    })
+    .await;
+    flow.press("down");
+    flow.press("enter");
+    flow.until("the commit that introduced the first line", |this| {
+        this.navigation
+            .tab()
+            .commit
+            .as_ref()
+            .is_some_and(|c| c.details.is_some())
+    })
+    .await;
+    flow.draw();
+    let correct = flow.with(|this, _, cx| {
+        let correct = this
+            .navigation
+            .tab()
+            .commit
+            .as_ref()
+            .is_some_and(|c| c.commit.oid == original && matches!(c.details, Some(Ok(_))));
+        this.back(cx);
+        correct
+    });
+    flow.draw();
+    let latest = head(&repo);
+    let restored =
+        flow.with(|this, _, cx| {
+            let blame = this
+                .navigation
+                .tab()
+                .timeline
+                .as_ref()
+                .is_some_and(|v| v.blame.is_some());
+            this.back(cx);
+            blame
+                && this.navigation.tab().file.as_ref().is_some_and(
+                    |file| matches!(&file.source, Source::Commit(c) if c.oid == latest),
+                )
+        });
+    flow.check(
+        "Blame opens the original commit and Back restores the selected revision",
+        correct && restored,
+        format_args!("commit {correct}, restored {restored}"),
+    );
+    flow.with(|this, _, cx| this.show_page(Page::Changes, cx));
     flow.open_project(&repos.root).await;
 }
 

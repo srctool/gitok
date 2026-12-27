@@ -34,6 +34,8 @@ pub enum RepoKind {
         parent: PathBuf,
         /// Path relatif terhadap induk langsung.
         path: PathBuf,
+        /// Hash di index induk saat selisih pointer dihitung.
+        recorded: String,
         url: Option<String>,
     },
 }
@@ -298,6 +300,7 @@ fn submodule_node(parent: &Path, entry: &submodule::Entry, depth: usize) -> Repo
         kind: RepoKind::Submodule {
             parent: parent.to_owned(),
             path: entry.path.clone(),
+            recorded: entry.recorded.clone(),
             url: entry.url.clone(),
         },
         depth,

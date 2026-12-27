@@ -5,47 +5,25 @@ melalui notarization, sehingga macOS akan memperingatkan orang yang mengunduhnya
 Paket Windows dan Linux belum ditandatangani, sehingga SmartScreen dan sebagian
 distribusi juga akan memperingatkan.
 
-Setiap paket dibuat di OS-nya sendiri. Setelah CI di `main` lulus, GitHub Actions
-mengemas macOS, Windows, dan Linux, lalu membuat rilisnya.
-
-## Penentuan versi
-
-Gitok memakai [Semantic Versioning](https://semver.org/lang/id/). Selama masih
-`0.x`, fitur baru menaikkan angka tengah dan perbaikan menaikkan angka terakhir.
-
-Nomornya hanya ada di satu tempat, yaitu `version` di `[workspace.package]` pada
-`Cargo.toml`. Tag selalu berbentuk `vX.Y.Z`.
-
-Gitok yang terpasang menawarkan update begitu tag seperti itu muncul di GitHub.
-Tag dengan akhiran, misalnya `v1.0.0-rc.1`, tidak pernah ditawarkan. **Jangan
-push tag sendiri.** Biarkan tag dibuat bersama rilisnya, supaya penanda update
-tidak membuka halaman kosong.
+Setiap paket dibuat di OS-nya sendiri. [Workflow rilis](../.github/workflows/release.yml)
+menggunakan tag sebagai sumber versi. Tag tetap menunjuk commit asli.
 
 ## Langkah
 
-1. Pastikan semua [pemeriksaan sebelum commit](pengembangan.md#sebelum-commit)
-   lulus.
-2. Naikkan `version` di `Cargo.toml`, lalu jalankan `cargo check` agar
-   `Cargo.lock` ikut berubah.
-3. Di `CHANGELOG.md`, ubah **Belum dirilis** menjadi nomor versi dan tanggal, lalu
-   buat bagian kosong yang baru.
-4. Commit dengan pesan `Rilis vX.Y.Z`.
-5. Push commit-nya:
-
-   ```sh
-   git push origin main
-   ```
-
-   Setelah CI di `main` lulus, [workflow rilis](../.github/workflows/release.yml)
-   berjalan. Bila `vX.Y.Z` belum punya kesepuluh paket di bawah, ia membuat
-   paket itu, lalu menerbitkan rilis beserta tag-nya. Commit yang tidak
-   menaikkan versi tidak membuat rilis baru. Jangan buat rilis dari halaman
-   GitHub: tag `vX.Y.Z` harus menunjuk commit yang versinya sama, dan paketnya
-   diunggah workflow. Bila rilis sudah terbit tanpa paket, workflow
-   mengunggahnya ke rilis yang sama. Bila workflow gagal, jalankan ulang dari
-   halaman Actions.
-6. Buka Gitok versi sebelumnya dan pastikan penanda update muncul serta mengarah
-   ke halaman rilis yang benar.
+1. Gunakan [Semantic Versioning](https://semver.org/lang/id/). Perbarui
+   `CHANGELOG.md`, gabungkan perubahan ke `main`, lalu tunggu CI untuk
+   commit itu lulus.
+2. Buat dan push tag `vX.Y.Z` pada commit tersebut. Misalnya, setelah
+   memastikan HEAD sesuai dengan commit yang diuji, jalankan
+   `git tag v0.6.0` lalu `git push origin v0.6.0`.
+3. Workflow menyamakan versi di `Cargo.toml` dan `Cargo.lock` pada salinan
+   build macOS, Windows, dan Linux. Setelah sepuluh paket siap, workflow
+   menerbitkan rilis. Jika gagal, jalankan ulang dari halaman Actions.
+   Gitok bisa menawarkan update sejak tag muncul, sebelum paket tersedia.
+4. Tinjau dan gabungkan PR sinkronisasi versi ke `main`. Aktifkan
+   **Allow GitHub Actions to create and approve pull requests** di pengaturan
+   Actions repo agar bot dapat membuka PR. Workflow tidak menggabungkannya.
+5. Pastikan penanda update di Gitok mengarah ke halaman rilis yang benar.
 
 Paket juga bisa dibuat sendiri, misalnya untuk dicoba sebelum versi dinaikkan:
 
@@ -92,8 +70,7 @@ akan tahu bahwa paketnya berbeda.
 
 - **Belum sempat diunduh orang.** Hapus rilis dan tag-nya di GitHub. Penanda update
   hilang saat Gitok mengecek lagi, paling lambat sehari kemudian atau setelah
-  aplikasi dibuka ulang. Hapus juga bila tag menunjuk commit yang versi
-  `Cargo.toml`-nya berbeda.
+  aplikasi dibuka ulang.
 - **Rilis terbit tanpa paket, dan tag-nya sudah benar.** Jalankan ulang workflow
   rilis. Ia mengunggah kesepuluh paket ke rilis yang sama.
 - **Sudah beredar.** Tulis peringatan di halaman rilisnya, perbaiki, lalu terbitkan

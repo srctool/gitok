@@ -33,8 +33,20 @@ bisa di-stage atau dibuang tanpa menyentuh perubahan lain di file yang sama.
 
 ![Tab History berisi daftar commit repo app](docs/images/history.png)
 
-Tab History menampilkan commit per tanggal, lengkap dengan branch yang
-menunjuk ke commit tersebut dan jumlah commit di footer.
+Tab **History** menampilkan hubungan antar-commit, branch, dan tag. Lingkaran
+berlubang menandai merge. Pilih **All branches** untuk melihat juga branch
+lokal dan remote yang belum digabung. Bila ada lebih dari sepuluh jalur,
+gunakan panah di samping **File history…** untuk menggeser grafik.
+
+Untuk menelusuri satu file, buka **File history…** lalu cari nama atau path
+file di commit terbaru. Anda juga bisa menekan **History** di panel diff
+untuk memulai dari versi yang sedang ditinjau. Pilih revisi untuk membuka
+diff. Gitok mengikuti perubahan nama yang dikenali Git.
+
+**Blame** menampilkan penulis dan commit terakhir yang mengubah tiap baris
+teks pada versi pilihan. Pilih baris untuk membuka detail commit. Tekan
+**Esc** untuk kembali. Jika revisi itu menghapus file, Gitok menampilkan
+isi sebelum penghapusan. Perubahan lokal yang belum masuk commit tidak ikut.
 
 ### Pengaturan
 
@@ -94,8 +106,32 @@ Angka di sidebar menunjukkan jumlah path yang berubah, termasuk file yang
 sebagian sudah di-stage. Setiap path dihitung sekali. **↓** menunjukkan commit
 yang perlu di-pull dan **↑** commit yang perlu di-push berdasarkan data lokal
 terakhir. Arahkan penunjuk ke baris untuk melihat branch, path, dan rincian.
-Gunakan **Fetch** untuk memperbarui data remote. **Push all** saat ini hanya
-tersedia untuk satu proyek beserta submodule-nya.
+Gunakan **Fetch** untuk memperbarui data remote. **Push all** mengirim commit
+yang sudah ada di seluruh workspace.
+
+## Smart Submodule Sync
+
+Untuk memperbarui pointer sekaligus mengirim commit, pilih repo induk atau
+salah satu submodule-nya. Buka **Smart Submodule Sync** lewat ikon folder
+dengan dua panah di sidebar atau lewat Command Palette. Repo independen lain
+di workspace tidak ikut.
+
+1. Commit perubahan file di tiap repo lebih dulu. Gitok hanya membuat commit
+   untuk pointer submodule. File lain yang sudah di-stage tetap di staging.
+   Jika pointer sudah di-stage, commit atau unstage pointer itu dulu.
+2. Periksa urutan, branch, tujuan push, dan hash yang akan dicatat. Contohnya,
+   jika `app` memakai `libs` dan `libs` memakai `ui`, Gitok mengirim commit
+   `ui` dahulu, mencatat dan mengirim perubahan di `libs`, lalu memperbarui
+   `app`. Submodule yang belum diinisialisasi dilewati.
+3. Pilih **Commit pointers and push**, atau **Push commits** bila semua
+   pointer sudah sesuai. Gitok tidak melakukan pull dalam proses ini.
+
+Jika ada langkah yang gagal atau target berubah, Gitok berhenti dan menampilkan
+hasil tiap langkah. Commit dan push yang berhasil tetap berlaku. Setelah
+masalahnya beres, pilih **Review remaining steps** untuk membaca ulang repo.
+Periksa dan setujui rencana baru sebelum melanjutkan. Jika push terputus dan
+hasilnya belum jelas, tutup dialog, jalankan **Fetch**, lalu buka kembali
+**Smart Submodule Sync**.
 
 ## Clone dan repo baru
 

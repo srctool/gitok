@@ -65,7 +65,7 @@ impl Fetching {
     /// karena dua git di repo yang sama saling mengunci.
     pub(super) fn makes_wait(&self, job: &Job) -> bool {
         let running = self.running.as_ref();
-        let running = running.filter(|one| one.repo == job.repo && job.action.blocks_auto_fetch());
+        let running = running.filter(|one| job.covers(&one.repo) && job.action.blocks_auto_fetch());
         running.is_some_and(|one| one.cancel.request())
     }
 }

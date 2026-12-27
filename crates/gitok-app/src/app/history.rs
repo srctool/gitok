@@ -1,5 +1,8 @@
 //! Tab History: daftar commit, dan isi satu commit.
 
+mod graph;
+
+pub(super) use graph::Graph;
 use std::{collections::HashMap, sync::Arc};
 
 use gitok_core::{Change, Commit, CommitDetails, GitError, Log, Ref, RefKind, Stash};
@@ -134,21 +137,83 @@ impl Gitok {
         if let Some(opened) = &tab.commit {
             return self.render_commit(opened, cx);
         }
-        let rows = match &tab.listing {
-            Some(Ok(Listing::History { rows, .. })) => rows.clone(),
+        if let Some(timeline) = &tab.timeline {
+            return self.render_timeline(timeline, cx);
+        }
+        let (rows, graph) = match &tab.listing {
+            Some(Ok(Listing::History { rows, graph, .. })) => (rows.clone(), graph.clone()),
             Some(Err(error)) => return blank(error.to_string(), cx).into_any_element(),
             _ => return div().into_any_element(),
         };
         if rows.is_empty() {
             return blank("No commits yet.", cx).into_any_element();
         }
+        let width = graph.width();
+        let start = tab.first_lane.min(width.saturating_sub(graph::VISIBLE));
+        let end = width.min(start + graph::VISIBLE);
         let owner = cx.entity().downgrade();
-        components::list(
+        let list = components::list(
             "history",
             rows.len(),
             &tab.listing_place.scroll,
-            move |ix, cx| render_row(ix, &rows[ix], &owner, cx),
-        )
+            move |ix, cx| render_row(ix, &rows[ix], &graph, start, &owner, cx),
+        );
+        let scope = h_flex().flex_none().flex_wrap().pl_3().gap_1().children(
+            [("Current branch", false), ("All branches", true)].map(|(label, all)| {
+                components::choice(label, tab.all_branches == all, cx).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if this.navigation.set_history_scope(all) {
+                            this.load_listing(cx);
+                            cx.notify();
+                        }
+                    },
+                ))
+            }),
+        );
+        let scope =
+            scope
+                .child(button("history-file", "File history…", true, cx).on_click(
+                    cx.listener(|this, _, window, cx| this.pick_history_file(window, cx)),
+                ))
+                .when(width > graph::VISIBLE, |scope| {
+                    let shift = |id, label, first, enabled| {
+                        button(id, label, enabled, cx).when(enabled, |control| {
+                            control.on_click(cx.listener(move |this, _, _, cx| {
+                                this.navigation.show_lanes_from(first);
+                                cx.notify();
+                            }))
+                        })
+                    };
+                    scope
+                        .child(
+                            shift(
+                                "lanes-left",
+                                "←",
+                                start.saturating_sub(graph::VISIBLE),
+                                start > 0,
+                            )
+                            .aria_label("Show previous graph lanes"),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::SMALL)
+                                .child(format!("{}-{end} / {width}", start + 1)),
+                        )
+                        .child(
+                            shift(
+                                "lanes-right",
+                                "→",
+                                end.min(width - graph::VISIBLE),
+                                end < width,
+                            )
+                            .aria_label("Show next graph lanes"),
+                        )
+                });
+        v_flex()
+            .size_full()
+            .child(scope)
+            .child(div().flex_1().min_h_0().child(list))
+            .into_any_element()
     }
 
     fn checkout_action(&self, oid: &str) -> Option<Action> {
@@ -354,20 +419,41 @@ impl Gitok {
     }
 }
 
-fn render_row(ix: usize, row: &HistoryRow, owner: &WeakEntity<Gitok>, cx: &App) -> AnyElement {
+fn render_row(
+    ix: usize,
+    row: &HistoryRow,
+    graph: &Graph,
+    start: usize,
+    owner: &WeakEntity<Gitok>,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let dim = theme.muted_foreground;
     let commit = match row {
         HistoryRow::Commit(commit) => commit,
         HistoryRow::Day(day) => {
-            return components::group(day.clone(), cx).into_any_element();
+            return h_flex()
+                .h(px(ROW))
+                .pl(px(12.))
+                .gap_3()
+                .child(graph.draw(ix, start, cx))
+                .child(
+                    div()
+                        .text_size(theme::SMALL)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(dim)
+                        .child(day.clone()),
+                )
+                .into_any_element();
         }
         HistoryRow::More => {
             let owner = owner.clone();
             return h_flex()
                 .w_full()
                 .h(px(ROW))
-                .px_2()
+                .pl(px(12.))
+                .gap_3()
+                .child(graph.draw(ix, start, cx))
                 .child(
                     link("more", "Show older commits", cx).on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |this, cx| this.show_more_history(cx));
@@ -380,6 +466,7 @@ fn render_row(ix: usize, row: &HistoryRow, owner: &WeakEntity<Gitok>, cx: &App) 
     let label = format!("{}, {}, {}", commit.subject, commit.author, commit.time);
     components::open_row(ix, false, label, cx)
         .child(row_hint(summary(commit)))
+        .child(graph.draw(ix, start, cx))
         .child(
             div()
                 .flex_1()
@@ -424,13 +511,30 @@ fn render_row(ix: usize, row: &HistoryRow, owner: &WeakEntity<Gitok>, cx: &App) 
 fn summary(commit: &Commit) -> String {
     let names = commit.refs.iter().take(MORE_REFS);
     let hidden = commit.refs.len().saturating_sub(MORE_REFS);
-    [commit.short_oid(), &commit.author]
-        .into_iter()
-        .chain(names.map(|item| item.name.as_str()))
-        .map(str::to_owned)
-        .chain((hidden > 0).then(|| format!("+{hidden}")))
-        .collect::<Vec<_>>()
-        .join("  ·  ")
+    let parents = commit
+        .parents
+        .iter()
+        .map(|oid| oid.get(..7).unwrap_or(oid))
+        .collect::<Vec<_>>();
+    let relation = if parents.is_empty() {
+        String::new()
+    } else {
+        format!("{} ← {}", commit.short_oid(), parents.join(", "))
+    };
+    [
+        if relation.is_empty() {
+            commit.short_oid()
+        } else {
+            &relation
+        },
+        &commit.author,
+    ]
+    .into_iter()
+    .chain(names.map(|item| item.name.as_str()))
+    .map(str::to_owned)
+    .chain((hidden > 0).then(|| format!("+{hidden}")))
+    .collect::<Vec<_>>()
+    .join("  ·  ")
 }
 
 /// Paling banyak `limit` nama, lalu jumlah sisanya.

@@ -26,7 +26,7 @@ use crate::{
 
 /// Remote lama bisa berisi kata sandi atau token. Jangan teruskan alamat itu
 /// ke label, tooltip, dialog konfirmasi, maupun isian untuk mengubahnya.
-fn visible(url: &str) -> &str {
+pub(super) fn visible(url: &str) -> &str {
     if url.contains("://") && repository_url(url).is_err() {
         "Address hidden"
     } else {

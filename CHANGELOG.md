@@ -8,6 +8,18 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ## Belum dirilis
 
+### Ditambahkan
+
+- **Smart Submodule Sync** di sidebar dan Command Palette. Tinjau branch,
+  tujuan push, dan perubahan pointer dari submodule terdalam sampai repo
+  induk. Jika proses terhenti, lihat hasil tiap langkah dan tinjau ulang
+  pekerjaan yang tersisa.
+- Grafik commit di **History** memperlihatkan branch, tag, dan merge.
+  Pilih **All branches** untuk menyertakan branch yang belum digabung.
+- **File history** mengikuti perubahan nama file dan membuka diff tiap
+  revisi. Di **Blame**, pilih baris untuk melihat commit yang terakhir
+  mengubahnya.
+
 ## [0.2.1] - 2026-12-27
 
 Gitok kini tersedia untuk Windows dan Linux, selain macOS. Halaman rilis memuat installer, paket portable, dan paket update untuk sistem itu.

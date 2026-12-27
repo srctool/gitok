@@ -12,6 +12,7 @@ mod diff;
 mod discard;
 mod drafts;
 mod fetching;
+mod file_history;
 #[cfg(not(feature = "production"))]
 pub(crate) mod flows;
 mod history;
@@ -31,6 +32,7 @@ mod revision;
 mod rules;
 mod setup;
 mod stashes;
+mod submodule_sync;
 mod updates;
 mod watching;
 mod workspaces;
@@ -113,6 +115,7 @@ pub(crate) struct Gitok {
     review: Option<gpui_kit::WeakEntity<revision::Review>>,
     rename: Option<gpui_kit::WeakEntity<branches::Rename>>,
     setup: Option<gpui_kit::WeakEntity<setup::Setup>>,
+    sync_dialog: Option<gpui_kit::WeakEntity<submodule_sync::SyncDialog>>,
     workspace_editor: Option<gpui_kit::WeakEntity<workspaces::WorkspaceEditor>>,
     compose_all_editor: Option<gpui_kit::WeakEntity<compose_all::ComposeAll>>,
     palette: Option<gpui_kit::WeakEntity<palette::Palette>>,
@@ -281,6 +284,7 @@ impl Gitok {
             review: None,
             rename: None,
             setup: None,
+            sync_dialog: None,
             workspace_editor: None,
             compose_all_editor: None,
             keeps_up: true,
@@ -309,6 +313,9 @@ impl Gitok {
     fn step_row(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.preferences.is_none() && self.shows_chooser() {
             self.step_project(forward, window, cx);
+        } else if self.navigation.tab().timeline.is_some() && self.navigation.tab().commit.is_none()
+        {
+            self.step_timeline(forward, window, cx);
         } else {
             self.step_file(forward, window, cx);
         }

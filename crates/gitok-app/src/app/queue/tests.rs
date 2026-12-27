@@ -118,7 +118,9 @@ fn every_action_knows_what_it_has_to_wait_for() {
     const ALL: [Kind; 11] = [
         Edit, Compose, Commit, Checkout, Initialize, Stash, DropStash, Pull, Fetch, Push, Worktree,
     ];
-    for kind in ALL.into_iter().chain([Rewrite, Create, Config]) {
+    for kind in ALL.into_iter().chain([Rewrite, Create, Config, SmartSync]) {
+        assert!(kind.excludes(SmartSync));
+        assert!(SmartSync.excludes(kind));
         assert!(kind.excludes(Rewrite));
         assert!(Rewrite.excludes(kind));
         assert!(kind.excludes(Create));

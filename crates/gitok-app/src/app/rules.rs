@@ -33,7 +33,7 @@ const REMOTE_UNCHANGED: &str = "This is already its address";
 
 /// Alasan yang berlaku untuk semua tindakan golongan `kind` di repo ini.
 pub(super) fn blocked(status: &RepoStatus, kind: Kind) -> Option<&'static str> {
-    if kind == Kind::Rewrite {
+    if matches!(kind, Kind::Rewrite | Kind::SmartSync) {
         if status.branch.oid.is_none() {
             return Some("No commits yet");
         }
@@ -43,7 +43,13 @@ pub(super) fn blocked(status: &RepoStatus, kind: Kind) -> Option<&'static str> {
     }
     if !matches!(
         kind,
-        Kind::Compose | Kind::Commit | Kind::Rewrite | Kind::Checkout | Kind::Pull | Kind::Stash
+        Kind::Compose
+            | Kind::Commit
+            | Kind::Rewrite
+            | Kind::SmartSync
+            | Kind::Checkout
+            | Kind::Pull
+            | Kind::Stash
     ) {
         return None;
     }

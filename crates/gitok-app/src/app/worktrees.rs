@@ -208,6 +208,22 @@ fn render_row(
                 }),
             )
         })
+        .when(
+            !busy
+                && !worktree.is_current
+                && !worktree.is_main
+                && !worktree.is_locked
+                && !worktree.is_missing
+                && worktree.branch.is_some(),
+            |this| {
+                let (owner, target) = (owner.clone(), worktree.clone());
+                this.child(button("agent-worktree", "Agent task…", true, cx).on_click(
+                    move |_, window, cx| {
+                        let _ = owner.update(cx, |app, cx| app.assign(target.clone(), window, cx));
+                    },
+                ))
+            },
+        )
         .when(rules::kept(worktree).is_none() && !busy, |this| {
             let (owner, target) = (owner.clone(), worktree.clone());
             this.child(

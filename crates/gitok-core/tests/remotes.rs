@@ -527,3 +527,65 @@ fn nested_submodules_are_pushed_from_the_inside_out() {
     }
     assert_eq!(targets(), []);
 }
+
+#[test]
+fn a_fork_refusal_does_not_fetch_or_recommend_pulling_from_the_team() {
+    for separate_remote in [true, false] {
+        let remotes = Remotes::new(&["team", "fork"]);
+        let (team, repo) = remotes.pair("team");
+        let fork = remotes.url("fork");
+        git(&repo, &["push", &fork, "main"]);
+        if separate_remote {
+            git(&repo, &["remote", "add", "fork", &fork]);
+            git(&repo, &["config", "branch.main.pushRemote", "fork"]);
+        } else {
+            git(&repo, &["config", "remote.origin.pushurl", &fork]);
+        }
+        let before = git(&repo, &["rev-parse", "origin/main"]);
+        save(&team, "team.txt", "team\n");
+        push(&team).unwrap();
+        hook(
+            &remotes.path().join("fork.git/hooks/pre-receive"),
+            "echo 'Fork denied' >&2\necho 'Accès refusé: https://user:dummy_pass@example.invalid/fork' >&2\necho 'Authorization: Bearer dummy_token' >&2\nexit 1",
+        );
+        save(&repo, "work.txt", "work\n");
+        let message = push(&repo).unwrap_err().to_string();
+        assert!(message.contains("Fork denied"), "{message}");
+        assert!(message.contains("Accès refusé"), "{message}");
+        assert!(!message.contains("dummy_"));
+        assert!(message.contains("[hidden]"));
+        assert!(!message.contains("Pull first"), "{message}");
+        assert_eq!(git(&repo, &["rev-parse", "origin/main"]), before);
+        assert_eq!(git(Path::new(&fork), &["rev-parse", "main"]), before);
+    }
+}
+
+#[test]
+fn a_queued_push_stops_if_its_destination_changes() {
+    let remotes = Remotes::new(&["team", "fork"]);
+    let (_, repo) = remotes.pair("team");
+    let fork = remotes.url("fork");
+    git(&repo, &["remote", "add", "fork", &fork]);
+    save(&repo, "new.txt", "queued\n");
+    let original = git(&repo, &["ls-remote", "origin"]);
+    let chosen = status(&repo).branch.push_target().unwrap();
+    for (key, value) in [
+        ("branch.main.pushRemote", "fork"),
+        ("remote.pushDefault", "fork"),
+        ("remote.origin.pushurl", fork.as_str()),
+        ("remote.origin.push", "main:refs/heads/other"),
+        ("push.default", "matching"),
+    ] {
+        git(&repo, &["config", key, value]);
+        let error = push_chosen(&repo, &chosen, &Cancel::default()).unwrap_err();
+        assert!(
+            error.to_string().contains("Review the destination"),
+            "{key}: {error}"
+        );
+        git(&repo, &["config", "--unset", key]);
+        assert_eq!(git(&repo, &["ls-remote", "origin"]), original);
+        assert!(git(&repo, &["ls-remote", "fork"]).is_empty());
+    }
+    git(&repo, &["config", "push.default", "simple"]);
+    push_chosen(&repo, &chosen, &Cancel::default()).unwrap();
+}

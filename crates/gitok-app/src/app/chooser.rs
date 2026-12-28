@@ -212,7 +212,7 @@ impl Gitok {
         let close = self.chooser.is_open.then(|| {
             hint(
                 button("close-projects", "Close", true, cx),
-                shortcuts::with_key("Back to the repository", shortcuts::BACK),
+                shortcuts::with_key("Back to the repository", &shortcuts::Back, cx),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.close_chooser(cx);

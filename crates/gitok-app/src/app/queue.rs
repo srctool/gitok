@@ -2,6 +2,8 @@
 //!
 //! Sengaja tidak mengenal GPUI, supaya bisa diuji tanpa jendela.
 
+pub(super) mod locks;
+
 use std::{
     collections::{HashMap, VecDeque},
     fmt,
@@ -24,6 +26,7 @@ pub(super) enum Action {
     Clone(String),
     Init,
     Stage(Vec<Change>),
+    Resolve(Arc<gitok_core::Conflict>, String),
     Unstage(Vec<Change>),
     /// Kembalikan ke versi yang di-stage atau di-commit.
     Discard(Vec<Change>),
@@ -35,13 +38,16 @@ pub(super) enum Action {
         /// Operasi yang belum selesai saat pengguna menekan tombolnya.
         during: Option<Ongoing>,
     },
+    Grouped(Arc<gitok_core::CommitPlan>, Vec<gitok_core::CommitGroup>),
     Amend(Arc<Revision>, String),
     UndoCommit(Arc<Revision>),
+    Replay(Arc<gitok_core::Replay>, Vec<usize>),
     /// Auto Commit: susun pesan untuk kotak pesan di repo ini.
     Compose {
         scope: Scope,
         /// `None` berarti tanpa AI.
         agent: Option<Agent>,
+        style: Arc<crate::settings::MessageStyle>,
         /// Isi kotaknya saat pengguna menekan tombolnya.
         replaces: String,
     },
@@ -61,6 +67,10 @@ pub(super) enum Action {
         oid: String,
     },
     CreateBranch(String),
+    RecoverBranch {
+        oid: String,
+        name: String,
+    },
     /// Ganti nama branch lokal.
     RenameBranch {
         branch: BranchEntry,
@@ -157,6 +167,7 @@ pub(super) enum Kind {
     Config,
     Commit,
     Rewrite,
+    Replay,
     SmartSync,
     /// Memindahkan HEAD ke branch atau commit lain.
     Checkout,
@@ -196,6 +207,7 @@ impl Kind {
             | Self::Config
             | Self::Edit
             | Self::Commit
+            | Self::Replay
             | Self::Rewrite
             | Self::SmartSync
             | Self::Checkout
@@ -218,6 +230,7 @@ impl Kind {
         matches!(
             self,
             Self::Commit
+                | Self::Replay
                 | Self::Rewrite
                 | Self::SmartSync
                 | Self::Checkout
@@ -232,12 +245,12 @@ impl Kind {
         // ditinjau. Jangan mengantrekan operasi lain di sela-selanya.
         if matches!(
             self,
-            Self::Rewrite | Self::Create | Self::Config | Self::SmartSync
+            Self::Replay | Self::Rewrite | Self::Create | Self::Config | Self::SmartSync
         ) {
             return true;
         }
         match new {
-            Self::Rewrite | Self::Create | Self::Config | Self::SmartSync => true,
+            Self::Replay | Self::Rewrite | Self::Create | Self::Config | Self::SmartSync => true,
             Self::Edit => false,
             // Yang dibaca harus sudah termasuk semua yang diminta sebelumnya.
             Self::Compose => matches!(self.lane(), Lane::Files | Lane::Message),
@@ -259,6 +272,7 @@ impl Kind {
             Self::Compose => "Wait for Auto Commit to finish",
             Self::SmartSync => "Wait for Smart Submodule Sync to finish",
             Self::Config => "Wait for the remote change to finish",
+            Self::Replay => "Wait for the history operation to finish",
             Self::Rewrite => "Wait for the last commit to be updated",
             Self::Commit => "Wait for the commit to finish",
             Self::Checkout => "Wait for the checkout to finish",
@@ -281,17 +295,20 @@ impl Action {
     pub(super) fn kind(&self) -> Kind {
         match self {
             Self::Clone(_) | Self::Init => Kind::Create,
-            Self::Stage(_)
+            Self::Resolve(..)
+            | Self::Stage(_)
             | Self::Unstage(_)
             | Self::Discard(_)
             | Self::StageHunk(..)
             | Self::UnstageHunk(..)
             | Self::DiscardHunk(..) => Kind::Edit,
             Self::Compose { .. } => Kind::Compose,
-            Self::Commit { .. } => Kind::Commit,
+            Self::Grouped(..) | Self::Commit { .. } => Kind::Commit,
+            Self::Replay(..) => Kind::Replay,
             Self::Amend(..) | Self::UndoCommit(_) => Kind::Rewrite,
             Self::Switch(_)
             | Self::CheckoutCommit { .. }
+            | Self::RecoverBranch { .. }
             | Self::CreateBranch(_)
             | Self::UpdateSubmodule { .. }
             | Self::RenameBranch { .. }
@@ -319,13 +336,13 @@ impl Action {
     /// Amend dan Undo juga memerlukan status publikasi yang stabil selama
     /// pemeriksaan terakhir, walau tidak menghubungi remote.
     pub(super) fn blocks_auto_fetch(&self) -> bool {
-        self.exchanges() || matches!(self.kind(), Kind::Rewrite | Kind::Config)
+        self.exchanges() || matches!(self.kind(), Kind::Replay | Kind::Rewrite | Kind::Config)
     }
 
     /// Menghentikan yang lain bisa meninggalkan file setengah jadi.
     fn can_cancel(&self) -> bool {
         let kind = self.kind();
-        matches!(self, Self::Clone(_))
+        matches!(self, Self::Clone(_) | Self::Grouped(..))
             || kind.uses_remote()
             || kind == Kind::Compose
             || gitok_core::CAN_CANCEL_COMMIT && kind == Kind::Commit
@@ -335,6 +352,7 @@ impl Action {
         match self {
             Self::Clone(url) => gitok_core::clone_repository(url, repo, cancel),
             Self::Init => gitok_core::init_repository(repo),
+            Self::Resolve(item, edited) => item.resolve(repo, edited),
             Self::Stage(changes) => gitok_core::stage(repo, changes),
             Self::Unstage(changes) => gitok_core::unstage(repo, changes),
             Self::Discard(changes) => gitok_core::discard(repo, changes, &SystemTrash),
@@ -344,12 +362,28 @@ impl Action {
             Self::Amend(revision, message) => {
                 return revision.amend(repo, message).map(Outcome::Committed);
             }
+            Self::Replay(plan, order) => plan.run(repo, order),
             Self::UndoCommit(revision) => revision.undo(repo),
+            Self::Grouped(plan, groups) => {
+                let hashes = plan.commit(repo, groups, cancel)?;
+                return Ok(Outcome::Committed(Some(
+                    hashes
+                        .iter()
+                        .map(|h| &h[..7])
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )));
+            }
             Self::Commit { message, during } => {
-                let committed = gitok_core::commit(repo, message, *during, cancel);
+                let committed = gitok_core::commit_with_oid(repo, message, *during, cancel);
                 return committed.map(Outcome::Committed);
             }
-            Self::Compose { scope, agent, .. } => return compose(repo, *scope, *agent, cancel),
+            Self::Compose {
+                scope,
+                agent,
+                style,
+                ..
+            } => return compose(repo, *scope, *agent, style, cancel),
             Self::Fetch => gitok_core::fetch(repo, cancel),
             Self::Pull {
                 branch, strategy, ..
@@ -365,6 +399,7 @@ impl Action {
             }
             Self::Switch(branch) => gitok_core::switch(repo, branch),
             Self::CheckoutCommit { from, oid } => gitok_core::checkout_commit(repo, from, oid),
+            Self::RecoverBranch { oid, name } => gitok_core::recover_branch(repo, oid, name),
             Self::CreateBranch(name) => gitok_core::create_branch(repo, name),
             Self::RenameBranch { branch, to } => gitok_core::rename_branch(repo, branch, to),
             Self::DeleteBranch(branch) => gitok_core::delete_branch(repo, branch),
@@ -393,6 +428,7 @@ impl Action {
         match self {
             Self::Clone(_) => "Cloning repository",
             Self::Init => "Initializing repository",
+            Self::Resolve(..) => "Resolving conflict",
             Self::Stage(_) | Self::StageHunk(..) => "Staging",
             Self::Unstage(_) | Self::UnstageHunk(..) => "Unstaging",
             Self::Discard(_) | Self::DiscardHunk(..) => "Discarding changes",
@@ -402,6 +438,8 @@ impl Action {
                 Some(Agent::OpenCode) => "OpenCode is writing the message",
                 Some(Agent::Hermes) => "Hermes is writing the message",
             },
+            Self::Replay(..) => "Updating history",
+            Self::Grouped(..) => "Committing groups",
             Self::Commit { .. } => "Committing",
             Self::Amend(..) => "Amending the last commit",
             Self::UndoCommit(_) => "Undoing the last commit",
@@ -414,6 +452,7 @@ impl Action {
             },
             Self::Switch(_) => "Switching branch",
             Self::CheckoutCommit { .. } => "Checking out commit",
+            Self::RecoverBranch { .. } => "Creating recovery branch",
             Self::CreateBranch(_) => "Creating branch",
             Self::RenameBranch { .. } => "Renaming branch",
             Self::DeleteBranch(_) => "Deleting branch",
@@ -436,9 +475,12 @@ impl Action {
         match self {
             Self::Clone(_) => "clone repository",
             Self::Init => "initialize repository",
+            Self::Resolve(..) => "resolve conflict",
             Self::Stage(_) | Self::StageHunk(..) => "stage",
             Self::Unstage(_) | Self::UnstageHunk(..) => "unstage",
             Self::Discard(_) | Self::DiscardHunk(..) => "discard",
+            Self::Replay(plan, _) => plan.operation().label(),
+            Self::Grouped(..) => "commit groups",
             Self::Commit { .. } => "commit",
             Self::Amend(..) => "amend the last commit",
             Self::UndoCommit(_) => "undo the last commit",
@@ -449,6 +491,7 @@ impl Action {
             Self::SmartSync(..) => "sync submodules",
             Self::Switch(_) => "switch branch",
             Self::CheckoutCommit { .. } => "check out commit",
+            Self::RecoverBranch { .. } => "create recovery branch",
             Self::CreateBranch(_) => "create branch",
             Self::RenameBranch { .. } => "rename branch",
             Self::DeleteBranch(_) => "delete branch",
@@ -482,6 +525,8 @@ pub(super) struct Job {
     pub(super) is_batch: bool,
     cancel: Cancel,
     started: OnceLock<Instant>,
+    locks: OnceLock<Arc<locks::Locks>>,
+    pub(super) deleted: OnceLock<gitok_core::Commit>,
 }
 
 /// Yang selesai sebelum ini tidak menampilkan keterangan proses, karena hanya
@@ -501,6 +546,8 @@ impl Job {
             is_batch: false,
             cancel: Cancel::default(),
             started: OnceLock::new(),
+            locks: OnceLock::new(),
+            deleted: OnceLock::new(),
         }
     }
 
@@ -517,6 +564,18 @@ impl Job {
     fn followed_by(&self, repo: PathBuf, action: Action) -> Self {
         Self {
             asked: self.asked,
+            locks: if matches!(
+                self.action,
+                Action::SmartSync(..)
+                    | Action::Pull {
+                        then_push: true,
+                        ..
+                    }
+            ) {
+                self.locks.clone()
+            } else {
+                OnceLock::new()
+            },
             is_batch: self.is_batch,
             ..Self::new(&self.project, repo, action)
         }
@@ -531,7 +590,14 @@ impl Job {
     pub(super) fn success(&self, outcome: &Outcome) -> Option<String> {
         let text = match (&self.action, outcome) {
             (_, Outcome::Committed(hash)) => {
-                let hash = hash.as_deref().map(|hash| format!(" {hash}"));
+                let hash = hash.as_deref().map(|hash| {
+                    let display = if matches!(self.action, Action::Commit { .. }) {
+                        hash.get(..7).unwrap_or(hash)
+                    } else {
+                        hash
+                    };
+                    format!(" {display}")
+                });
                 let label = if matches!(self.action, Action::Amend(..)) {
                     "Amended"
                 } else {
@@ -539,8 +605,14 @@ impl Job {
                 };
                 format!("{label}{}", hash.unwrap_or_default())
             }
+            (Action::Replay(plan, _), Outcome::Done) => {
+                format!("{} finished", plan.operation().label())
+            }
             (Action::UndoCommit(revision), Outcome::Done) => {
                 format!("Undid {} · Files kept", &revision.oid()[..7])
+            }
+            (Action::RecoverBranch { name, .. }, Outcome::Done) => {
+                format!("Created {name}. Your current branch is unchanged.")
             }
             (Action::CreateBranch(branch), Outcome::Done) => format!("Created branch {branch}"),
             (Action::Switch(branch), Outcome::Done) => {
@@ -598,6 +670,14 @@ impl Job {
     }
 
     pub(super) fn run(&self) -> Result<Outcome, GitError> {
+        if self.locks.get().is_none() {
+            let locks = locks::reserve(self)?;
+            let _ = self.locks.set(Arc::new(locks));
+        }
+        if let Action::DeleteBranch(branch) = &self.action {
+            let tip = gitok_core::branch_tip(&self.repo, &branch.name)?;
+            let _ = self.deleted.set(tip);
+        }
         self.action.run(&self.repo, &self.cancel)
     }
 
@@ -729,7 +809,12 @@ impl Operations {
         if self.is_closing {
             return Some(IS_CLOSING);
         }
-        if new.uses_remote() || matches!(new, Kind::Rewrite | Kind::Create | Kind::Config) {
+        if new.uses_remote()
+            || matches!(
+                new,
+                Kind::Replay | Kind::Rewrite | Kind::Create | Kind::Config
+            )
+        {
             if self.push_all.iter().any(|(waiting, _)| waiting == repo) {
                 return Some(IN_PUSH_ALL);
             }
@@ -800,7 +885,7 @@ impl Operations {
     pub(super) fn is_using_draft(&self, repo: &Path) -> bool {
         let queue = self.lanes.get(&(repo.to_owned(), Lane::Files));
         let mut jobs = queue.into_iter().flatten();
-        jobs.any(|job| matches!(job.action, Action::Commit { .. }))
+        jobs.any(|job| matches!(job.action, Action::Commit { .. } | Action::Grouped(..)))
     }
 
     /// Masukkan ke antrean tanpa memeriksa aturannya; itu tugas pemanggil.

@@ -1,19 +1,27 @@
 //! Panel di sebelah daftar changes yang menampilkan isi perubahan satu file.
 
+mod find;
 mod images;
+mod review;
 
 use images::Images;
 use std::{cell::Cell, rc::Rc};
 
-use gitok_core::{Area, Change, Commit, Diff as Patch, GitError, Hunk, Span};
+use gitok_core::{
+    Area, Change, Commit, Diff as Patch, DiffContext, DiffOptions, GitError, Hunk, Span,
+};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, SharedString, Size,
+    AnyElement, App, AppContext as _, Bounds, Context, DragMoveEvent, ElementId, Entity,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, Window,
     assets::IconName,
     component::{
         ActiveTheme as _, ElementExt as _,
-        diff::{Diff, DiffAnnotation, DiffFile, DiffLinePosition, DiffMode, DiffSide, DiffState},
+        diff::{
+            Diff, DiffAnnotation, DiffFile, DiffInlineUnit, DiffLinePosition, DiffMode, DiffSide,
+            DiffState,
+        },
         h_flex,
         resizable::{h_resizable, resizable_panel},
         v_flex,
@@ -32,22 +40,37 @@ use crate::{
     theme,
 };
 
+/// Perbandingan kata dilakukan saat komponen menyiapkan tampilan.
+/// Jangan bandingkan token pada satu baris keluaran build yang sangat besar.
+const WORD_LIMIT: usize = 4 * 1024;
+
 /// Asal perubahan yang diff-nya dibuka.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Source {
     Area(Area),
     Commit(Commit),
+    Compare(std::sync::Arc<gitok_core::Comparison>),
 }
 
 /// File yang diff-nya sedang dibuka, selalu milik repo terpilih.
 pub(super) struct OpenedFile {
     pub(super) source: Source,
     pub(super) change: Change,
-    view: Entity<DiffState>,
+    pub(super) view: Entity<DiffState>,
+    full_screen: bool,
+    find: Option<find::Find>,
+    bands: Vec<find::Band>,
+    anchor: Rc<Cell<Option<DiffLinePosition>>>,
     /// Ukuran panel saat terakhir digambar.
-    size: Rc<Cell<Size<Pixels>>>,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    ratio: f32,
+    wrap: bool,
+    syntax: bool,
+    display: DiffOptions,
+    restoring_patch: bool,
     /// Yang sedang tampil; `None` sampai pembacaan pertama selesai.
     shown: Option<Shown>,
+    pending: super::skeleton::Pending,
     /// Saat pembacaan pertama itu selesai.
     since: Option<Since>,
     /// Sisi yang nomor barisnya tidak berubah saat sebagian isi yang tampil
@@ -62,12 +85,23 @@ pub(super) struct OpenedFile {
     load: Task<()>,
 }
 
+#[derive(Clone)]
+struct Divider;
+
+impl gpui_kit::Render for Divider {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().cursor_col_resize()
+    }
+}
+
 enum Shown {
+    Pointer(Result<gitok_core::PointerComparison, GitError>),
     Text(Result<Patch, GitError>),
     Images(Entity<Images>),
 }
 
 enum Loaded {
+    Pointer(Result<gitok_core::PointerComparison, GitError>),
     Text(
         Result<Patch, GitError>,
         Result<Vec<DiffFile>, String>,
@@ -100,6 +134,70 @@ fn parse(patch: &Result<Patch, GitError>) -> Result<Vec<DiffFile>, String> {
 }
 
 impl Gitok {
+    pub(super) fn full_screen(&self) -> bool {
+        !self.is_covered()
+            && self
+                .navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|file| file.full_screen)
+    }
+
+    pub(super) fn toggle_full_screen(&mut self, cx: &mut Context<Self>) {
+        if let Some(file) = self.navigation.file_mut() {
+            // Gunakan DiffState yang sama agar posisi gulir dan seleksi tetap
+            // mengikuti baris sumber saat lebar panel berubah.
+            let view = file.view.read(cx);
+            let anchor = view
+                .top_visible_line(file.steady)
+                .or_else(|| view.top_visible_line(DiffSide::Original));
+            file.anchor.set(anchor);
+            file.full_screen = !file.full_screen;
+            if !file.full_screen && file.display != DiffOptions::default() {
+                self.display_diff(DiffOptions::default(), cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn render_full_screen(&self, cx: &mut Context<Self>) -> AnyElement {
+        let file = self.navigation.tab().file.as_ref().expect("open diff");
+        v_flex()
+            .size_full()
+            .pt(crate::platform::window::SIDEBAR_TOP)
+            .children(self.render_closing(cx))
+            .children(self.render_notices(cx))
+            .child(div().flex_1().min_h_0().child(self.render_file(file, cx)))
+            .into_any_element()
+    }
+
+    pub(super) fn display_diff(&mut self, display: DiffOptions, cx: &mut Context<Self>) {
+        if let Some(file) = self.navigation.file_mut() {
+            file.display = display;
+            file.restoring_patch = display == DiffOptions::default();
+            file.parts.clear();
+            file.note = Some("Loading changes…".into());
+            file.shown = None;
+            self.load_file(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn toggle_diff_wrap(&mut self, cx: &mut Context<Self>) {
+        if let Some(file) = self.navigation.file_mut() {
+            file.wrap = !file.wrap;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn toggle_diff_syntax(&mut self, cx: &mut Context<Self>) {
+        if let Some(file) = self.navigation.file_mut() {
+            file.syntax = !file.syntax;
+            cx.notify();
+        }
+    }
+
     pub(super) fn set_diff_mode(&mut self, mode: DiffMode, cx: &mut Context<Self>) {
         if let Err(error) = self.settings.set_split_diff(mode == DiffMode::Split) {
             self.notice = Some(error.into());
@@ -127,12 +225,28 @@ impl Gitok {
         } else {
             DiffMode::Unified
         };
+        let saved = self.review_line(&source, &change);
         self.navigation.open_file(OpenedFile {
             source,
             change,
-            view: cx.new(|cx| DiffState::new([], cx).with_mode(mode)),
-            size: Rc::default(),
+            full_screen: false,
+            find: None,
+            bands: vec![],
+            anchor: Rc::new(Cell::new(saved)),
+            view: cx.new(|cx| {
+                DiffState::new([], cx)
+                    .with_mode(mode)
+                    .with_inline_unit(Some(DiffInlineUnit::Word))
+                    .with_inline_max_line_length(WORD_LIMIT)
+            }),
+            bounds: Rc::default(),
+            ratio: 0.5,
+            wrap: true,
+            syntax: true,
+            display: DiffOptions::default(),
+            restoring_patch: false,
             shown: None,
+            pending: super::skeleton::Pending::start(cx),
             since: None,
             steady: DiffSide::Modified,
             parts: Vec::new(),
@@ -201,20 +315,35 @@ impl Gitok {
         let (Some(repo), Some(opened)) = (repo, self.navigation.file_mut()) else {
             return;
         };
+        let display = opened.display;
         let (source, change) = (opened.source.clone(), opened.change.clone());
         opened.load = cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_spawn(async move {
+                    if change.is_submodule
+                        && let Source::Compare(pair) = &source
+                    {
+                        return Loaded::Pointer(pair.submodule(&repo, &change));
+                    }
                     if let Some(images) = Images::load(&repo, &source, &change) {
                         return Loaded::Images(images);
                     }
                     let patch = match &source {
-                        Source::Area(area) => gitok_core::diff(&repo, *area, &change),
-                        Source::Commit(commit) => gitok_core::commit_diff(&repo, commit, &change),
+                        Source::Area(area) => display.changes(&repo, *area, &change),
+                        Source::Compare(pair) => display.comparison(&repo, pair, &change),
+                        Source::Commit(commit) => display.commit(&repo, commit, &change),
                     };
-                    let files = parse(&patch);
+                    let files = if display.ignore_whitespace
+                        && matches!(&patch,Ok(Patch::Patch(text)) if text.is_empty())
+                    {
+                        Err("No changes remain with whitespace hidden.".into())
+                    } else {
+                        parse(&patch)
+                    };
                     let parts = match (&source, &patch) {
-                        (Source::Area(area), Ok(Patch::Patch(patch))) => {
+                        (Source::Area(area), Ok(Patch::Patch(patch)))
+                            if display == DiffOptions::default() =>
+                        {
                             gitok_core::hunks(*area, &change, patch)
                         }
                         _ => Vec::new(),
@@ -224,7 +353,13 @@ impl Gitok {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(opened) = this.navigation.file_mut() {
+                    opened.pending.finish();
+                    opened.restoring_patch = false;
                     match loaded {
+                        Loaded::Pointer(pointer) => {
+                            opened.shown = Some(Shown::Pointer(pointer));
+                            opened.since.get_or_insert_with(|| Since::now(cx));
+                        }
                         Loaded::Text(patch, files, parts) => {
                             let parts = parts.into_iter().map(|hunk| Part {
                                 hunk,
@@ -250,6 +385,11 @@ impl Gitok {
 }
 
 impl OpenedFile {
+    pub(super) fn reviewing(&self) -> bool {
+        matches!(self.source, Source::Area(_))
+            && (self.restoring_patch || self.display != DiffOptions::default())
+    }
+
     pub(super) fn is(&self, source: &Source, change: &Change) -> bool {
         self.source == *source && self.change.path == change.path
     }
@@ -257,6 +397,16 @@ impl OpenedFile {
     #[cfg(not(feature = "production"))]
     pub(super) fn mode(&self, cx: &App) -> DiffMode {
         self.view.read(cx).mode()
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn pointer_pair(&self) -> Option<&gitok_core::Comparison> {
+        match &self.shown {
+            Some(Shown::Pointer(Ok(gitok_core::PointerComparison::Ready { pair, .. }))) => {
+                Some(pair)
+            }
+            _ => None,
+        }
     }
 
     #[cfg(not(feature = "production"))]
@@ -270,6 +420,46 @@ impl OpenedFile {
             Some(Shown::Images(images)) => Some(images.read(cx).widths()),
             _ => None,
         }
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn search_state(
+        &self,
+    ) -> Option<(
+        Entity<gpui_kit::component::input::InputState>,
+        usize,
+        usize,
+        usize,
+    )> {
+        self.find.as_ref().map(|f| {
+            let (i, n) = f.index();
+            (f.input.clone(), i, n, self.bands.len())
+        })
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn patch_text(&self) -> Option<&str> {
+        match &self.shown {
+            Some(Shown::Text(Ok(Patch::Patch(patch)))) => Some(patch),
+            _ => None,
+        }
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn display_options(&self) -> (Bounds<Pixels>, f32, bool, bool) {
+        (self.bounds.get(), self.ratio, self.wrap, self.syntax)
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn painted_width(&self) -> Pixels {
+        self.bounds.get().size.width
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn compares_words(&self, cx: &App) -> bool {
+        let view = self.view.read(cx);
+        view.inline_unit() == Some(DiffInlineUnit::Word)
+            && view.inline_max_line_length() == WORD_LIMIT
     }
 
     /// File yang isinya sedang tampil.
@@ -311,6 +501,12 @@ impl OpenedFile {
         if is_same {
             return;
         }
+        self.bands = match (&patch, &files) {
+            (Ok(Patch::Patch(text)), Ok(files)) if !files.is_empty() => {
+                find::overview(text, &files[0])
+            }
+            _ => Vec::new(),
+        };
         self.shown = Some(Shown::Text(patch));
         self.since.get_or_insert_with(|| Since::now(cx));
         let files = match files {
@@ -333,6 +529,9 @@ impl OpenedFile {
                 view.scroll_to_line(DiffLinePosition::new(top.path().clone(), side, line), cx);
             }
         });
+        if let Some(find) = &mut self.find {
+            find.refresh(&self.view, cx);
+        }
     }
 }
 
@@ -431,11 +630,14 @@ impl Gitok {
         let toggles = opened.toggles.clone();
         let owner = cx.entity().downgrade();
         Diff::new(&opened.view)
+            .span_highlights(opened.find.iter().flat_map(find::Find::highlights))
             .header_visible(false)
             .sticky_header(false)
             // Panelnya sering sempit; baris panjang lebih baik dilipat daripada
             // digulir ke samping.
-            .soft_wrap(true)
+            .soft_wrap(opened.wrap)
+            .syntax_highlight(opened.syntax)
+            .split_ratio(opened.ratio)
             .size_full()
             .annotations(bars.collect::<Vec<_>>())
             .render_annotation(move |bar, _, cx| {
@@ -452,7 +654,9 @@ impl Gitok {
                         });
                     })
                 };
+                let handler = owner.clone();
                 h_flex()
+                    .id(("part-actions", ix))
                     // Tanpa ini klik di sini dianggap awal seleksi teks, dan
                     // diff merebut fokus dari dialog yang baru dibuka.
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -465,6 +669,43 @@ impl Gitok {
                         this.child(button("Discard this part", PartAction::Discard))
                     })
                     .child(button(toggle, PartAction::Toggle).track_focus(&toggles.of(ix, cx)))
+                    .context_menu(move |menu, _, cx| {
+                        let Some((view, source, hunk)) = handler
+                            .read_with(cx, |app, _| {
+                                let file = app.navigation.tab().file.as_ref()?;
+                                let part = file.parts.get(ix)?;
+                                (!part.is_busy).then(|| {
+                                    (file.view.clone(), file.source.clone(), part.hunk.clone())
+                                })
+                            })
+                            .ok()
+                            .flatten()
+                        else {
+                            return menu;
+                        };
+                        let action = |label, action| {
+                            let (view, source, hunk) = (view.clone(), source.clone(), hunk.clone());
+                            super::context_menu::item(
+                                &handler,
+                                cx,
+                                label,
+                                move |app, window, cx| {
+                                    if app.navigation.tab().file.as_ref().is_some_and(|f| {
+                                        f.view == view
+                                            && f.source == source
+                                            && f.parts.get(ix).is_some_and(|p| p.hunk == hunk)
+                                    }) {
+                                        app.act_on_part(ix, action, window, cx);
+                                    }
+                                },
+                            )
+                        };
+                        let mut menu = menu.item(action(toggle, PartAction::Toggle));
+                        if can_discard {
+                            menu = menu.item(action("Discard this part", PartAction::Discard));
+                        }
+                        menu.item(super::context_menu::copy("Copy changes", hunk.text.clone()))
+                    })
             })
     }
 
@@ -476,12 +717,198 @@ impl Gitok {
         h_resizable("file")
             .with_state(&self.file_panels)
             .child(self.panel(Panel::Files).child(list))
-            .child(resizable_panel().child(self.render_file(opened, cx)))
+            .child(
+                resizable_panel()
+                    .size_range(px(221.)..Pixels::MAX)
+                    .child(self.render_file(opened, cx)),
+            )
             .into_any_element()
+    }
+
+    fn render_pointer(
+        &self,
+        opened: &OpenedFile,
+        pointer: &Result<gitok_core::PointerComparison, GitError>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        use gitok_core::PointerComparison::*;
+        let Some(parent) = self.navigation.repo() else {
+            return div().into_any_element();
+        };
+        let repo = parent.join(&opened.change.path);
+        let active = self
+            .project
+            .workspace()
+            .and_then(|w| w.find(&repo))
+            .and_then(|n| n.status())
+            .is_some();
+        let mut panel = v_flex().p_3().gap_2().text_sm();
+        match pointer {
+            Err(e) => {
+                panel = panel.child(e.to_string());
+            }
+            Ok(Added(oid)) => {
+                panel = panel
+                    .child("Submodule added")
+                    .child(components::short_hash(oid, cx))
+            }
+            Ok(Deleted(oid)) => {
+                panel = panel
+                    .child("Submodule deleted")
+                    .child(components::short_hash(oid, cx))
+            }
+            Ok(Unavailable) => {
+                panel = panel.child("Initialize the submodule to read its history.");
+            }
+            Ok(Missing(ids)) => {
+                panel = panel
+                    .child("Missing submodule commits")
+                    .children(ids.iter().map(|id| components::short_hash(id, cx)));
+                if active {
+                    let allowed = self.refusal_of(&repo, &Action::Fetch).is_none();
+                    panel = panel
+                        .child(
+                            components::button("fetch-pointer", "Fetch submodule", allowed, cx)
+                                .on_click(cx.listener(move |app, _, window, cx| {
+                                    app.act(repo.clone(), Action::Fetch, window, cx)
+                                })),
+                        )
+                        .child(
+                            components::button("retry-pointer", "Check again", true, cx)
+                                .on_click(cx.listener(|app, _, _, cx| app.load_file(cx))),
+                        );
+                }
+            }
+            Ok(Ready { pair, drift }) => {
+                let direction = match (drift.ahead, drift.behind) {
+                    (0, 0) => "Unchanged pointer",
+                    (_, 0) => "Advanced",
+                    (0, _) => "Rewound",
+                    _ => "Diverged",
+                };
+                panel = panel.child(format!(
+                    "{direction} · {} ahead · {} behind",
+                    drift.ahead, drift.behind
+                ));
+                for commit in [pair.before(), pair.after()] {
+                    panel = panel.child(
+                        h_flex()
+                            .gap_2()
+                            .child(components::short_hash(&commit.oid, cx))
+                            .child(commit.subject.clone()),
+                    );
+                }
+                if active {
+                    let pair = std::sync::Arc::new(*pair.clone());
+                    panel = panel.child(
+                        components::button("compare-pointer", "Compare submodule", true, cx)
+                            .on_click(cx.listener(move |app, _, window, cx| {
+                                app.compare_child(repo.clone(), pair.clone(), window, cx)
+                            })),
+                    );
+                }
+            }
+        }
+        if !active && matches!(pointer, Ok(Missing(_) | Ready { .. })) {
+            panel = panel.child("Open this submodule in the current project to continue.");
+        }
+        panel
+            .id("pointer-details")
+            .size_full()
+            .overflow_y_scroll()
+            .into_any_element()
+    }
+
+    fn display_controls(&self, file: &OpenedFile, cx: &Context<Self>) -> impl IntoElement {
+        let display = file.display;
+        let mut bar = h_flex()
+            .flex_none()
+            .flex_wrap()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .child(
+                components::choice("Ignore Whitespace", display.ignore_whitespace, cx).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        app.display_diff(
+                            DiffOptions {
+                                ignore_whitespace: !display.ignore_whitespace,
+                                ..display
+                            },
+                            cx,
+                        )
+                    }),
+                ),
+            );
+        for (label, context) in [
+            ("Expand Context", DiffContext::Expanded),
+            ("Show Full File", DiffContext::Full),
+        ] {
+            let selected = display.context == context;
+            let next = if selected {
+                DiffContext::Standard
+            } else {
+                context
+            };
+            bar = bar.child(
+                components::choice(label, selected, cx).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        app.display_diff(
+                            DiffOptions {
+                                context: next,
+                                ..display
+                            },
+                            cx,
+                        )
+                    },
+                )),
+            );
+        }
+        bar = bar.child(
+            components::button("find-diff", "Find", true, cx)
+                .on_click(cx.listener(|app, _, window, cx| app.find_diff(window, cx))),
+        );
+        for (label, forward) in [("Previous Change", false), ("Next Change", true)] {
+            let view = file.view.clone();
+            bar = bar.child(components::button(label, label, true, cx).on_click(
+                move |_, _, cx| {
+                    view.update(cx, |v, cx| {
+                        if forward {
+                            v.next_change(cx)
+                        } else {
+                            v.previous_change(cx)
+                        }
+                    })
+                },
+            ));
+        }
+        if display.ignore_whitespace {
+            bar = bar.child(
+                div()
+                    .text_color(cx.theme().warning)
+                    .text_size(theme::SMALL)
+                    .child("Whitespace hidden"),
+            );
+        }
+        if display != DiffOptions::default() {
+            bar = bar.child(
+                components::button("restore-patch", "Restore original diff", true, cx).on_click(
+                    cx.listener(|app, _, _, cx| app.display_diff(DiffOptions::default(), cx)),
+                ),
+            );
+            if file.reviewing() {
+                bar =
+                    bar.child(div().text_size(theme::SMALL).child(
+                        "Read only. Restore the original diff to stage or discard changes.",
+                    ));
+            }
+        }
+        bar
     }
 
     fn render_file(&self, opened: &OpenedFile, cx: &mut Context<Self>) -> AnyElement {
         let files = opened.view.read(cx).files();
+        let has_files = !files.is_empty();
         let count = |lines: fn(&DiffFile) -> usize| files.iter().map(lines).sum::<usize>();
         let (additions, deletions) = (count(DiffFile::additions), count(DiffFile::deletions));
         let theme = cx.theme();
@@ -489,20 +916,76 @@ impl Gitok {
             (Some(note), _) => blank(note.clone(), cx).into_any_element(),
             // Hampir selalu selesai dalam sekejap; tulisan sementara hanya
             // akan berkedip.
-            (None, None) => div().into_any_element(),
+            (None, None) => opened.pending.render(super::skeleton::Shape::Code, cx),
+            (None, Some(Shown::Pointer(pointer))) => self.render_pointer(opened, pointer, cx),
             (None, Some(Shown::Images(images))) => images.read(cx).render(cx).into_any_element(),
             (None, Some(Shown::Text(_))) => {
-                let size = opened.size.clone();
+                let area = opened.bounds.clone();
+                let anchor = opened.anchor.clone();
+                let view = opened.view.downgrade();
                 div()
                     .size_full()
+                    .relative()
                     .child(self.render_diff(opened, cx))
+                    .when(
+                        has_files && opened.view.read(cx).mode() == DiffMode::Split,
+                        |body| {
+                            body.on_drag_move(cx.listener(
+                                |app, event: &DragMoveEvent<Divider>, window, cx| {
+                                    let bounds = event.bounds;
+                                    if let Some(file) = app.navigation.file_mut()
+                                        && bounds.size.width > px(0.)
+                                    {
+                                        file.ratio = ((event.event.position.x - bounds.left())
+                                            / bounds.size.width)
+                                            .clamp(0.15, 0.85);
+                                        cx.notify();
+                                        window.on_next_frame(|window, _| window.refresh());
+                                    }
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .id("diff-divider")
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left(gpui_kit::relative(opened.ratio))
+                                    .ml(px(-3.))
+                                    .w(px(6.))
+                                    .occlude()
+                                    .cursor_col_resize()
+                                    .hover(|bar| bar.bg(theme.primary))
+                                    .on_drag(Divider, |drag, _, _, cx| {
+                                        cx.stop_propagation();
+                                        cx.new(|_| drag.clone())
+                                    }),
+                            )
+                        },
+                    )
                     // Diff melipat baris memakai lebar dari gambar sebelumnya,
                     // lalu minta digambar ulang selagi menggambar, dan
                     // permintaan itu dibuang GPUI. Tanpa ini diff tampak kosong
                     // sampai ada hal lain yang berubah.
-                    .on_prepaint(move |bounds, window, _| {
-                        if size.replace(bounds.size) != bounds.size {
+                    .on_prepaint(move |bounds, window, cx| {
+                        // Tunggu sampai lebar stabil agar pelipatan ulang baris
+                        // tidak menggeser posisi yang baru dipulihkan.
+                        if area.replace(bounds).size != bounds.size {
                             window.on_next_frame(|window, _| window.refresh());
+                        } else if let Some(position) = anchor.take() {
+                            // Terapkan seusai layout ini, termasuk ketika macOS
+                            // menunda frame berikutnya untuk jendela di belakang.
+                            window.defer(cx, move |window, cx| {
+                                let _ = view.update(cx, |state, cx| {
+                                    if position.line() > 1
+                                        || state.top_visible_line(position.side()).as_ref()
+                                            != Some(&position)
+                                    {
+                                        state.scroll_to_line(position, cx);
+                                        window.refresh();
+                                    }
+                                });
+                            });
                         }
                     })
                     .into_any_element()
@@ -516,7 +999,8 @@ impl Gitok {
             .child(
                 h_flex()
                     .flex_none()
-                    .h(px(ROW + 6.))
+                    .min_h(px(ROW + 6.))
+                    .flex_wrap()
                     .pl_3()
                     .pr_2()
                     .gap_2()
@@ -543,33 +1027,95 @@ impl Gitok {
                                 )
                             }),
                     )
-                    .children(self.file_history_button(opened, cx))
-                    .when(!files.is_empty(), |bar| {
+                    .when(
+                        opened.source == Source::Area(Area::Conflicts)
+                            && !opened.change.is_submodule,
+                        |bar| {
+                            bar.child(
+                                components::button("resolve-file", "Resolve…", true, cx).on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.resolve_file(window, cx)
+                                    }),
+                                ),
+                            )
+                        },
+                    )
+                    .when(!opened.full_screen, |bar| {
+                        bar.children(self.file_history_button(opened, cx))
+                    })
+                    .child(
+                        components::button(
+                            "focus-diff",
+                            if opened.full_screen {
+                                "Exit Full Screen"
+                            } else {
+                                "Full Screen"
+                            },
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(|app, _, _, cx| app.toggle_full_screen(cx))),
+                    )
+                    .children(self.review_controls(opened, cx))
+                    .when(has_files, |bar| {
                         let (label, next) = if self.settings.split_diff() {
                             ("Unified", DiffMode::Unified)
                         } else {
                             ("Side by side", DiffMode::Split)
                         };
-                        bar.child(components::button("diff-mode", label, true, cx).on_click(
-                            cx.listener(move |this, _, _, cx| this.set_diff_mode(next, cx)),
+                        bar.child(components::choice("Word Wrap", opened.wrap, cx).on_click(
+                            cx.listener(|app, _, window, cx| {
+                                app.toggle_diff_wrap(cx);
+                                window.on_next_frame(|window, _| window.refresh());
+                            }),
                         ))
-                    })
-                    .child(
-                        icon_button(
-                            "close",
-                            IconName::X,
-                            shortcuts::with_key("Close", shortcuts::BACK),
-                            cx,
+                        .child(
+                            components::choice("Syntax", opened.syntax, cx)
+                                .on_click(cx.listener(|app, _, _, cx| app.toggle_diff_syntax(cx))),
                         )
-                        .on_click(cx.listener(|this, _, _, cx| this.close_file(cx))),
-                    ),
+                        .child(
+                            components::button("diff-mode", label, true, cx).on_click(
+                                cx.listener(move |this, _, _, cx| this.set_diff_mode(next, cx)),
+                            ),
+                        )
+                    })
+                    .when(!opened.full_screen, |bar| {
+                        bar.child(
+                            icon_button(
+                                "close",
+                                IconName::X,
+                                shortcuts::with_key("Close", &shortcuts::Back, cx),
+                                cx,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.close_file(cx))),
+                        )
+                    }),
             )
+            .when(
+                opened.full_screen
+                    && (has_files || opened.display != DiffOptions::default())
+                    && !opened.change.is_submodule,
+                |body| body.child(self.display_controls(opened, cx)),
+            )
+            .children(opened.find.as_ref().map(|find| self.find_bar(find, cx)))
             .child(
-                div()
-                    .id("diff")
+                h_flex()
                     .flex_1()
                     .min_h_0()
-                    .children(opened.since.map(|since| Appear::new(since, content))),
+                    .child(
+                        div()
+                            .id("diff")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(match opened.since {
+                                Some(since) => Appear::new(since, content).into_any_element(),
+                                None => content,
+                            }),
+                    )
+                    .when(opened.full_screen && !opened.bands.is_empty(), |row| {
+                        row.child(opened.minimap(cx))
+                    }),
             )
             .into_any_element()
     }

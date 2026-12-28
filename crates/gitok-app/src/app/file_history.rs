@@ -24,6 +24,7 @@ use crate::{
 };
 
 pub(super) struct Timeline {
+    pending: super::skeleton::Pending,
     path: PathBuf,
     oid: String,
     limit: usize,
@@ -34,6 +35,7 @@ pub(super) struct Timeline {
 }
 
 pub(super) struct Attribution {
+    pending: super::skeleton::Pending,
     path: PathBuf,
     oid: String,
     revision: Option<FileRevision>,
@@ -104,6 +106,7 @@ impl Gitok {
         let repo = self.selected_repo()?;
         let status = repo.status()?;
         let (oid, path) = match &file.source {
+            Source::Compare(_) => return None,
             Source::Commit(commit) => (commit.oid.clone(), file.change.path.clone()),
             Source::Area(_) => {
                 // Path di Changes bisa sudah berganti nama di staging.
@@ -152,6 +155,7 @@ impl Gitok {
             limit: 0,
             place: ListPlace::default(),
             history: None,
+            pending: super::skeleton::Pending::start(cx),
             load: None,
             blame: None,
         });
@@ -179,6 +183,7 @@ impl Gitok {
             let _ = this.update(cx, |this, cx| {
                 if let Some(view) = this.navigation.timeline_mut() {
                     view.load = None;
+                    view.pending.finish();
                     view.history = Some(history);
                     cx.notify();
                 }
@@ -284,6 +289,7 @@ impl Gitok {
                     .timeline_mut()
                     .and_then(|t| t.blame.as_mut())
                 {
+                    view.pending.finish();
                     view.lines = Some(lines);
                     cx.notify();
                 }
@@ -295,6 +301,7 @@ impl Gitok {
                 oid,
                 revision,
                 lines: None,
+                pending: super::skeleton::Pending::start(cx),
                 place: ListPlace::default(),
                 _load: load,
                 lookup: None,
@@ -366,12 +373,7 @@ impl Gitok {
             )
             .child(components::path(&path, false, cx))
             .child(hint(
-                div()
-                    .id("revision-hash")
-                    .text_size(theme::SMALL)
-                    .text_color(cx.theme().muted_foreground)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .child(oid[..7].to_owned()),
+                components::short_hash(&oid, cx).id("revision-hash"),
                 format!("Committed version at {oid}"),
             ))
             .child(
@@ -402,7 +404,7 @@ impl Gitok {
 
     fn render_revisions(&self, view: &Timeline, cx: &mut Context<Self>) -> AnyElement {
         let history = match &view.history {
-            None => return blank("Reading file history…", cx).into_any_element(),
+            None => return view.pending.render(super::skeleton::Shape::List, cx),
             Some(Err(error)) => return blank(error.to_string(), cx).into_any_element(),
             Some(Ok(history)) if history.revisions.is_empty() => {
                 return blank("No commits for this file at this revision.", cx).into_any_element();
@@ -455,14 +457,7 @@ impl Gitok {
                     .track_focus(&focus.of(ix, cx))
                     .aria_selected(selected)
                     .child(row_hint(label))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(theme::SMALL)
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_color(cx.theme().info)
-                            .child(hash),
-                    )
+                    .child(components::short_hash(&commit.oid, cx))
                     .children(revision.change.original.as_ref().map(|from| {
                         div()
                             .max_w_1_3()
@@ -501,7 +496,7 @@ impl Gitok {
 
     fn render_blame(&self, blame: &Attribution, cx: &Context<Self>) -> AnyElement {
         let lines = match &blame.lines {
-            None => return blank("Reading line history…", cx).into_any_element(),
+            None => return blame.pending.render(super::skeleton::Shape::Code, cx),
             Some(Err(error)) => return blank(error.to_string(), cx).into_any_element(),
             Some(Ok(lines)) if lines.is_empty() => {
                 return blank("This file is empty.", cx).into_any_element();
@@ -529,13 +524,7 @@ impl Gitok {
                     .track_focus(&focus.of(ix, cx))
                     .child(row_hint(label))
                     .text_size(theme::MEDIUM)
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_family(mono.clone())
-                            .text_color(cx.theme().info)
-                            .child(line.oid[..7].to_owned()),
-                    )
+                    .child(components::short_hash(&line.oid, cx))
                     .child(
                         div()
                             .w(px(108.))
@@ -545,7 +534,9 @@ impl Gitok {
                     )
                     .child(
                         div()
-                            .w(px(44.))
+                            .flex_none()
+                            .min_w(px(44.))
+                            .text_size(theme::IDENTIFIER)
                             .text_right()
                             .font_family(mono.clone())
                             .text_color(cx.theme().muted_foreground)

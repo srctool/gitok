@@ -19,6 +19,7 @@ fn target(branch: &str) -> PushTarget {
     PushTarget {
         branch: branch.into(),
         commit: format!("commit on {branch}"),
+        push_config: Default::default(),
     }
 }
 
@@ -261,6 +262,7 @@ fn auto_commit(agent: Option<Agent>) -> Action {
     Action::Compose {
         scope: Scope::Tracked,
         agent,
+        style: Default::default(),
         replaces: String::new(),
     }
 }

@@ -97,6 +97,18 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let content = self.render_page_content(window, cx);
+        if let Some(guide) = self.git_guide(cx) {
+            return v_flex()
+                .size_full()
+                .child(guide)
+                .child(div().flex_1().min_h_0().child(content))
+                .into_any_element();
+        }
+        content
+    }
+
+    fn render_page_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(preferences) = &self.preferences {
             return self.render_settings(preferences, cx);
         }
@@ -122,13 +134,19 @@ impl Gitok {
                 return page
                     .child(heading(title))
                     .when(self.project.is_slow(), |this| {
-                        this.child(blank("Opening...", cx))
+                        this.child(super::skeleton::Shape::Project.render(cx))
                     })
                     .into_any_element();
             }
             return self.render_chooser(cx);
         };
+        let tab = self.navigation.tab();
         let content = match &repo.state {
+            RepoState::Ready(_)
+                if tab.commit.is_none() && tab.timeline.is_none() && tab.pending.visible() =>
+            {
+                super::skeleton::Shape::List.render(cx)
+            }
             RepoState::Ready(status) => match self.navigation.page() {
                 Page::Changes => self.render_changes(repo, status, &draft, cx),
                 Page::History => self.render_history(cx),
@@ -140,10 +158,10 @@ impl Gitok {
             RepoState::Uninitialized => blank(
                 match &repo.kind {
                     RepoKind::Submodule { url: Some(url), .. } => {
-                        format!("This submodule has no files yet. They come from {url}")
+                        format!("Submodule not initialized. Choose Initialize to get its files from {url}.")
                     }
                     _ => {
-                        "This submodule has no files yet, and .gitmodules has no URL for it.".into()
+                        "Submodule not initialized. Set its URL in .gitmodules before choosing Initialize.".into()
                     }
                 },
                 cx,
@@ -224,7 +242,7 @@ impl Gitok {
             .child(self.render_outside(&repo.path, cx))
             .children(
                 repo.status()
-                    .map(|status| self.render_remote_buttons(repo, status, cx)),
+                    .map(|status| self.render_remote_buttons(repo, status, false, cx)),
             )
     }
 
@@ -234,6 +252,7 @@ impl Gitok {
         &self,
         repo: &RepoNode,
         status: &RepoStatus,
+        footer: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         // Tulisannya, dan yang terpanjang yang diberi tempat.
@@ -246,7 +265,11 @@ impl Gitok {
         };
         let fixed = |name: &str| (name.to_owned(), String::new());
         let mut buttons = Vec::new();
+        let changes = self.navigation.page() == Page::Changes;
         for remote in self.remote_actions(repo, status) {
+            if footer != (changes && matches!(remote.action, Action::Push(_))) {
+                continue;
+            }
             let (label, widest) = match remote.count {
                 Some((arrow, count)) => label(remote.name, arrow, count),
                 None => fixed(remote.name),
@@ -261,9 +284,28 @@ impl Gitok {
                         this.act(path.clone(), action.clone(), window, cx);
                     }))
                 });
+            #[cfg(not(feature = "production"))]
+            let button = if remote.id == "push" {
+                super::flows::measure(button, 4)
+            } else {
+                button
+            };
             buttons.push(hint(button, blocked.map_or(remote.tip, SharedString::from)));
         }
-        h_flex().flex_none().gap(px(6.)).children(buttons)
+        let row = h_flex().flex_none().gap(px(6.)).children(buttons);
+        if !footer && changes {
+            row.child(self.refresh_button(cx))
+        } else {
+            row
+        }
+    }
+
+    fn refresh_button(&self, cx: &Context<Self>) -> impl IntoElement {
+        hint(
+            button("refresh", "Refresh", true, cx),
+            self.refresh_hint(cx),
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx)))
     }
 
     /// Ringkasan di kiri, tindakan di kanan. Tingginya sama di semua halaman.
@@ -323,13 +365,13 @@ impl Gitok {
             .child(
                 hint(
                     button("open", "Open folder", true, cx),
-                    shortcuts::with_key("Choose another project", shortcuts::OPEN_FOLDER),
+                    shortcuts::with_key("Choose another project", &shortcuts::OpenFolder, cx),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.choose_folder(None, window, cx))),
             )
-            .child(
-                hint(button("refresh", "Refresh", true, cx), self.refresh_hint())
-                    .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
+            .when(
+                self.navigation.page() != Page::Changes || repo.status().is_none(),
+                |bar| bar.child(self.refresh_button(cx)),
             )
             .when_some(
                 repo.status()
@@ -340,12 +382,22 @@ impl Gitok {
                         .and_then(|action| self.refusal_of(&repo.path, &action));
                     let count = status.staged.len();
                     let commit = counted_button("commit", "Commit", count, blocked.is_none(), cx);
+                    #[cfg(not(feature = "production"))]
+                    let commit = super::flows::measure(commit, 3);
                     let commit = commit.when(blocked.is_none(), |this| {
                         this.on_click(cx.listener(|this, _, window, cx| this.commit(window, cx)))
                     });
-                    let tip = shortcuts::with_key("Commit what is staged", shortcuts::COMMIT);
+                    let tip = shortcuts::with_key(
+                        blocked.unwrap_or("Commit what is staged"),
+                        &shortcuts::Commit,
+                        cx,
+                    );
                     this.child(self.render_auto_commit_button(&repo.path, status, cx))
-                        .child(hint(commit, blocked.map_or(tip, str::to_owned)))
+                        .child(hint(commit, tip))
+                        .when(
+                            status.branch.has_remote && status.branch.push_target().is_some(),
+                            |bar| bar.child(self.render_remote_buttons(repo, status, true, cx)),
+                        )
                 },
             )
             .when(repo.state == RepoState::Uninitialized, |this| {

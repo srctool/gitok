@@ -225,3 +225,175 @@ fn the_installed_agents_answer() {
         }
     });
 }
+
+#[test]
+fn reviews_only_send_staged_content_and_preserve_the_index() {
+    use gitok_core::{Scope, review};
+    let temp = TempDir::new().unwrap();
+    let repo = temp.path();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    git(&["init", "-qb", "main"]);
+    fs::write(repo.join("a file"), "in index\n").unwrap();
+    git(&["add", "a file"]);
+    fs::write(repo.join("a file"), "private edit\n").unwrap();
+    fs::write(repo.join("untracked"), "private file\n").unwrap();
+    let index = || fs::read(repo.join(".git/index")).unwrap();
+    let before = index();
+    for agent in Agent::ALL {
+        let fake = Fake::new("echo '1|A finding'", "echo 1^|A finding");
+        let run = |scope| review(repo, agent, &fake.program, scope, &Cancel::default());
+        assert!(run(Scope::Tracked).is_err());
+        assert!(!fake.folder.path().join("input").exists());
+        let report = run(Scope::Staged).unwrap();
+        assert_eq!(report.findings[0].line, 1);
+        let prompt = fake.noted("input");
+        assert!(prompt.contains("1 +in index"));
+        assert!(!prompt.contains("private"));
+        assert_eq!(before, index());
+        assert_eq!(fs::read(repo.join("a file")).unwrap(), b"private edit\n");
+    }
+}
+
+#[test]
+fn a_review_becomes_stale_when_the_index_changes_while_waiting() {
+    use gitok_core::{Scope, review};
+    let temp = TempDir::new().unwrap();
+    let repo = temp.path();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    git(&["init", "-qb", "main"]);
+    fs::write(repo.join("a"), "first\n").unwrap();
+    git(&["add", "a"]);
+    let fake = Fake::new(
+        "while [ ! -f \"$here/finish\" ]; do sleep 0.1; done; echo OK",
+        ":wait\nif not exist \"%~dp0finish\" goto wait\necho OK",
+    );
+    thread::scope(|scope| {
+        let task = scope.spawn(|| {
+            review(
+                repo,
+                Agent::Claude,
+                &fake.program,
+                Scope::Staged,
+                &Cancel::default(),
+            )
+        });
+        let start = Instant::now();
+        while !fake.folder.path().join("input").exists()
+            && start.elapsed() < Duration::from_secs(10)
+        {
+            thread::sleep(Duration::from_millis(20));
+        }
+        fs::write(repo.join("a"), "second\n").unwrap();
+        git(&["add", "a"]);
+        fs::write(fake.folder.path().join("finish"), "").unwrap();
+        assert!(
+            task.join()
+                .unwrap()
+                .unwrap_err()
+                .contains("no longer match")
+        );
+    });
+}
+
+mod common;
+
+#[test]
+fn agent_worktree_limits_input_and_keeps_results_for_review_before_merge() {
+    use common::{git, repository};
+    use gitok_core::{add_worktree, edit_worktree_file, remove_worktree, worktrees};
+    let dir = repository(&[("a file", b"before\n"), ("other", b"private data")]);
+    let repo = dir.path();
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("side");
+    add_worktree(repo, &folder, "side").unwrap();
+    let entries = worktrees(repo, repo).unwrap().entries;
+    let target = entries.iter().find(|w| !w.is_main).unwrap();
+    let fake = Fake::new(
+        "printf 'BEGIN_FILE\\nafter\\nEND_FILE\\n'",
+        "echo BEGIN_FILE\necho after\necho END_FILE",
+    );
+    let run = |tree, name: &str| {
+        edit_worktree_file(
+            repo,
+            tree,
+            std::path::Path::new(name),
+            "change text",
+            Agent::Claude,
+            &fake.program,
+            &Cancel::default(),
+        )
+    };
+    assert!(run(&entries[0], "a file").is_err());
+    for name in ["../a file", ".git", "other/../a file", "*", "missing"] {
+        assert!(run(target, name).is_err());
+    }
+    assert!(!fake.folder.path().join("input").exists());
+    run(target, "a file").unwrap();
+    let input = fake.noted("input");
+    assert!(input.contains("before") && !input.contains("private data"));
+    assert_eq!(fs::read(repo.join("a file")).unwrap(), b"before\n");
+    assert_eq!(git(&folder, &["show", ":a file"]), "before");
+    assert!(git(&folder, &["diff"]).contains("+after"));
+    assert!(remove_worktree(repo, &folder).is_err());
+    assert!(run(target, "a file").is_err());
+    git(&folder, &["commit", "-am", "Apply reviewed edit"]);
+    assert!(run(target, "a file").is_err());
+    git(repo, &["merge", "--ff-only", "side"]);
+    assert_eq!(git(repo, &["show", "HEAD:a file"]), "after");
+    remove_worktree(repo, &folder).unwrap();
+}
+
+#[test]
+fn agent_worktree_does_not_overwrite_an_edit_while_waiting() {
+    use common::repository;
+    let dir = repository(&[("file", b"before")]);
+    let repo = dir.path();
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("task");
+    gitok_core::add_worktree(repo, &folder, "task").unwrap();
+    let target = gitok_core::worktrees(repo, repo)
+        .unwrap()
+        .entries
+        .pop()
+        .unwrap();
+    let fake = Fake::new(
+        "sleep 1; printf 'BEGIN_FILE\\nafter\\nEND_FILE\\n'",
+        "ping -n 2 127.0.0.1 >nul\necho BEGIN_FILE\necho after\necho END_FILE",
+    );
+    thread::scope(|scope| {
+        let handle = scope.spawn(|| {
+            gitok_core::edit_worktree_file(
+                repo,
+                &target,
+                "file".as_ref(),
+                "edit",
+                Agent::Claude,
+                &fake.program,
+                &Cancel::default(),
+            )
+        });
+        let start = Instant::now();
+        while !fake.folder.path().join("input").exists() && start.elapsed() < Duration::from_secs(5)
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(fake.folder.path().join("input").exists());
+        fs::write(folder.join("file"), "external").unwrap();
+        assert!(handle.join().unwrap().is_err());
+    });
+    assert_eq!(fs::read(folder.join("file")).unwrap(), b"external");
+}

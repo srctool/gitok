@@ -22,7 +22,7 @@ use gpui_kit::{
 
 use crate::{
     motion::{Flash, Glow, Since},
-    theme::{COMPACT, GUTTER, RING, SMALL, TINY},
+    theme::{COMPACT, GUTTER, RING, ROW_ICON, SMALL, TINY},
 };
 
 /// Tinggi baris di sidebar dan daftar.
@@ -401,7 +401,17 @@ fn row_with(ix: usize, glow: Glow) -> Stateful<Div> {
 }
 
 pub(crate) fn row_icon(icon: IconName, color: Hsla) -> Icon {
-    Icon::new(icon).size(px(13.)).flex_none().text_color(color)
+    Icon::new(icon).size(ROW_ICON).flex_none().text_color(color)
+}
+
+/// Hash pendek selalu utuh walau subjek commit harus dipotong.
+pub(crate) fn short_hash(oid: &str, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .text_size(crate::theme::IDENTIFIER)
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_color(cx.theme().info)
+        .child(oid.get(..7).unwrap_or(oid).to_owned())
 }
 
 pub(crate) fn row_name(name: impl Into<SharedString>) -> Div {
@@ -474,7 +484,7 @@ pub(crate) fn icon_button(
         .hover(move |style| style.text_color(bright))
         .pressable(label.clone(), cx)
         .child(Glow::new(theme.border, theme.secondary_active))
-        .child(Icon::new(icon).size(px(14.)));
+        .child(Icon::new(icon).size(ROW_ICON));
     hint(button, label)
 }
 
@@ -596,6 +606,7 @@ pub(crate) fn path(path: &Path, struck: bool, cx: &App) -> Div {
                 div()
                     .min_w_0()
                     .truncate()
+                    .text_ellipsis_start()
                     .text_color(cx.theme().muted_foreground)
                     .child(folder),
             )
@@ -605,6 +616,7 @@ pub(crate) fn path(path: &Path, struck: bool, cx: &App) -> Div {
                 .flex_none()
                 .max_w_full()
                 .truncate()
+                .text_ellipsis_middle()
                 .font_weight(FontWeight::MEDIUM)
                 .when(struck, |this| this.line_through())
                 .child(name),

@@ -6,10 +6,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use super::context_menu::Target as MenuTarget;
 use gitok_core::{Area, Change, ChangeKind, Drift, RepoNode, RepoStatus};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    AnyElement, App, AppContext as _, Context, Div, Entity, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window,
     assets::IconName,
     component::{
         ActiveTheme as _, Icon, Sizable as _, h_flex,
@@ -256,6 +259,16 @@ pub(super) fn summary(status: &RepoStatus) -> String {
     }
 }
 
+fn empty_changes(status: &RepoStatus) -> &'static str {
+    if status.ongoing.is_some() {
+        "No file changes. Follow the instructions above to finish the operation."
+    } else if status.branch.oid.is_none() {
+        "No commits yet. Add a file to this folder, then stage it to create your first commit."
+    } else {
+        "Working tree clean. Open History to review commits or edit a file to start a change."
+    }
+}
+
 impl Gitok {
     /// Daftar perubahan dan kotak pesan commit.
     pub(super) fn render_changes(
@@ -266,7 +279,7 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let content = if status.change_count() == 0 {
-            blank("No changes. Every file matches the last commit.", cx).into_any_element()
+            blank(empty_changes(status), cx).into_any_element()
         } else {
             self.render_status(repo, status, cx)
         };
@@ -276,10 +289,23 @@ impl Gitok {
             let icon = Icon::new(IconName::TriangleAlert).xsmall();
             components::message(id, icon, text, cx.theme().warning, cx)
         };
-        let unfinished = match status.ongoing {
-            Some(ongoing) => Some(ongoing.next_step(!status.conflicts.is_empty())),
-            // Rebase juga melepaskan HEAD, tetapi hanya untuk sementara.
-            None => status.branch.is_detached().then(|| DETACHED.to_owned()),
+        use gitok_core::Ongoing;
+        let replay = match status.ongoing {
+            Some(Ongoing::CherryPick { .. }) => Some("cherry-pick"),
+            Some(Ongoing::Revert { .. }) => Some("revert"),
+            Some(Ongoing::Rebase) => Some("rebase"),
+            _ => None,
+        };
+        let unfinished = if let Some(name) = replay {
+            Some(format!(
+                "A {name} is in progress. Resolve any conflicts and review staged changes before choosing Continue. Abort can discard your resolutions."
+            ))
+        } else {
+            match status.ongoing {
+                Some(ongoing) => Some(ongoing.next_step(!status.conflicts.is_empty())),
+                // Rebase juga melepaskan HEAD, tetapi hanya untuk sementara.
+                None => status.branch.is_detached().then(|| DETACHED.to_owned()),
+            }
         };
         v_flex()
             .size_full()
@@ -293,6 +319,27 @@ impl Gitok {
                 warning("lock", text)
             }))
             .children(unfinished.map(|text| warning("unfinished", text)))
+            .when(replay.is_some(), |page| {
+                page.child(
+                    h_flex().pl_3().gap_1().children(
+                        [
+                            gitok_core::Operation::Continue,
+                            gitok_core::Operation::Abort,
+                        ]
+                        .map(|op| {
+                            crate::components::button(
+                                op.label(),
+                                format!("{}…", op.label()),
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| this.preview_history(op, window, cx),
+                            ))
+                        }),
+                    ),
+                )
+            })
             .child(div().flex_1().min_h_0().child(content))
             .when(shows_draft, |this| {
                 this.child(
@@ -332,10 +379,36 @@ impl Gitok {
             .as_ref()
             .map(|opened| (opened.source.clone(), opened.change.path.clone()));
         let scroll = &tab.changes_place.scroll;
+        let zones = owner.clone();
+        let origin = repo.path.clone();
         let list = components::list_in_view("changes", rows.len(), scroll, move |ix, seen, cx| {
             let flash = flash_of(ix, &rows[ix], &arrivals, seen);
-            render_row(ix, &rows[ix], opened.as_ref(), flash, &place, &owner, cx)
+            render_row(
+                ix,
+                &rows[ix],
+                opened.as_ref(),
+                flash,
+                &place,
+                (&owner, &origin),
+                cx,
+            )
         });
+        let list = if cx.has_active_drag() {
+            v_flex()
+                .size_full()
+                .child(div().flex_1().min_h_0().child(list))
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .px_3()
+                        .gap_2()
+                        .child(drop_zone(Area::Unstaged, zones.clone(), cx))
+                        .child(drop_zone(Area::Staged, zones, cx)),
+                )
+                .into_any_element()
+        } else {
+            list
+        };
         self.render_files(list, cx)
     }
 
@@ -414,7 +487,7 @@ impl Gitok {
                 Some(Ok(details)) => &details.changes[..],
                 _ => &[],
             };
-            let source = Source::Commit(opened.commit.clone());
+            let source = opened.source();
             let files = changes.iter().enumerate();
             let files = files.map(|(ix, change)| (ix, source.clone(), change.clone()));
             return (files.collect(), tab.commit_place.clone());
@@ -448,7 +521,7 @@ impl Gitok {
     }
 
     /// Pindahkan perubahan ke sisi lain area stage.
-    fn toggle_stage(
+    pub(super) fn toggle_stage(
         &mut self,
         area: Area,
         changes: Vec<Change>,
@@ -474,13 +547,79 @@ impl Gitok {
     }
 }
 
+#[derive(Clone)]
+struct DraggedFile {
+    repo: PathBuf,
+    area: Area,
+    change: Change,
+}
+
+impl gpui_kit::Render for DraggedFile {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .bg(cx.theme().background)
+            .text_sm()
+            .rounded_md()
+            .p_2()
+            .child(self.change.path.display().to_string())
+    }
+}
+
+impl DraggedFile {
+    fn valid(&self, app: &Gitok, destination: Area) -> bool {
+        matches!(
+            (self.area, destination),
+            (Area::Staged, Area::Unstaged) | (Area::Unstaged, Area::Staged)
+        ) && app.navigation.page() == Page::Changes
+            && app.navigation.repo() == Some(&self.repo)
+            && app
+                .selected_repo()
+                .and_then(|r| r.status())
+                .is_some_and(|s| s.changes(self.area).contains(&self.change))
+    }
+}
+
+fn drop_zone(destination: Area, owner: WeakEntity<Gitok>, cx: &App) -> Div {
+    let check = owner.clone();
+    let label = if destination == Area::Staged {
+        "Drop to stage"
+    } else {
+        "Drop to unstage"
+    };
+    div()
+        .flex_1()
+        .text_sm()
+        .text_center()
+        .rounded_md()
+        .p_2()
+        .text_color(cx.theme().muted_foreground)
+        .child(label)
+        .drag_over::<DraggedFile>(move |style, file, _, cx| {
+            if check
+                .read_with(cx, |app, _| file.valid(app, destination))
+                .unwrap_or(false)
+            {
+                style.bg(cx.theme().list_hover).text_color(cx.theme().info)
+            } else {
+                style
+            }
+        })
+        .on_drop(move |file: &DraggedFile, window, cx| {
+            let _ = owner.update(cx, |app, cx| {
+                if file.valid(app, destination) {
+                    app.toggle_stage(file.area, vec![file.change.clone()], window, cx);
+                }
+            });
+        })
+}
+
 fn render_row(
     ix: usize,
     row: &Row,
     opened: Option<&(Source, PathBuf)>,
     flash: Option<Since>,
     place: &ListPlace,
-    owner: &WeakEntity<Gitok>,
+    (owner, origin): (&WeakEntity<Gitok>, &Path),
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
@@ -539,16 +678,49 @@ fn render_row(
                 .then(|| discard_button(change, owner, cx));
             let toggle =
                 stage_button(*area, change, owner, cx).track_focus(&place.buttons.of(ix, cx));
+            #[cfg(not(feature = "production"))]
+            let toggle = if change.path == std::path::Path::new("measure.txt") {
+                super::flows::measure(toggle, 2)
+            } else {
+                toggle
+            };
             let (owner, area, target) = (owner.clone(), *area, change.clone());
+            let menu = MenuTarget::File(Source::Area(area), target.clone()).menu(&owner);
             let line = change_line(ix, change, active, flash, describe(change), cx)
+                .children(
+                    owner
+                        .read_with(cx, |app, _| app.review_label(&Source::Area(area), change))
+                        .ok()
+                        .flatten()
+                        .map(|label| {
+                            div()
+                                .text_size(theme::SMALL)
+                                .text_color(cx.theme().muted_foreground)
+                                .child(label)
+                        }),
+                )
                 .track_focus(&place.rows.of(ix, cx))
+                .when(area != Area::Conflicts, |line| {
+                    let file = DraggedFile {
+                        repo: origin.to_owned(),
+                        area,
+                        change: change.clone(),
+                    };
+                    line.on_drag(file, |file, _, _, cx| cx.new(|_| file.clone()))
+                })
                 .child(h_flex().flex_none().children(discard).child(toggle))
                 .on_click(move |_, _, cx| {
                     let _ = owner.update(cx, |this, cx| {
                         this.toggle_file(Source::Area(area), target.clone(), cx);
                     });
                 });
-            line.into_any_element()
+            #[cfg(not(feature = "production"))]
+            let line = if change.path == std::path::Path::new("measure.txt") {
+                super::flows::measure(line, 1)
+            } else {
+                line
+            };
+            line.context_menu(menu).into_any_element()
         }
         Row::Submodule {
             area,
@@ -561,6 +733,7 @@ fn render_row(
                 stage_button(*area, change, owner, cx).track_focus(&place.buttons.of(ix, cx));
             let update = can_update.then(|| update_button(change, owner, cx));
             let (owner, repo) = (owner.clone(), repo.clone());
+            let menu = MenuTarget::Repo(repo.clone()).menu(&owner);
             let line = change_line(
                 ix,
                 change,
@@ -593,7 +766,7 @@ fn render_row(
                     }
                 });
             });
-            line.into_any_element()
+            line.context_menu(menu).into_any_element()
         }
     }
 }
@@ -666,8 +839,8 @@ pub(super) fn change_line(
         .child(
             div()
                 .flex_none()
-                .w(px(8.))
-                .text_size(theme::COMPACT)
+                .min_w(px(8.))
+                .text_size(theme::IDENTIFIER)
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(color)
                 .child(letter),
@@ -715,6 +888,44 @@ fn badge(kind: ChangeKind, cx: &App) -> (&'static str, Hsla) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_empty_repository_is_not_described_as_matching_a_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .current_dir(dir.path())
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        run(&["init", "-q"]);
+        let message = || {
+            super::empty_changes(
+                gitok_core::Workspace::open(dir.path()).unwrap().repos[0]
+                    .status()
+                    .unwrap(),
+            )
+        };
+        assert!(message().contains("first commit"));
+        run(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgSign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "Initial",
+        ]);
+        assert!(message().contains("Open History"));
+    }
+
     use std::time::{Duration, Instant};
 
     use super::*;

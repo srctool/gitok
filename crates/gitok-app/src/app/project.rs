@@ -32,6 +32,7 @@ pub(super) struct Project {
     replaces: Option<PathBuf>,
     /// Pembacaan otomatis yang terakhir gagal, dan belum diterangkan.
     has_failed_quietly: bool,
+    pub(super) discovery: Option<super::discovery::Discovery>,
     pub(super) watching: Option<Watching>,
     pub(super) fetching: Fetching,
 }
@@ -128,7 +129,7 @@ impl Gitok {
                 .selections
                 .insert(root.to_owned(), repo.clone());
         }
-        self.repositories_place = Default::default();
+        self.clear_repo_filters(window, cx);
         self.project = Project {
             folder: Some(folder),
             saved,
@@ -162,6 +163,9 @@ impl Gitok {
     }
 
     fn read(&mut self, is_quiet: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.git_ready() {
+            return;
+        }
         let Some(folder) = self.project.folder.clone() else {
             return;
         };
@@ -185,6 +189,25 @@ impl Gitok {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.project.reading = None;
+                if !this.git_ready() {
+                    return;
+                }
+                let lost = match &result {
+                    Err(error) => Some(error),
+                    Ok((ws, _)) => ws.repos.iter().find_map(|r| match &r.state {
+                        gitok_core::RepoState::Failed(
+                            e @ (gitok_core::GitError::Unavailable(_)
+                            | gitok_core::GitError::NotInstalled),
+                        ) => Some(e),
+                        _ => None,
+                    }),
+                };
+                if let Some(error) = lost {
+                    this.git_lost(error, window, cx);
+                    if !this.git_ready() {
+                        return;
+                    }
+                }
                 // Terbaca di tengah perubahan. Yang mengubahnya akan membaca
                 // ulang setelah selesai.
                 if is_quiet && this.changing_files_here() {
@@ -263,6 +286,7 @@ impl Gitok {
 
     fn install(&mut self, workspace: Workspace, window: &mut Window, cx: &mut Context<Self>) {
         let before = self.shown_rows();
+        let previous = self.navigation.repo().cloned();
         // Repo yang dipilih bisa hilang, misalnya submodule-nya dihapus.
         let selected = self.navigation.repo();
         if selected.is_none_or(|repo| workspace.find(repo).is_none()) {
@@ -275,17 +299,21 @@ impl Gitok {
             self.clear_names(window, cx);
         }
         if self.project.workspace().is_none()
-            && let Some(ix) = workspace
-                .repos
-                .iter()
-                .position(|repo| self.navigation.repo() == Some(&repo.path))
+            && let Some(ix) = self
+                .navigation
+                .repo()
+                .and_then(|path| self.sidebar_index(path, cx))
         {
             self.repositories_place
                 .scroll
                 .scroll_to_item(ix, ScrollStrategy::Nearest);
         }
+        let changed =
+            previous.as_ref() != self.navigation.repo() || self.project.workspace().is_none();
         self.project.workspace = Some(workspace);
-        if let Some(before) = before {
+        if changed {
+            self.restore_layout(cx);
+        } else if let Some(before) = before {
             self.keep_rows_in_place(&before, window, cx);
         }
         self.show_arrivals(cx);

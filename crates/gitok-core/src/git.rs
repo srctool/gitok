@@ -1,3 +1,6 @@
+mod diagnostics;
+pub use diagnostics::redact as redact_diagnostic;
+
 use std::{
     ffi::OsStr,
     fmt, fs,
@@ -32,9 +35,9 @@ pub enum GitError {
 impl fmt::Display for GitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotInstalled => {
-                f.write_str("Git was not found on this computer. Install it, then reopen Gitok.")
-            }
+            Self::NotInstalled => f.write_str(
+                "Git was not found on this computer. Install it, then select Check again.",
+            ),
             Self::Unavailable(reason) => write!(f, "Git could not be started: {reason}"),
             Self::NotARepository(path) => {
                 write!(f, "{} is not a git repository.", path.display())
@@ -67,6 +70,56 @@ fn program() -> Option<PathBuf> {
     let slot = PROGRAM.get()?;
     let slot = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     slot.clone()
+}
+
+#[derive(Clone, Debug)]
+pub struct GitProgram {
+    pub path: PathBuf,
+    pub version: String,
+    pub supports_switch: bool,
+}
+
+impl GitProgram {
+    pub fn verify(path: PathBuf) -> Result<Self, GitError> {
+        let version = git_version(&path)?;
+        let mut numbers = version.trim_start_matches("git version ").split('.');
+        let mut number = || {
+            numbers
+                .next()
+                .and_then(|s| s.parse::<u32>().ok())
+                .ok_or_else(|| {
+                    GitError::Failed("Git did not report a valid version number.".into())
+                })
+        };
+        let supports_switch = (number()?, number()?) >= (2, 23);
+        Ok(Self {
+            path,
+            version,
+            supports_switch,
+        })
+    }
+}
+
+/// Periksa di thread latar. Jangan mengganti program aktif saat probe berjalan.
+pub fn probe_git(saved: Option<PathBuf>, retry: bool) -> Result<GitProgram, GitError> {
+    let path = match saved {
+        Some(path) => {
+            if matches!(path.try_exists(), Ok(false)) {
+                return Err(GitError::Failed(format!(
+                    "Saved Git location no longer exists: {}",
+                    path.display()
+                )));
+            }
+            path
+        }
+        None => if retry {
+            environment::rediscover_git()
+        } else {
+            environment::find_program("git")
+        }
+        .ok_or(GitError::NotInstalled)?,
+    };
+    GitProgram::verify(path)
 }
 
 /// Periksa keluaran `--version` dari program tepercaya pilihan pengguna.
@@ -203,6 +256,27 @@ where
     command.args(args);
     let output = environment::hearing_signals(|| command.output());
     finish(output.map_err(unavailable)?)
+}
+
+/// Periksa gitlink tanpa meminta Git mengunduh objek pada partial clone.
+pub(crate) fn local_commits(dir: &Path, ids: [&str; 2]) -> Result<[bool; 2], GitError> {
+    let mut command = reader(dir);
+    command
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .args(["cat-file", "--batch-check=%(objecttype)"]);
+    let input = format!("{}\n{}\n", ids[0], ids[1]);
+    let output = finish(run(command, input.as_bytes(), None)?)?;
+    let result = String::from_utf8_lossy(&output);
+    let mut lines = result.lines();
+    let mut exists = [false; 2];
+    for (index, id) in ids.iter().enumerate() {
+        exists[index] = match lines.next() {
+            Some("commit") => true,
+            Some(line) if line == format!("{id} missing") => false,
+            _ => return Err(GitError::Unexpected(result.into_owned())),
+        };
+    }
+    Ok(exists)
 }
 
 /// Seperti [`read`], dengan `input` sebagai stdin.
@@ -406,6 +480,7 @@ fn finish(output: Output) -> Result<Vec<u8>, GitError> {
         .into_iter()
         .find(|text| !text.is_empty())
         .unwrap_or_else(|| format!("git exited with {}", output.status));
+    let message = diagnostics::redact(&message);
     Err(GitError::Failed(match advice(&message) {
         Some(advice) => format!("{advice}\n{message}"),
         None => message,
@@ -432,6 +507,20 @@ pub(crate) fn directory(repo: &Path) -> PathBuf {
         }
         Err(_) => git,
     }
+}
+
+/// Jalankan operasi riwayat tanpa membuka editor terminal. Hanya kode tetap
+/// yang dijalankan shell. Isi daftar rebase berupa perintah dan hash tervalidasi.
+pub(crate) fn replay(dir: &Path, args: &[&str], sequence: Option<&str>) -> Result<(), GitError> {
+    let mut command = command(dir);
+    command.args(args).env("GIT_EDITOR", ":");
+    if let Some(sequence) = sequence {
+        command.env("GITOK_SEQUENCE", sequence).env(
+            "GIT_SEQUENCE_EDITOR",
+            r#"sh -c 'printf "%s" "$GITOK_SEQUENCE" > "$1"' gitok"#,
+        );
+    }
+    finish(run(command, &[], None)?).map(drop)
 }
 
 #[cfg(test)]

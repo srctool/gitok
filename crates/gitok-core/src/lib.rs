@@ -5,8 +5,11 @@
 //! memblokir; panggil dari thread latar belakang.
 
 mod agent;
+mod agent_worktree;
 mod branches;
 mod cancel;
+mod compare;
+mod conflict;
 mod create;
 mod diff;
 mod discard;
@@ -14,7 +17,12 @@ mod discovery;
 mod environment;
 mod file_history;
 mod git;
+mod github;
+mod grouping;
 mod history;
+pub mod hosting;
+mod recovery;
+pub use recovery::{ReflogEntry, branch_tip, recover_branch, reflog};
 mod hunk;
 mod index;
 mod ongoing;
@@ -22,6 +30,8 @@ mod paths;
 mod process;
 mod proposal;
 mod remote;
+mod replay;
+mod review;
 mod revision;
 mod search;
 mod stash;
@@ -35,13 +45,16 @@ mod workspace;
 mod worktree;
 
 pub use agent::{Agent, AgentError};
+pub use agent_worktree::edit_worktree_file;
 pub use branches::{
     BranchEntry, Merged, branches, checkout_commit, create_branch, delete_branch, merge,
     rename_branch, switch,
 };
 pub use cancel::Cancel;
+pub use compare::{ChangeFilter, Comparison, PointerComparison};
+pub use conflict::Conflict;
 pub use create::{clone_repository, init_repository, repository_url};
-pub use diff::{Diff, commit_diff, diff};
+pub use diff::{Diff, DiffContext, DiffOptions, commit_diff, diff};
 pub use discard::{Trash, discard};
 pub use discovery::{RepositoryScan, scan_repositories};
 pub use environment::{
@@ -50,16 +63,19 @@ pub use environment::{
 pub use file_history::{
     BlameLine, FileHistory, FileRevision, blame, commit_by_oid, committed_files, file_history,
 };
-pub use git::{GitError, git_version, set_git_program};
-pub use history::{Commit, CommitDetails, Log, Ref, RefKind, details, graph_log, log};
+pub use git::{GitError, GitProgram, git_version, probe_git, redact_diagnostic, set_git_program};
+pub use grouping::{CommitGroup, CommitPlan};
+pub use history::{Commit, CommitDetails, GraphFilter, Log, Ref, RefKind, details, graph_log, log};
 pub use hunk::{Hunk, Span, discard_hunk, hunks, stage_hunk, unstage_hunk};
-pub use index::{commit, stage, unstage};
+pub use index::{commit, commit_with_oid, stage, unstage};
 pub use ongoing::Ongoing;
 pub use proposal::{Proposal, Scope};
 pub use remote::{
-    PullStrategy, Pulled, PushTarget, RemoteEntry, add_remote, fetch, fetch_unasked, pull, push,
-    remotes, remove_remote, set_remote_url,
+    PullStrategy, Pulled, PushConfig, PushTarget, RemoteEntry, add_remote, fetch, fetch_unasked,
+    pull, push, remotes, remove_remote, set_remote_url,
 };
+pub use replay::{Operation, Replay};
+pub use review::{Finding, Review, review};
 pub use revision::Revision;
 pub use search::{files, find_commits};
 pub use stash::{
@@ -71,7 +87,7 @@ pub use submodule_sync::{
     PointerUpdate, SyncPlan, SyncReview, SyncStep, plan as plan_submodule_sync,
     run as run_submodule_sync,
 };
-pub use versions::{FileContent, commit_versions, versions};
+pub use versions::{FileContent, commit_versions, reviewed_line, versions};
 pub use watch::{Changed, News, Watch};
 pub use workspace::{Drift, RepoKind, RepoNode, RepoState, Workspace, repository_root};
 pub use worktree::{Worktree, Worktrees, add_worktree, outermost, remove_worktree, worktrees};

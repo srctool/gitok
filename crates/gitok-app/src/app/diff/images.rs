@@ -37,6 +37,7 @@ impl Images {
         }
         let pair = match source {
             Source::Area(area) => gitok_core::versions(repo, *area, change),
+            Source::Compare(pair) => pair.versions(repo, change),
             Source::Commit(commit) => gitok_core::commit_versions(repo, commit, change),
         };
         // Ekstensi saja tidak cukup. Misalnya pointer Git LFS tetap bisa

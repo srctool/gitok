@@ -32,6 +32,7 @@ fn clean() -> RepoStatus {
             oid: Some("a1b2c3".into()),
             upstream: Some("origin/main".into()),
             has_remote: true,
+            push_config: Default::default(),
             ahead: 0,
             behind: 0,
         },
@@ -135,6 +136,7 @@ fn a_push_needs_something_the_remote_lacks() {
     let push = Action::Push(PushTarget {
         branch: "main".into(),
         commit: "a1b2c3".into(),
+        push_config: Default::default(),
     });
     let mut status = clean();
     assert_eq!(alone(&status, &push), Some(NOTHING_TO_PUSH));
@@ -358,6 +360,7 @@ fn auto_commit_explains_why_it_is_off() {
     let auto_commit = Action::Compose {
         scope: Scope::Staged,
         agent: None,
+        style: Default::default(),
         replaces: String::new(),
     };
     let reason = |status: &RepoStatus| {

@@ -370,3 +370,49 @@ mod unix {
         assert_eq!(fs::read(dir.join(&kept)).unwrap(), b"edit\n");
     }
 }
+
+#[test]
+fn a_corrupt_index_is_not_rebuilt_and_the_new_edit_survives() {
+    let repo = repository(&[("a.txt", b"initial\n")]);
+    let dir = repo.path();
+    let before = head(dir);
+    write(dir, "a.txt", "preview\n");
+    let shown = status(dir);
+    write(dir, "a.txt", "later edit\n");
+    let index = dir.join(".git/index");
+    let broken = b"damaged";
+    fs::write(&index, broken).unwrap();
+    assert!(stage(dir, &shown.unstaged).is_err());
+    assert_eq!(fs::read(&index).unwrap(), broken);
+    assert_eq!(head(dir), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "later edit\n"
+    );
+}
+
+#[test]
+fn an_unknown_hook_error_keeps_its_reason_without_exposing_credentials() {
+    let repo = repository(&[("a.txt", b"initial\n")]);
+    let dir = repo.path();
+    let before = head(dir);
+    write(dir, "a.txt", "change\n");
+    stage(dir, &status(dir).unstaged).unwrap();
+    hook(
+        &dir.join(".git/hooks/pre-commit"),
+        r#"echo 'E123: validasi gagal /home/privat/project/file.txt' >&2
+echo 'https://name:dummy_password@example.invalid/repo' >&2
+echo 'Authorization: Bearer dummy_key' >&2
+echo 'GH_TOKEN=ghp_dummy_value' >&2
+exit 1"#,
+    );
+    let error = commit(dir, "not committed").unwrap_err();
+    let diagnostic = format!("{error:?} {error}");
+    for secret in ["dummy_password", "dummy_key", "dummy_value", "privat"] {
+        assert!(!diagnostic.contains(secret), "{diagnostic}");
+    }
+    assert!(diagnostic.contains("E123: validasi gagal"));
+    assert!(!diagnostic.contains("credential helper"));
+    assert_eq!(head(dir), before);
+    assert_eq!(status(dir).staged.len(), 1);
+}

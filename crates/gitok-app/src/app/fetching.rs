@@ -22,7 +22,7 @@ pub(super) struct Fetching {
     /// Kosong bila dimatikan.
     waiting: Option<Task<()>>,
     /// Sedang mengambil dari repo satu per satu.
-    is_busy: bool,
+    pub(super) is_busy: bool,
     running: Option<Running>,
     /// Kapan putaran terakhir selesai.
     last: Option<Instant>,
@@ -89,7 +89,7 @@ impl Fetching {
 impl Gitok {
     /// Mulai, atur ulang, atau hentikan sesuai pilihan di Settings.
     pub(super) fn follow_auto_fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let is_on = self.settings.auto_fetch().is_some();
+        let is_on = self.git_ready() && self.settings.auto_fetch().is_some();
         let fetching = &mut self.project.fetching;
         if !is_on {
             fetching.problems.clear();
@@ -118,6 +118,9 @@ impl Gitok {
 
     /// Sisa waktu sampai putaran berikutnya; `None` bila dimatikan.
     fn until_next_fetch(&self) -> Option<Duration> {
+        if !self.git_ready() {
+            return None;
+        }
         let every = self.settings.auto_fetch()?;
         let last = self.project.fetching.last;
         Some(last.map_or(Duration::ZERO, |last| every.saturating_sub(last.elapsed())))
@@ -138,7 +141,8 @@ impl Gitok {
 
     /// `None` bila `repo` harus dilewati kali ini.
     fn begin_fetch(&mut self, repo: &Path) -> Option<Cancel> {
-        let is_free = self.settings.auto_fetch().is_some()
+        let is_free = self.git_ready()
+            && self.settings.auto_fetch().is_some()
             && !self.operations.is_closing()
             && !self.operations.blocks_auto_fetch(repo);
         is_free.then(|| {
@@ -209,20 +213,30 @@ async fn fetch_all(this: &WeakEntity<Gitok>, cx: &mut AsyncWindowContext) -> Opt
         let Some(cancel) = cancel else { continue };
         let path = repo.clone();
         let result = cx
-            .background_spawn(async move { gitok_core::fetch_unasked(&path, &cancel) })
+            .background_spawn(async move { super::queue::locks::auto_fetch(&path, &cancel) })
             .await;
         has_fetched |= this
-            .update(cx, |this, cx| this.finish_fetch(repo, result, cx))
+            .update_in(cx, |this, window, cx| {
+                if let Err(error) = &result {
+                    this.git_lost(error, window, cx);
+                }
+                let result = if this.git_ready() { result } else { Ok(false) };
+                this.finish_fetch(repo, result, cx)
+            })
             .ok()?;
     }
     if has_fetched {
         refresh_when_ready(this, None, cx).await?;
     }
-    let end = |this: &mut Gitok| {
+    let end = |this: &mut Gitok, cx: &mut Context<Gitok>| {
         this.project.fetching.is_busy = false;
         this.project.fetching.last = Some(Instant::now());
+        if !this.git_ready() || this.settings.auto_fetch().is_none() {
+            this.project.fetching.waiting = None;
+        }
+        cx.notify();
     };
-    this.update(cx, |this, _| end(this)).ok()
+    this.update(cx, end).ok()
 }
 
 /// Tunggu sampai `job` tidak lagi bersamaan dengan Auto Fetch di repo-nya.

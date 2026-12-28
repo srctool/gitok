@@ -31,7 +31,6 @@ pub(super) struct Preferences {
     pub(super) installed: Option<Vec<Agent>>,
     _search: Task<()>,
     checking_git: Option<Task<()>>,
-    git_version: Option<String>,
 }
 
 impl Gitok {
@@ -47,7 +46,7 @@ impl Gitok {
         self.preferences = Some(Preferences {
             installed: None,
             checking_git: None,
-            git_version: None,
+
             _search: cx.spawn(async move |this, cx| {
                 let installed: Vec<_> = search.await;
                 let _ = this.update(cx, |this, cx| {
@@ -101,41 +100,47 @@ impl Gitok {
         cx.notify();
     }
 
-    fn can_change_git(&self) -> bool {
-        self.operations.is_idle() && !self.operations.is_closing()
+    pub(super) fn can_change_git(&self) -> bool {
+        self.git_check.pending.is_none()
+            && self.operations.is_idle()
+            && !self.operations.is_closing()
+            && !self.project.fetching.is_busy
     }
 
     fn apply_git_program(
         &mut self,
-        program: Option<PathBuf>,
-        version: Option<String>,
+        program: gitok_core::GitProgram,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(preferences) = &mut self.preferences else {
-            return;
-        };
-        preferences.checking_git = None;
         if !self.can_change_git() {
-            self.notice = Some("Wait for Git to finish and try again.".to_owned().into());
-        } else if let Err(error) = self.settings.set_git_program(program.as_deref()) {
+            self.notice = Some("Wait for Git to finish and try again.".to_string().into());
+        } else if let Err(error) = self.settings.set_git_program(Some(&program.path)) {
             self.notice = Some(error.into());
         } else {
-            gitok_core::set_git_program(program);
-            if let Some(preferences) = &mut self.preferences {
-                preferences.git_version = version;
-            }
             self.notice = None;
-            self.refresh(window, cx);
+            self.git_verified(program, window, cx);
         }
         cx.notify();
     }
 
     pub(super) fn reset_git_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.apply_git_program(None, None, window, cx);
+        if !self.can_change_git() {
+            return;
+        }
+        if let Err(error) = self.settings.set_git_program(None) {
+            self.notice = Some(error.into());
+            cx.notify();
+        } else {
+            if let Some(prefs) = &mut self.preferences {
+                prefs.checking_git = None;
+            }
+            self.notice = None;
+            self.probe_git(true, window, cx);
+        }
     }
 
-    fn choose_git_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_git_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let choice = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -169,8 +174,8 @@ impl Gitok {
             let result = match choice.await {
                 Ok(Some(program)) => {
                     cx.background_spawn(async move {
-                        gitok_core::git_version(&program)
-                            .map(|version| Some((program, version)))
+                        gitok_core::GitProgram::verify(program)
+                            .map(Some)
                             .map_err(|error| error.to_string())
                     })
                     .await
@@ -182,9 +187,7 @@ impl Gitok {
                 if let Some(preferences) = &mut this.preferences {
                     preferences.checking_git = None;
                     match result {
-                        Ok(Some((program, version))) => {
-                            this.apply_git_program(Some(program), Some(version), window, cx)
-                        }
+                        Ok(Some(program)) => this.apply_git_program(program, window, cx),
                         Ok(None) => (),
                         Err(error) => this.notice = Some(error.into()),
                     }
@@ -219,7 +222,7 @@ impl Gitok {
                 heading("Settings").child(div().flex_1()).child(
                     hint(
                         button("close-settings", "Close", true, cx),
-                        shortcuts::with_key("Back to the repository", shortcuts::BACK),
+                        shortcuts::with_key("Back to the repository", &shortcuts::Back, cx),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.close_settings(cx);
@@ -227,25 +230,31 @@ impl Gitok {
                 ),
             )
             .children(self.render_notices(cx));
-        let choices = v_flex()
-            .id("settings")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(section("General", cx))
-            .child(self.render_start(cx))
-            .child(self.render_auto_fetch(cx))
-            .child(section("Git", cx))
-            .child(self.render_git(preferences, cx))
-            .child(self.render_pull(cx))
-            .child(section("Appearance", cx))
-            .child(self.render_theme(cx))
-            .child(self.render_font(cx))
-            .child(self.render_motion(cx))
-            .child(section("Open repositories in", cx))
-            .children(Kind::ALL.map(|kind| self.render_programs(kind, cx)))
-            .child(section("Auto Commit", cx))
-            .child(self.render_agents(preferences, cx));
+        let choices =
+            v_flex()
+                .id("settings")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(section("General", cx))
+                .child(self.render_start(cx))
+                .child(self.render_auto_fetch(cx))
+                .child(section("Git", cx))
+                .child(self.render_git(preferences, cx))
+                .child(self.render_pull(cx))
+                .child(section("Appearance", cx))
+                .child(self.render_theme(cx))
+                .child(self.render_font(cx))
+                .child(self.render_motion(cx))
+                .child(section("Open repositories in", cx))
+                .children(Kind::ALL.map(|kind| self.render_programs(kind, cx)))
+                .child(section("Auto Commit and code review", cx))
+                .child(self.render_agents(preferences, cx))
+                .child(h_flex().child(
+                    button("message-options", "Commit message preferences…", true, cx).on_click(
+                        cx.listener(|this, _, window, cx| this.message_options(window, cx)),
+                    ),
+                ));
         page.child(choices).into_any_element()
     }
 
@@ -253,7 +262,8 @@ impl Gitok {
         let chosen = self.settings.agent();
         let missing = |agent: Agent| {
             let installed = preferences.installed.as_ref();
-            installed.is_some_and(|installed| !installed.contains(&agent))
+            self.settings.messages().program(agent).is_none()
+                && installed.is_some_and(|installed| !installed.contains(&agent))
         };
         let dim = cx.theme().muted_foreground;
         let choices = [None].into_iter().chain(Agent::ALL.map(Some));
@@ -276,7 +286,7 @@ impl Gitok {
                      program is started."
                 .to_owned(),
             Some(agent) => format!(
-                "Auto Commit sends the names and the diff of the files it describes to {name}, \
+                "Auto Commit and code review send file names and diffs to {name} when requested, \
                  with the account and model you set up there. {name} only answers with text: it runs in \
                  an empty folder, without tools. Large diffs are shortened.",
                 name = agent.name()
@@ -291,7 +301,7 @@ impl Gitok {
         });
         setting(
             "Agent",
-            "Writes the commit message when you choose Auto Commit.",
+            "Writes commit messages and reviews changes on request.",
             choices,
             effect,
             cx,
@@ -397,6 +407,8 @@ impl Gitok {
             ("System", Scheme::System),
             ("Light", Scheme::Light),
             ("Dark", Scheme::Dark),
+            ("Paper", Scheme::Paper),
+            ("Midnight", Scheme::Midnight),
         ]
         .map(|(label, theme)| {
             choice(label, theme == chosen.theme, cx).on_click(cx.listener(
@@ -438,7 +450,6 @@ impl Gitok {
     }
 
     fn render_git(&self, preferences: &Preferences, cx: &mut Context<Self>) -> Div {
-        let chosen = self.settings.git_program();
         let checking = preferences.checking_git.is_some();
         let enabled = self.can_change_git();
         let choose = button("choose-git", "Choose…", enabled && !checking, cx).when(
@@ -452,14 +463,22 @@ impl Gitok {
         let reset = button("reset-git", "Use PATH", enabled, cx).when(enabled, |button| {
             button.on_click(cx.listener(|this, _, window, cx| this.reset_git_program(window, cx)))
         });
-        let effect = match &chosen {
-            _ if checking => "Checking the selected program…".into(),
-            _ if !enabled => "Wait for Git to finish before changing the program.".into(),
-            Some(path) => {
-                let version = preferences.git_version.as_deref().unwrap_or("Git");
-                format!("{version} · {}", path.display())
+        let effect = match &self.git_check.verified {
+            _ if checking || self.git_check.pending.is_some() => {
+                "Checking the selected program…".into()
             }
-            None => "Using the first git on PATH.".into(),
+            _ if !enabled => "Wait for Git to finish before changing the program.".into(),
+            Some(git) => format!(
+                "{} · {}{}",
+                git.version,
+                git.path.display(),
+                if git.supports_switch {
+                    ""
+                } else {
+                    " · Switch requires Git 2.23 or newer."
+                }
+            ),
+            None => "Choose Git or check PATH again.".into(),
         };
         setting(
             "Git program",

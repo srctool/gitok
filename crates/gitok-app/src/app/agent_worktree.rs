@@ -1,0 +1,191 @@
+//! Izin hanya berlaku untuk tugas dan file yang ditampilkan di dialog ini.
+use super::Gitok;
+use crate::components::{button, primary_button};
+use gitok_core::{Agent, AgentError, Cancel, Worktree};
+use gpui_kit::{
+    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
+    component::{
+        ActiveTheme as _, WindowExt as _,
+        dialog::DialogId,
+        h_flex,
+        input::{Textarea, TextareaState},
+        v_flex,
+    },
+    div, px,
+};
+use std::path::PathBuf;
+
+pub(super) struct Assignment {
+    owner: WeakEntity<Gitok>,
+    repo: PathBuf,
+    target: Worktree,
+    agent: Agent,
+    program: Option<PathBuf>,
+    pub(super) file: Entity<TextareaState>,
+    pub(super) instructions: Entity<TextareaState>,
+    dialog: Option<DialogId>,
+    cancel: Cancel,
+    task: Option<Task<()>>,
+    pub(super) result: Option<Result<(), String>>,
+}
+
+impl Drop for Assignment {
+    fn drop(&mut self) {
+        self.cancel.request();
+    }
+}
+
+impl Gitok {
+    pub(super) fn assign(&mut self, target: Worktree, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) || self.operations.is_closing() {
+            return;
+        }
+        let Some(agent) = self.settings.agent() else {
+            self.open_settings(cx);
+            return;
+        };
+        let Some(repo) = self.navigation.repo().cloned() else {
+            return;
+        };
+        let owner = cx.entity().downgrade();
+        let view = cx.new(|cx: &mut Context<Assignment>| Assignment {
+            owner,
+            repo,
+            target,
+            agent,
+            program: self.settings.messages().program(agent),
+            file: cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 2)),
+            instructions: cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 4)),
+            dialog: None,
+            cancel: Cancel::default(),
+            task: None,
+            result: None,
+        });
+        self.assignment = Some(view.downgrade());
+        let content = view.clone();
+        let id = window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .width(px(560.))
+                .centered()
+                .title("Agent worktree")
+                .child(content.clone())
+        });
+        view.update(cx, |v, _| v.dialog = Some(id));
+    }
+}
+
+impl Assignment {
+    pub(super) fn start(&mut self, cx: &mut Context<Self>) {
+        if self.dialog.is_none() || self.task.is_some() || matches!(self.result, Some(Ok(()))) {
+            return;
+        }
+        let file = PathBuf::from(self.file.read(cx).value().trim());
+        let instructions = self.instructions.read(cx).value().trim().to_string();
+        let (repo, target, agent, program, cancel) = (
+            self.repo.clone(),
+            self.target.clone(),
+            self.agent,
+            self.program.clone(),
+            self.cancel.clone(),
+        );
+        self.result = None;
+        self.task = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let program = program
+                        .or_else(|| agent.find())
+                        .ok_or_else(|| AgentError::NotInstalled(agent).to_string())?;
+                    gitok_core::edit_worktree_file(
+                        &repo,
+                        &target,
+                        &file,
+                        &instructions,
+                        agent,
+                        &program,
+                        &cancel,
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.task = None;
+                view.result = Some(result);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel.request();
+        if let Some(id) = self.dialog.take() {
+            window.close_dialog_by_id(id, cx);
+        }
+    }
+
+    pub(super) fn review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.result, Some(Ok(()))) {
+            return;
+        }
+        self.close(window, cx);
+        let _ = self.owner.update(cx, |app, cx| {
+            app.open_worktree(self.target.path.clone(), window, cx)
+        });
+    }
+}
+
+impl Render for Assignment {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.task.is_some();
+        let done = matches!(self.result, Some(Ok(())));
+        let status = match &self.result {
+            Some(Ok(())) => "Ready for review",
+            Some(Err(_)) => "Failed",
+            None if busy => "Running",
+            None => "Awaiting approval",
+        };
+        let branch = self.target.branch.as_deref().unwrap_or_default();
+        let tip = self.target.oid.get(..7).unwrap_or_default();
+        let mut body = v_flex()
+            .gap_2()
+            .text_sm()
+            .child(format!(
+                "{} · {status} · {branch} ({tip})",
+                self.agent.name()
+            ))
+            .child(self.target.path.display().to_string());
+        let mut actions = h_flex().justify_end().gap_2().child(
+            button(
+                "close-assignment",
+                if busy { "Stop" } else { "Close" },
+                true,
+                cx,
+            )
+            .on_click(cx.listener(|v, _, window, cx| v.close(window, cx))),
+        );
+        if done || busy {
+            body = body.child(format!("File: {}", self.file.read(cx).value().trim()));
+        }
+        if done {
+            body=body.child("Review the unstaged diff in Changes and commit the edits you want. Then open the destination branch and merge this branch from Branches.");
+            actions = actions.child(
+                primary_button("review-assignment", "Review changes", true, cx)
+                    .on_click(cx.listener(|v, _, window, cx| v.review(window, cx))),
+            );
+        } else if !busy {
+            body=body.child("Tracked file relative to this clean worktree")
+                .child(Textarea::new(&self.file).aria_label("File path").text_sm())
+                .child("Task")
+                .child(Textarea::new(&self.instructions).aria_label("Task").text_sm())
+                .child("The agent and its provider may receive the task, path and full file (UTF-8, up to 64 KiB). Check for secrets. Gitok writes the reply to this file only, without staging or committing.");
+            if let Some(Err(problem)) = &self.result {
+                body = body.child(div().text_color(cx.theme().danger).child(problem.clone()));
+            }
+            actions = actions.child(
+                primary_button("send-assignment", "Send file and run", true, cx)
+                    .on_click(cx.listener(|v, _, _, cx| v.start(cx))),
+            );
+        }
+        body.child(actions)
+    }
+}

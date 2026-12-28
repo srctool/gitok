@@ -230,3 +230,42 @@ fn blame_rejects_large_blobs_and_never_runs_text_conversion() {
     let lines = blame(repo, &oid, Path::new("file")).unwrap();
     assert_eq!(lines[0].text, "original");
 }
+
+#[test]
+fn solo_and_hide_filter_roots_before_paging_without_changing_head() {
+    use gitok_core::{GraphFilter, Ref, RefKind};
+    let dir = common::repository(&[("f", b"base")]);
+    let repo = dir.path();
+    let reference = |kind, name: &str| Ref {
+        kind,
+        name: name.into(),
+    };
+    let main = reference(RefKind::Head, "main");
+    assert!(
+        GraphFilter::Hide(main.clone())
+            .log(repo, 5)
+            .unwrap()
+            .commits
+            .is_empty()
+    );
+    common::git(repo, &["checkout", "-b", "topic"]);
+    common::write(repo, "f", "feature");
+    common::git(repo, &["commit", "-am", "feature"]);
+    common::git(repo, &["tag", "-a", "release", "-m", "release"]);
+    common::git(repo, &["update-ref", "refs/remotes/origin/dev", "HEAD"]);
+    common::git(repo, &["checkout", "main"]);
+    let before = common::git(repo, &["rev-parse", "HEAD"]);
+    for item in [
+        reference(RefKind::Branch, "topic"),
+        reference(RefKind::Remote, "origin/dev"),
+        reference(RefKind::Tag, "release"),
+    ] {
+        let log = GraphFilter::Solo(item.clone()).log(repo, 1).unwrap();
+        assert!(log.has_more);
+        assert_eq!(log.commits[0].refs, [item]);
+    }
+    let log = GraphFilter::Hide(main).log(repo, 10).unwrap();
+    assert_eq!(log.commits.len(), 2);
+    assert!(log.commits[1].refs.is_empty());
+    assert_eq!(common::git(repo, &["rev-parse", "HEAD"]), before);
+}

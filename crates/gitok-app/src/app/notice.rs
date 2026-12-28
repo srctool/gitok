@@ -20,6 +20,11 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Kind {
     Problem,
+    Operation {
+        repo: PathBuf,
+        step: &'static str,
+        expanded: bool,
+    },
     /// Agent tidak memberi pesan untuk Auto Commit di repo ini. Pengguna yang
     /// memilih kelanjutannya.
     NoMessage(PathBuf),
@@ -120,6 +125,64 @@ impl Gitok {
         let Notice { kind, text } = self.notice.clone()?;
         let choices = match kind {
             Kind::NoMessage(repo) if self.project.contains(&repo) => Some(render_choices(repo, cx)),
+            Kind::Operation {
+                repo,
+                step,
+                expanded,
+            } => {
+                let name = repo.file_name().unwrap_or_default().to_string_lossy();
+                let details = operation_details(&name, step, &text);
+                let shown = if expanded {
+                    details.clone()
+                } else {
+                    format!(
+                        "{name} · {step} failed — {}",
+                        text.lines().next().unwrap_or_default()
+                    )
+                };
+                let toggle = if expanded {
+                    "Hide details"
+                } else {
+                    "Show details"
+                };
+                let mut actions = gpui_kit::component::v_flex().flex_none().gap_1().child(
+                    outlined(button("toggle-error", toggle, true, cx), cx).on_click(cx.listener(
+                        |app, _, _, cx| {
+                            if let Some(Notice {
+                                kind: Kind::Operation { expanded, .. },
+                                ..
+                            }) = &mut app.notice
+                            {
+                                *expanded = !*expanded;
+                                cx.notify();
+                            }
+                        },
+                    )),
+                );
+                if expanded {
+                    actions = actions.child(
+                        outlined(button("copy-error", "Copy details", true, cx), cx).on_click(
+                            move |_, _, cx| {
+                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                    details.clone(),
+                                ))
+                            },
+                        ),
+                    );
+                }
+                if self.git_ready() && self.project.contains(&repo) {
+                    actions = actions.child(
+                        outlined(button("check-error", "Check again", true, cx), cx)
+                            .on_click(cx.listener(|app, _, window, cx| app.refresh(window, cx))),
+                    );
+                }
+                return Some(problem(
+                    "error",
+                    gitok_core::redact_diagnostic(&shown).into(),
+                    Some(actions.into_any_element()),
+                    cx,
+                ));
+            }
             Kind::NoMessage(_) | Kind::Problem => None,
         };
         Some(problem("error", text, choices, cx))
@@ -153,7 +216,7 @@ impl Gitok {
                     let project = failure.project.clone();
                     match blocked {
                         None => again.on_click(cx.listener(move |this, _, window, cx| {
-                            this.fetch_all(&project, window, cx)
+                            this.review_targets(&project, super::notice::Batch::Fetch, window, cx)
                         })),
                         Some((repo, reason)) => {
                             hint(again, format!("{}: {reason}", self.repo_name(repo)))
@@ -170,7 +233,7 @@ impl Gitok {
                     let project = failure.project.clone();
                     match blocked {
                         None => again.on_click(cx.listener(move |this, _, window, cx| {
-                            this.push_all(&project, window, cx)
+                            this.review_targets(&project, super::notice::Batch::Push, window, cx)
                         })),
                         Some((repo, reason)) => {
                             hint(again, format!("{}: {reason}", self.repo_name(repo)))
@@ -272,4 +335,26 @@ fn render_choices(repo: PathBuf, cx: &mut Context<Gitok>) -> AnyElement {
         .child(again)
         .child(without)
         .into_any_element()
+}
+
+/// Tampilan lengkap dan clipboard menerima string yang sama.
+fn operation_details(name: &str, step: &str, text: &str) -> String {
+    gitok_core::redact_diagnostic(&format!("{name} · {step} failed\n{text}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_and_expanded_notice_share_only_redacted_details() {
+        let message = "Accès refusé: https://me:dummy_password@example.invalid/repo\nTOKEN=dummy_token\n/home/dummy_user/repo/.git/index.lock";
+        let details = operation_details("repo", "push", message);
+        let clipboard = gpui_kit::ClipboardItem::new_string(details.clone());
+        assert!(!details.contains("dummy_"));
+        assert!(details.contains("repo · push failed"));
+        assert!(details.contains("Accès refusé"));
+        assert!(details.contains("index.lock"));
+        assert_eq!(clipboard.text(), Some(details));
+    }
 }

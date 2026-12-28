@@ -1,0 +1,191 @@
+//! Klik kanan dan Shift+F10 membuka menu yang sama, terikat pada objek
+//! ketika menu dibuka. Jangan memakai indeks baris setelah refresh.
+use super::{Gitok, diff::Source, navigation::Page, queue::Action};
+use gitok_core::{Area, BranchEntry, Change, Commit};
+use gpui_kit::{
+    App, ClipboardItem, Context, WeakEntity, Window,
+    component::menu::{PopupMenu, PopupMenuItem},
+};
+use std::path::PathBuf;
+
+pub(super) enum Target {
+    Repo(PathBuf),
+    Branch(BranchEntry, Option<String>),
+    Commit(Commit),
+    File(Source, Change),
+}
+
+pub(super) fn copy(label: &'static str, text: String) -> PopupMenuItem {
+    PopupMenuItem::new(label)
+        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+}
+
+pub(super) fn item(
+    owner: &WeakEntity<Gitok>,
+    cx: &App,
+    label: impl Into<gpui_kit::SharedString>,
+    run: impl Fn(&mut Gitok, &mut Window, &mut Context<Gitok>) + 'static,
+) -> PopupMenuItem {
+    let owner = owner.clone();
+    let repo = owner
+        .read_with(cx, |app, _| app.navigation.repo().cloned())
+        .ok()
+        .flatten();
+    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        let _ = owner.update(cx, |app, cx| {
+            if repo.is_some()
+                && app.navigation.repo() == repo.as_ref()
+                && !app.operations.is_closing()
+            {
+                run(app, window, cx);
+            }
+        });
+    })
+}
+
+impl Target {
+    pub(super) fn menu(
+        self,
+        owner: &WeakEntity<Gitok>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let owner = owner.clone();
+        move |menu, _, cx| match &self {
+            Self::Repo(path) => {
+                let mut menu = menu;
+                for page in [Page::Changes, Page::History, Page::Branches] {
+                    let path = path.clone();
+                    menu = menu.item(item(&owner, cx, page.title(), move |app, window, cx| {
+                        if app
+                            .project
+                            .workspace()
+                            .and_then(|w| w.find(&path))
+                            .is_some()
+                        {
+                            app.select(path.clone(), window, cx);
+                            app.show_page(page, cx);
+                        }
+                    }));
+                }
+                if owner
+                    .read_with(cx, |app, _| app.settings.github_source(path).is_some())
+                    .unwrap_or(false)
+                {
+                    for (label, changes) in [("Issues…", false), ("Pull Requests…", true)] {
+                        let repo = path.clone();
+                        menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
+                            if app.project.contains(&repo) {
+                                app.select(repo.clone(), window, cx);
+                                app.open_hosting(changes, window, cx);
+                            }
+                        }));
+                    }
+                }
+                let target = path.clone();
+                menu = menu.item(item(&owner, cx, "Watch Folder…", move |app, _, cx| {
+                    app.choose_watch(&target, cx)
+                }));
+                let target = path.clone();
+                let pinned = owner
+                    .read_with(cx, |app, _| app.is_pinned(path))
+                    .unwrap_or(false);
+                menu = menu.item(item(
+                    &owner,
+                    cx,
+                    if pinned { "Unpin" } else { "Pin to Favorites" },
+                    move |app, _, cx| app.pin_repo(&target, cx),
+                ));
+                let target = path.clone();
+                menu = menu.item(item(
+                    &owner,
+                    cx,
+                    "Repository Label…",
+                    move |app, window, cx| app.choose_label(&target, window, cx),
+                ));
+                let target = path.clone();
+                menu.item(item(&owner, cx, "New Group…", move |app, window, cx| {
+                    app.new_group(&target, window, cx)
+                }))
+                .item(item(&owner, cx, "Add Repository…", |app, window, cx| {
+                    app.add_repository(window, cx)
+                }))
+                .item(copy("Copy repository path", path.display().to_string()))
+            }
+            Self::Branch(branch, into) => {
+                let mut menu = menu.item(copy("Copy branch name", branch.name.clone()));
+                if !branch.is_current && branch.worktree.is_none() {
+                    let target = branch.clone();
+                    menu = menu.item(item(&owner, cx, "Switch", move |app, window, cx| {
+                        app.act_here(Some(Action::Switch(target.clone())), window, cx);
+                    }));
+                }
+                if !branch.is_current
+                    && let Some(into) = into.clone()
+                {
+                    let source = branch.clone();
+                    menu = menu.item(item(
+                        &owner,
+                        cx,
+                        "Merge into current branch",
+                        move |app, window, cx| {
+                            app.act_here(
+                                Some(Action::Merge {
+                                    source: source.clone(),
+                                    into: into.clone(),
+                                }),
+                                window,
+                                cx,
+                            );
+                        },
+                    ));
+                }
+                menu
+            }
+            Self::Commit(commit) => {
+                let target = commit.clone();
+                let mut menu = menu
+                    .item(item(&owner, cx, "Open commit", move |app, _, cx| {
+                        app.open_details(target.clone(), None, cx)
+                    }))
+                    .item(copy("Copy commit ID", commit.oid.clone()));
+                for reference in &commit.refs {
+                    for filter in [
+                        gitok_core::GraphFilter::Solo(reference.clone()),
+                        gitok_core::GraphFilter::Hide(reference.clone()),
+                    ] {
+                        menu = menu.item(item(
+                            &owner,
+                            cx,
+                            super::history::filter_title(&filter),
+                            move |app, _, cx| app.filter_graph(Some(filter.clone()), cx),
+                        ));
+                    }
+                }
+                menu
+            }
+            Self::File(source, change) => {
+                let (origin, target) = (source.clone(), change.clone());
+                let mut menu = menu.item(item(&owner, cx, "Open diff", move |app, _, cx| {
+                    app.open_file(origin.clone(), target.clone(), cx)
+                }));
+                if let Source::Area(area) = source {
+                    let (area, target) = (*area, change.clone());
+                    let label = match area {
+                        Area::Staged => "Unstage",
+                        Area::Unstaged => "Stage",
+                        Area::Conflicts => "Mark as resolved",
+                    };
+                    menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
+                        if app
+                            .selected_repo()
+                            .and_then(|r| r.status())
+                            .is_some_and(|s| s.changes(area).contains(&target))
+                        {
+                            app.toggle_stage(area, vec![target.clone()], window, cx);
+                        }
+                    }));
+                }
+                menu.item(copy("Copy file path", change.path.display().to_string()))
+            }
+        }
+    }
+}

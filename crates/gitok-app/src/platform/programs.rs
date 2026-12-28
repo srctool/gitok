@@ -52,6 +52,17 @@ impl Kind {
 }
 
 impl Program {
+    pub(crate) fn open_line(&self, path: &Path, line: usize) -> Result<(), String> {
+        if !path.is_absolute() || !path.is_file() || line == 0 {
+            return Err("The reviewed file is no longer available.".into());
+        }
+        let program = system::editor_program(self)
+            .ok_or_else(|| format!("The command for {} is unavailable.", self.name))?;
+        let mut cmd = gitok_core::program_command(program);
+        cmd.args(line_arguments(self.id, path, line));
+        gitok_core::launch(cmd).map_err(|e| format!("Could not open {}. {e}", self.name))
+    }
+
     /// Buka `folder`. Memblokir sampai programnya dimulai.
     pub(crate) fn open(&self, folder: &Path) -> Result<(), String> {
         if !folder.is_dir() {
@@ -59,6 +70,29 @@ impl Program {
         }
         system::open(&self.start, folder)
             .map_err(|reason| format!("{} could not be opened. {reason}", self.name))
+    }
+}
+
+fn line_arguments(id: &str, path: &Path, line: usize) -> Vec<std::ffi::OsString> {
+    let mut target = path.as_os_str().to_owned();
+    match id {
+        "xcode" => vec![
+            "xed".into(),
+            "--line".into(),
+            line.to_string().into(),
+            target,
+        ],
+        "idea" | "pycharm" | "webstorm" | "rustrover" => {
+            vec!["--line".into(), line.to_string().into(), target]
+        }
+        _ => {
+            target.push(format!(":{line}"));
+            if matches!(id, "zed" | "sublime") {
+                vec![target]
+            } else {
+                vec!["--goto".into(), target]
+            }
+        }
     }
 }
 
@@ -123,6 +157,31 @@ mod system {
         app("rustrover", "RustRover", "com.jetbrains.rustrover"),
         app("xcode", "Xcode", "com.apple.dt.Xcode"),
     ];
+
+    pub(super) fn editor_program(program: &Program) -> Option<std::path::PathBuf> {
+        if program.id == "xcode" {
+            return Some("/usr/bin/xcrun".into());
+        }
+        let workspace = NSWorkspace::sharedWorkspace();
+        let app =
+            workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(program.start))?;
+        let root = std::path::PathBuf::from(app.path()?.to_string()).join("Contents");
+        let cli = match program.id {
+            "vscode" => "Resources/app/bin/code",
+            "cursor" => "Resources/app/bin/cursor",
+            "windsurf" => "Resources/app/bin/windsurf",
+            "vscodium" => "Resources/app/bin/codium",
+            "zed" => "MacOS/cli",
+            "sublime" => "SharedSupport/bin/subl",
+            "idea" => "MacOS/idea",
+            "webstorm" => "MacOS/webstorm",
+            "pycharm" => "MacOS/pycharm",
+            "rustrover" => "MacOS/rustrover",
+            _ => return None,
+        };
+        let file = root.join(cli);
+        file.is_file().then_some(file)
+    }
 
     pub(super) fn is_installed(bundle: &Start) -> bool {
         let bundle = NSString::from_str(bundle);
@@ -279,6 +338,10 @@ mod system {
         editor("rustrover", "RustRover", &["rustrover", "rustrover64"]),
     ];
 
+    pub(super) fn editor_program(program: &Program) -> Option<PathBuf> {
+        find(&program.start)
+    }
+
     pub(super) fn is_installed(start: &Start) -> bool {
         find(start).is_some()
     }
@@ -325,6 +388,24 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    #[test]
+    fn editor_arguments_keep_the_path_and_line_together() {
+        let file = Path::new("a folder/one file.rs");
+        assert_eq!(
+            line_arguments("vscode", file, 12),
+            ["--goto", "a folder/one file.rs:12"]
+        );
+        assert_eq!(line_arguments("zed", file, 12), ["a folder/one file.rs:12"]);
+        assert_eq!(
+            line_arguments("idea", file, 12),
+            ["--line", "12", "a folder/one file.rs"]
+        );
+        assert_eq!(
+            line_arguments("xcode", file, 12),
+            ["xed", "--line", "12", "a folder/one file.rs"]
+        );
+    }
 
     #[test]
     fn every_program_can_be_told_apart() {

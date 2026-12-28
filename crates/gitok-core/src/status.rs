@@ -8,7 +8,7 @@ use crate::{
     git::{self, GitError},
     ongoing::Ongoing,
     paths::{path_bytes, path_from_bytes},
-    remote::PushTarget,
+    remote::{PushConfig, PushTarget},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +25,7 @@ pub struct Branch {
     /// `None` bila branch ini belum ada di remote.
     pub upstream: Option<String>,
     pub has_remote: bool,
+    pub push_config: PushConfig,
     /// Jumlah commit yang belum di-push. Selalu 0 bila tidak ada tujuannya,
     /// yaitu saat HEAD terlepas atau repo tidak punya remote.
     pub ahead: u32,
@@ -51,15 +52,17 @@ impl Branch {
         Ok(branch)
     }
 
-    /// Lengkapi yang tidak dilaporkan `git status` untuk branch tanpa upstream.
+    /// Simpan konfigurasi yang berlaku saat tujuan ditinjau bersama status.
     fn complete(&mut self, repo: &Path) -> Result<(), GitError> {
-        if self.upstream.is_some() {
-            self.has_remote = true;
-            return Ok(());
-        }
-        self.has_remote = !git::read(repo, ["remote"])?.is_empty();
-        if self.has_remote && !self.is_detached() && self.oid.is_some() {
-            self.ahead = git::count(repo, ["HEAD", "--not", "--remotes"])?;
+        self.has_remote = self.upstream.is_some() || !git::read(repo, ["remote"])?.is_empty();
+        if self.has_remote
+            && self.oid.is_some()
+            && let Head::Branch(branch) = &self.head
+        {
+            self.push_config = PushConfig::read(repo, branch)?;
+            if self.upstream.is_none() {
+                self.ahead = git::count(repo, ["HEAD", "--not", "--remotes"])?;
+            }
         }
         Ok(())
     }
@@ -75,6 +78,7 @@ impl Branch {
             (Head::Branch(branch), Some(commit)) => Some(PushTarget {
                 branch: branch.clone(),
                 commit: commit.clone(),
+                push_config: self.push_config,
             }),
             _ => None,
         }
@@ -136,6 +140,18 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Identitas index dan metadata file yang dibaca bersama status.
+    pub fn review_stamp(&self) -> String {
+        let mut stamp = self.staged.clone().unwrap_or_default();
+        if let Some((modified, size, kind)) = &self.file {
+            let nanos = modified
+                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos());
+            stamp.push_str(&format!(":{nanos:?}:{size}:{}", kind.is_symlink()));
+        }
+        stamp
+    }
+
     fn look(&mut self, path: &Path) {
         self.file = fs::symlink_metadata(path)
             .ok()
@@ -272,6 +288,7 @@ fn parse(output: &[u8]) -> Result<RepoStatus, GitError> {
             oid: None,
             upstream: None,
             has_remote: false,
+            push_config: PushConfig::default(),
             ahead: 0,
             behind: 0,
         },

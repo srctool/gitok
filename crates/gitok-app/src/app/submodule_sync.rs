@@ -8,7 +8,7 @@ use std::{
 
 use gitok_core::{GitError, RepoKind, RepoState, SyncPlan, SyncStep, Workspace};
 use gpui_kit::{
-    App, AppContext as _, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    AppContext as _, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
     component::{ActiveTheme as _, WindowExt as _, dialog::DialogId, h_flex, v_flex},
     div,
@@ -231,7 +231,57 @@ impl SyncDialog {
         ))
     }
 
-    fn row(&self, index: usize, step: &SyncStep, cx: &App) -> Div {
+    pub(super) fn compare_pointer(
+        &mut self,
+        index: usize,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.phase != Phase::Review || self.dialog.is_none() {
+            return;
+        }
+        let Some(step @ SyncStep::CommitPointers { pointers, .. }) =
+            self.plan.as_ref().and_then(|plan| plan.steps.get(index))
+        else {
+            return;
+        };
+        let Some(pointer) = pointers.get(line) else {
+            return;
+        };
+        if pointer.follows_commit() {
+            return;
+        }
+        let repo = step.repo().join(&pointer.path);
+        let (from, to) = (pointer.recorded.clone(), pointer.oid.clone());
+        self.phase = Phase::Reading;
+        self.problem = None;
+        self.load = Some(cx.spawn_in(window, async move |view, cx| {
+            let child = repo.clone();
+            let result = cx
+                .background_spawn(async move { gitok_core::Comparison::read(&child, &from, &to) })
+                .await;
+            let _ = view.update_in(cx, |dialog, window, cx| {
+                if dialog.dialog.is_none() {
+                    return;
+                }
+                dialog.phase = Phase::Review;
+                match result {
+                    Ok(pair) => {
+                        dialog.close(window, cx);
+                        let _ = dialog.owner.update(cx, |app, cx| {
+                            app.compare_child(repo, Arc::new(pair), window, cx)
+                        });
+                    }
+                    Err(err) => dialog.problem = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn row(&self, index: usize, step: &SyncStep, cx: &Context<Self>) -> Div {
         let dim = cx.theme().muted_foreground;
         let (state, color) = if index < self.completed {
             ("Done", cx.theme().success)
@@ -250,12 +300,28 @@ impl SyncDialog {
         let review = step.review();
         let branch = review.branch();
         let mut details = Vec::new();
+        let mut comparisons = Vec::new();
         let title = match step {
             SyncStep::CommitPointers {
                 message, pointers, ..
             } => {
                 details.push(message.clone());
-                for pointer in pointers {
+                for (line, pointer) in pointers.iter().enumerate() {
+                    if self.phase == Phase::Review && !pointer.follows_commit() {
+                        comparisons.push(
+                            button(
+                                format!("sync-compare-{index}-{line}"),
+                                format!("Compare {}", pointer.path.display()),
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |dialog, _, window, cx| {
+                                    dialog.compare_pointer(index, line, window, cx)
+                                },
+                            )),
+                        );
+                    }
                     let target = match pointer.child().created() {
                         Some(oid) => short(oid),
                         None if pointer.follows_commit() => "new pointer commit",
@@ -335,7 +401,8 @@ impl SyncDialog {
                                 .child(text.clone()),
                             text,
                         )
-                    })),
+                    }))
+                    .children(comparisons),
             )
     }
 }

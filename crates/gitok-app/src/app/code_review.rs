@@ -1,0 +1,178 @@
+//! Dialog review memegang task sendiri. Menutup dialog membatalkan agent.
+use super::Gitok;
+use crate::{
+    components::{button, primary_button},
+    theme,
+};
+use gitok_core::{Agent, AgentError, Cancel, Review, Scope};
+use gpui_kit::{
+    AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Task, Window,
+    component::{ActiveTheme as _, WindowExt as _, dialog::DialogId, h_flex, v_flex},
+    div, px,
+};
+use std::path::PathBuf;
+
+pub(super) struct CodeReview {
+    repo: PathBuf,
+    agent: Agent,
+    program: Option<PathBuf>,
+    scope: Scope,
+    dialog: Option<DialogId>,
+    cancel: Cancel,
+    task: Option<Task<()>>,
+    pub(super) result: Option<Result<Review, String>>,
+}
+
+impl Drop for CodeReview {
+    fn drop(&mut self) {
+        self.cancel.request();
+    }
+}
+
+impl Gitok {
+    pub(super) fn code_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) || self.operations.is_closing() {
+            return;
+        }
+        let Some(agent) = self.settings.agent() else {
+            self.open_settings(cx);
+            return;
+        };
+        let Some(repo) = self.selected_repo() else {
+            return;
+        };
+        let Some(scope) = repo.status().and_then(|s| Scope::of(s).ok()) else {
+            return;
+        };
+        let title = format!("Code review · {}", repo.name());
+        let view = cx.new(|_| CodeReview {
+            repo: repo.path.clone(),
+            agent,
+            program: self.settings.messages().program(agent),
+            scope,
+            dialog: None,
+            cancel: Cancel::default(),
+            task: None,
+            result: None,
+        });
+        self.code_review_dialog = Some(view.downgrade());
+        let content = view.clone();
+        let id = window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .width(px(580.))
+                .centered()
+                .title(title.clone())
+                .child(content.clone())
+        });
+        view.update(cx, |view, _| view.dialog = Some(id));
+    }
+}
+
+impl CodeReview {
+    pub(super) fn start(&mut self, cx: &mut Context<Self>) {
+        if self.task.is_some() || self.dialog.is_none() {
+            return;
+        }
+        let (repo, agent, scope, cancel) = (
+            self.repo.clone(),
+            self.agent,
+            self.scope,
+            self.cancel.clone(),
+        );
+        let program = self.program.clone();
+        self.result = None;
+        self.task = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let program = program
+                        .or_else(|| agent.find())
+                        .ok_or_else(|| AgentError::NotInstalled(agent).to_string())?;
+                    gitok_core::review(&repo, agent, &program, scope, &cancel)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.task = None;
+                view.result = Some(result);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel.request();
+        if let Some(id) = self.dialog.take() {
+            window.close_dialog_by_id(id, cx);
+        }
+    }
+}
+
+impl Render for CodeReview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.task.is_some();
+        let scope = match self.scope {
+            Scope::Staged => "staged changes only",
+            Scope::Tracked => "tracked changes only, excluding new files and submodules",
+        };
+        let mut body = v_flex()
+            .id("review-results")
+            .gap_3()
+            .max_h(px(310.))
+            .overflow_y_scroll();
+        match &self.result {
+            None if busy => body = body.child("Reviewing changes…"),
+            None => body = body.child("Review sends file paths and up to 64 KiB of diff to the selected agent. Its provider may receive this data. Check for secrets first. Files, staging and the commit message stay unchanged."),
+            Some(Err(error)) => body = body.child(div().text_color(cx.theme().danger).child(error.clone())),
+            Some(Ok(review)) => {
+                if review.partial {
+                    body = body.child(div().text_color(cx.theme().warning).child("Partial review. Some changes were skipped or truncated."));
+                }
+                if review.findings.is_empty() {
+                    body = body.child("No findings in the reviewed changes.");
+                }
+                for finding in &review.findings {
+                    let side = if finding.removed { "removed" } else { "added" };
+                    body = body.child(v_flex().gap_1().child(
+                        div().text_color(cx.theme().info).child(format!("{}:{} · {side}", finding.path.display(), finding.line))
+                    ).child(finding.message.clone()));
+                }
+            }
+        }
+        let mut actions = h_flex().justify_end().gap_2().child(
+            button(
+                "close-review",
+                if busy { "Cancel" } else { "Close" },
+                true,
+                cx,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+        );
+        if !busy {
+            actions = actions.child(
+                primary_button(
+                    "start-review",
+                    if self.result.is_some() {
+                        "Review again"
+                    } else {
+                        "Review"
+                    },
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
+            );
+        }
+        v_flex()
+            .gap_3()
+            .text_sm()
+            .child(
+                div()
+                    .text_size(theme::SMALL)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{} · {scope}", self.agent.name())),
+            )
+            .child(body)
+            .child(actions)
+    }
+}

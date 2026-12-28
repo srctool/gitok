@@ -8,6 +8,18 @@ distribusi juga akan memperingatkan.
 Setiap paket dibuat di OS-nya sendiri. [Workflow rilis](../.github/workflows/release.yml)
 menggunakan tag sebagai sumber versi. Tag tetap menunjuk commit asli.
 
+## Prasyarat pengguna dan alat rilis
+
+Pengguna mengikuti [panduan instalasi](instalasi.md). Git CLI diperlukan
+untuk bekerja dengan repo. GitHub CLI hanya diperlukan untuk membaca
+data panel GitHub. Perintah `gh` di workflow rilis berjalan di runner
+untuk memeriksa CI, menerbitkan aset dan mengajukan perubahan versi.
+
+Untuk setiap format paket, uji pada sistem yang memiliki Git tanpa `gh`.
+Pastikan peluncuran, commit dan push ke remote lokal berhasil. Buka
+panel GitHub dan pastikan panduan instalasi hanya muncul di sana.
+Ulangi setelah memasang `gh` tanpa menutup aplikasi.
+
 ## Langkah
 
 1. Gunakan [Semantic Versioning](https://semver.org/lang/id/). Perbarui

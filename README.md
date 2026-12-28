@@ -28,6 +28,31 @@ di bawah daftar file.
 
 Diff tampil berdampingan dengan penanda tambah dan hapus. Bagian yang dipilih
 bisa di-stage atau dibuang tanpa menyentuh perubahan lain di file yang sama.
+Tekan **Space** pada file di daftar Changes untuk melihat diff. Gitok menyorot
+kata yang berubah. Gunakan **Full Screen** untuk menyembunyikan panel lain
+dalam mode **Unified** atau **Side by side**. Tekan **Esc** sekali untuk
+memulihkan panel dan sekali lagi untuk menutup pratinjau.
+
+Seret pembatas **Side by side** untuk mengatur lebar kolom. **Word Wrap**
+melipat baris panjang dan **Syntax** mewarnai kode. Dalam **Full Screen**,
+pilih **Expand Context** untuk melihat 20 baris konteks atau **Show Full File**
+untuk seluruh file dalam batas patch 4 MiB. **Ignore Whitespace** menyembunyikan
+perubahan spasi. Ketiga opsi ini membuka pratinjau hanya baca. Pilih
+**Restore original diff** sebelum stage atau discard.
+
+Tekan **⌘F** di macOS atau **Ctrl+F** di Windows dan Linux untuk mencari
+teks pada baris yang dimuat. Pencarian membedakan huruf besar dan kecil.
+Gunakan Enter atau Shift+Enter untuk menelusuri hingga 1.000 hasil pertama.
+Esc menutup pencarian. Di layar penuh, klik peta mini atau gunakan
+**Previous Change** dan **Next Change** untuk berpindah antarperubahan.
+
+Pilih **Mark as Reviewed** untuk menyimpan posisi baca file di komputer ini.
+**Reviewed** berlaku untuk repo, file, dan acuan yang sedang dilihat.
+**Changed since review** menandai edit berikutnya di working tree, termasuk
+di Agent Worktree. **Review scope changed** berarti acuannya berbeda.
+Di **Full Screen**, pilih **Open in Editor** untuk membuka baris teratas di
+sisi hasil. Jika baris itu berpindah, Gitok hanya mengikutinya bila teksnya
+ditemukan tepat satu kali di file lokal.
 
 ### Riwayat
 
@@ -37,6 +62,24 @@ Tab **History** menampilkan hubungan antar-commit, branch, dan tag. Lingkaran
 berlubang menandai merge. Pilih **All branches** untuk melihat juga branch
 lokal dan remote yang belum digabung. Bila ada lebih dari sepuluh jalur,
 gunakan panah di samping **File history…** untuk menggeser grafik.
+
+Klik kanan commit yang memiliki label branch, tag, atau remote untuk memilih
+**Solo** atau **Hide**. Solo menampilkan riwayat yang dapat dijangkau dari
+label itu. Hide menampilkan riwayat dari label lain, termasuk leluhur yang
+masih dipakai bersama. Pilih **Show All** untuk menghapus filter.
+
+Pilih **Compare…** untuk membandingkan dua commit, branch, atau tag.
+Saring hasil menurut bagian path, ekstensi, atau jenis perubahan. Gitok
+membaca kedua revisi tanpa mengubah staging atau file lokal.
+
+Pilih baris submodule untuk melihat arah perubahan dan hash yang dicatat
+kedua revisi induk. Pilih **Compare submodule** untuk menelusuri file atau
+submodule di dalamnya. Jika ada commit yang belum tersedia di repo aktif,
+pilih **Fetch submodule**, tunggu hingga selesai, lalu pilih **Check again**.
+
+Gunakan **Alt+Left** dan **Alt+Right** saat fokus di daftar, atau pilih
+**Navigate back** dan **Navigate forward** di Command Palette untuk membuka
+kembali repo, commit, atau diff tanpa berganti branch.
 
 Untuk menelusuri satu file, buka **File history…** lalu cari nama atau path
 file di commit terbaru. Anda juga bisa menekan **History** di panel diff
@@ -63,6 +106,16 @@ helper, hook, dan tanda tangan commit berlaku sama seperti di terminal.
 
 > Gitok belum dirilis. Untuk mencobanya, jalankan dari kode sumber.
 
+## Prasyarat aplikasi
+
+- **Git CLI** membuka repo, mengelola perubahan dan berkomunikasi dengan
+  remote, termasuk push ke fork. Pilih lokasi program di **Settings → Git**.
+- **GitHub CLI** opsional untuk membaca Issues, PR dan Merge Queue dari
+  dalam Gitok. Memilih remote atau membuka tautan di browser tidak
+  memerlukan login melalui GitHub CLI.
+- Lihat [panduan instalasi](docs/instalasi.md) bila Git atau GitHub CLI
+  tidak ditemukan, atau PATH dari desktop berbeda dari terminal.
+
 ## Menjalankan dari kode sumber
 
 Yang dibutuhkan:
@@ -87,6 +140,86 @@ Di macOS, `./build-app.sh` membuat `Gitok Dev.app` yang bisa dibuka dari Finder.
 
 Build lokal selalu bernama **Gitok Dev** dan terpisah dari Gitok yang terpasang.
 
+## Meninjau kode sebelum commit
+
+Pilih agent di **Settings**, lalu buka **Code review…** di bawah kotak pesan
+commit pada tab **Changes**. Periksa cakupan sebelum menekan **Review**.
+Jika ada perubahan yang di-stage, hanya bagian itu yang ditinjau. Jika tidak,
+Gitok memakai perubahan file terlacak selain submodule.
+
+Agent dan penyedianya bisa menerima path serta isi diff. Periksa dahulu agar
+tidak mengirim rahasia. Gitok membatasi masukan ke 100 file dan 64 KiB diff,
+serta menandai hasil parsial. Temuan menunjukkan file dan nomor baris pada
+versi lama untuk penghapusan atau versi baru untuk penambahan. Tinjau saran
+sendiri sebelum mengubah kode. Menutup dialog membatalkan permintaan aktif.
+
+## Membagi perubahan menjadi beberapa commit
+
+Stage file atau bagian file yang akan diproses. Di tab **Changes**, buka
+**Group staged…**. Gitok mengusulkan kelompok berdasarkan folder, dokumentasi,
+tes, dan kode lain. Pengelompokan berlangsung di komputer Anda tanpa agent.
+
+Gunakan **Split** untuk membuat kelompok baru dari satu file, atau tombol panah
+untuk memindahkannya ke kelompok sebelah. **Skip** membiarkan file tetap di
+staging. Anda bisa mengedit pesan tiap kelompok, membatalkan seluruh rencana
+dengan **Cancel**, atau menekan **Commit** untuk menjalankan kelompok yang
+berisi file secara berurutan.
+
+Gitok hanya memakai isi yang di-stage. Jika berhenti di tengah, periksa hash
+commit yang sudah dibuat dan daftar file yang belum terkonfirmasi. Periksa
+juga **History** bila hook Git mengubah hasil commit. Buka **Group staged…**
+lagi untuk meninjau sisa perubahan.
+
+Di **Settings → Commit message preferences…**, pilih bahasa Inggris atau
+Indonesia dan format biasa atau Conventional Commits. Pilihan ini berlaku
+untuk saran lokal dan permintaan pesan ke agent. Instruksi tambahan hanya
+dikirim untuk **Auto Commit** dengan AI. Lokasi program disimpan per agent
+dan juga dipakai untuk **Code review**. Kosongkan isian untuk memakai PATH.
+
+## Mengubah riwayat dan menyelesaikan konflik
+
+Mulai dengan working tree dan staging yang bersih. Di **History**, pilih
+commit lalu buka **Edit history…**. Periksa branch tujuan dan commit sebelum
+menyetujui **Cherry-pick** atau **Revert**. Keduanya membuat commit baru.
+Untuk mengambil commit dari branch lain, aktifkan **All branches**.
+
+**Interactive rebase** mencakup commit yang dipilih hingga HEAD. Atur
+urutan dari atas ke bawah atau gunakan **Drop** untuk mengeluarkan commit.
+Sisakan setidaknya satu commit. Gitok mendukung rentang tanpa merge dari
+100 commit terakhir di jalur induk pertama. Jalankan Fetch sebelum meninjau
+peringatan publikasi karena pemeriksaan memakai referensi remote lokal.
+Koordinasikan dengan tim sebelum menulis ulang riwayat bersama.
+
+Jika Git berhenti karena konflik, pilih file di **Changes** dan buka
+**Resolve…**. Periksa kedua versi, sunting hasilnya dan tinjau diff sebelum
+menandai file selesai. Saat rebase, sisi ours mengikuti riwayat yang sedang
+dibangun dan theirs berasal dari commit yang sedang diterapkan. Untuk file
+biner, tautan, teks non-UTF-8 atau file di atas 512 KiB, gunakan editor luar.
+
+Setelah semua konflik selesai, periksa staging dan pilih **Continue** untuk
+cherry-pick, revert atau rebase. **Abort** dapat membuang hasil penyelesaian
+konflik. Simpan salinan perubahan penting dan pindahkan file yang belum
+dilacak ke tempat aman sebelum membatalkan. Untuk merge biasa, buat commit.
+
+## Menugaskan perubahan di worktree terpisah
+
+1. Pilih agent di **Settings**. Buka **Worktrees**, masukkan nama branch
+   baru, lalu pilih **Create worktree**. Gunakan nama yang belum dipakai
+   agar branch dimulai dari commit saat ini.
+2. Di baris worktree baru, pilih **Agent task…**. Periksa branch, commit,
+   folder, dan nama agent. Masukkan path relatif satu file yang sudah
+   dilacak Git beserta instruksi. Worktree harus bersih.
+3. Pilih **Send file and run** hanya jika instruksi, path dan seluruh isi
+   file boleh dikirim ke agent dan penyedianya. Batasnya 64 KiB untuk teks
+   UTF-8 dan 4 KiB untuk instruksi. **Stop** membatalkan proses. Menutup
+   dialog saat proses berjalan juga membatalkannya.
+4. Pilih **Review changes** untuk membuka worktree. Periksa diff di
+   **Changes**. Stage bagian yang diinginkan dan buat commit. Jika dialog
+   sudah tertutup, gunakan **Open** pada baris worktree.
+5. Buka kembali repo tujuan dan pilih branch tujuan. Di **Branches**,
+   gabungkan branch tugas. Hapus worktree hanya setelah pekerjaan tersimpan.
+   Cadangkan sendiri file yang diabaikan Git sebelum menghapus folder.
+
 ## Workspace untuk beberapa repo
 
 1. Buka **Projects → New workspace…** dan beri nama workspace.
@@ -106,8 +239,34 @@ Angka di sidebar menunjukkan jumlah path yang berubah, termasuk file yang
 sebagian sudah di-stage. Setiap path dihitung sekali. **↓** menunjukkan commit
 yang perlu di-pull dan **↑** commit yang perlu di-push berdasarkan data lokal
 terakhir. Arahkan penunjuk ke baris untuk melihat branch, path, dan rincian.
-Gunakan **Fetch** untuk memperbarui data remote. **Push all** mengirim commit
-yang sudah ada di seluruh workspace.
+
+Klik kanan repo untuk memilih **Add Repository**, **New Group** atau
+**Pin to Favorites**. Masukkan nama grup yang sudah ada untuk bergabung.
+Seret grup atau repo untuk mengubah urutan. Submodule mengikuti induknya.
+Gunakan ikon kaca pembesar untuk mencari nama dan menyaring status.
+Pencarian juga menjangkau grup yang dilipat. Ikon peringatan dengan teks
+**conflicts** menunjukkan jumlah file yang belum diselesaikan. Klik kanan
+repo dan pilih **Repository Label** untuk memberi warna dan ikon.
+
+Untuk memantau satu folder, klik kanan repo di grup tujuan dan pilih
+**Watch Folder**. Gitok memeriksanya setiap 30 detik selama proyek aktif.
+Klik **Review** saat ada temuan baru, lalu centang repo yang ingin ditambah.
+Pemindaian berhenti di akar repo agar submodule tetap mengikuti induknya.
+Klik **Stop** untuk berhenti lebih awal.
+
+Buka **Repository Dashboard** lewat ikon di atas sidebar atau Command Palette.
+Dasbor menghitung semua repo yang terbuka sekali per path. Klik nama untuk
+membuka repo. Gunakan tombol pilihan di sebelah kiri untuk memilih beberapa
+repo dan meninjau target Fetch atau Push yang memenuhi syarat.
+
+Gunakan **Fetch** untuk memperbarui data remote. Di **Fetch all** atau
+**Push all**, periksa daftar repo, pilih grup, Favorites, atau repo satu per
+satu, lalu konfirmasi. Setiap repo diproses sekali meski juga disematkan.
+Push mendahulukan submodule. Periksa hasil tiap repo sebelum menutup dialog.
+Jika konfigurasi remote atau Push berubah saat menunggu giliran, Gitok
+menghentikan Push tersebut. Baca ulang status dan tinjau tujuannya.
+Saat mengirim ke fork, periksa juga branch di fork karena hitungan di
+sidebar masih mengacu pada upstream.
 
 ## Smart Submodule Sync
 
@@ -122,7 +281,10 @@ di workspace tidak ikut.
 2. Periksa urutan, branch, tujuan push, dan hash yang akan dicatat. Contohnya,
    jika `app` memakai `libs` dan `libs` memakai `ui`, Gitok mengirim commit
    `ui` dahulu, mencatat dan mengirim perubahan di `libs`, lalu memperbarui
-   `app`. Submodule yang belum diinisialisasi dilewati.
+   `app`. Submodule yang belum diinisialisasi dilewati. Jika kedua commit
+   sudah ada, pilih **Compare** di langkah pembaruan pointer untuk meninjau
+   file. Tindakan ini menutup pratinjau tanpa menjalankan sync. Buka kembali
+   **Smart Submodule Sync** untuk meninjau rencana terbaru sebelum mengirim.
 3. Pilih **Commit pointers and push**, atau **Push commits** bila semua
    pointer sudah sesuai. Gitok tidak melakukan pull dalam proses ini.
 
@@ -147,6 +309,34 @@ file tidak diubah; pilih folder atau nama lain. Clone yang berjalan bisa
 dibatalkan. **Initialize** tidak men-stage atau commit file yang sudah ada.
 Setelah selesai, repo dibuka dan masuk daftar **Projects**.
 
+## Issues dan pull request GitHub
+
+Panel ini memakai [GitHub CLI](https://cli.github.com/) untuk membaca GitHub.com.
+Gunakan akun yang sudah masuk di `gh`. Untuk masuk, jalankan
+`gh auth login --hostname github.com --web`. Pastikan akun memiliki akses baca
+ke repo, Issues, pull request dan status pemeriksaan yang ingin dilihat.
+Gitok tidak menyimpan token. Operasi Git lokal tetap bisa dipakai tanpa `gh`.
+
+1. Di **Remotes**, pilih **Use for Issues & PRs** pada remote GitHub.
+   Pilih **upstream** jika **origin** menunjuk ke fork pribadi dan Anda
+   ingin mengikuti repo utama. Pilihan ini tidak mengubah tujuan push.
+2. Klik **GitHub · Issues & PRs** atau klik kanan repo di sidebar lalu pilih
+   **Issues** atau **Pull Requests**. Periksa nama `owner/repo` di judul
+   dan akun di bagian bawah. **Refresh** memuat ulang halaman pertama.
+3. Gunakan **Load more** untuk membaca 25 entri berikutnya. Pencarian
+   judul atau nomor dan filter pribadi berlaku pada entri yang sudah dimuat.
+   **Details** menampilkan deskripsi dan komentar percakapan. **Diff**
+   membaca perubahan PR tanpa checkout. Pilih **Open on GitHub** untuk
+   menanggapi, memberi review, atau melakukan merge di browser.
+4. Di **Merge Queue**, biarkan nama branch kosong untuk branch bawaan
+   atau masukkan nama branch tujuan lalu pilih **Show branch**. Antrean
+   kosong berbeda dari antrean yang tidak tersedia. Posisi berasal dari
+   GitHub. Persetujuan review saja tidak memasukkan PR ke antrean.
+
+Jika berganti akun di GitHub CLI, tekan **Refresh**. Gitok membuang data
+lama ketika respons berikutnya menunjukkan akun berbeda. Saat offline
+atau batas API tercapai, daftar dapat dicoba kembali lewat **Refresh**.
+
 ## Remote dan strategi pull
 
 Buka **Remotes** di repo yang dipilih. Isi nama dan URL, lalu pilih **Add
@@ -166,6 +356,14 @@ strategi. **Merge** melakukan fast-forward bila memungkinkan. **Rebase**
 menempatkan ulang commit lokal di atas commit remote. **Fast-forward only**
 berhenti jika kedua sisi sudah punya commit masing-masing.
 
+## Navigasi keyboard
+
+Gunakan Tab untuk memindahkan fokus ke sidebar. Pilih repo dengan ↑ atau ↓,
+lalu tekan Tab sampai file yang ingin ditinjau mendapat fokus. Tekan Enter
+untuk membuka diff. Dari baris file, tekan Shift+F10 dan pilih **Stage**.
+Gunakan Tab untuk masuk ke kotak pesan, ketik pesan commit dan tekan **⌘Enter**
+di macOS atau **Ctrl+Enter** di Windows dan Linux.
+
 ## Command Palette
 
 Tekan **⌘K** di macOS atau **Ctrl+K** di Windows dan Linux, atau klik kaca
@@ -181,11 +379,49 @@ Enter. Alasan tindakan yang belum tersedia tertulis di sebelah namanya.
 Palet menampilkan hingga 60 hasil. Persempit pencarian bila perlu. Esc pertama
 mengosongkan pencarian yang terisi. Saat kotaknya kosong, Esc menutup palet.
 
+## Riwayat operasi dan pemulihan
+
+Saat operasi tunggal seperti Commit gagal, pilih **Show details** untuk
+melihat langkah dan keluaran Git. **Copy details** menyalin teks tersebut.
+Gitok menyamarkan pola kredensial umum dan nama pengguna di path standar.
+Periksa lagi sebelum membagikannya karena hook dapat menulis teks apa pun.
+**Check again** membaca ulang repo lokal tanpa mengulang operasi. Jika
+koneksi putus saat Push, periksa commit di branch tujuan yang sebenarnya,
+terutama bila Anda menarik dari repo tim dan mengirim ke fork.
+
+Buka **History → Activity** atau cari **Activity and Recovery** di Command
+Palette. **This window** menampilkan operasi repo aktif dari 200 tindakan
+terakhir di jendela tersebut. Catatan ini hilang saat jendela ditutup.
+**Local reflog** membaca hingga 150 perpindahan ref yang masih dicatat Git.
+
+1. Cari commit sebelum reset atau amend. Untuk branch yang dihapus lewat
+   Gitok, cari juga entri penghapusan di **This window**.
+2. Klik **View** untuk memeriksa commit dan diff file. Pilih **Recover**,
+   isi nama branch baru, lalu pilih **Create branch**. Gitok tidak berpindah
+   branch dan tidak mengubah staging atau file kerja.
+3. Untuk commit lokal terakhir yang memenuhi syarat, **Review undo** membuka
+   pratinjau. Periksa isinya sebelum menyetujui. Gitok tidak membalik push.
+
+Reflog bisa kedaluwarsa dan objek commit bisa sudah dibuang Git.
+Perubahan yang belum pernah tersimpan di Git belum tentu dapat dipulihkan.
+
 ## Tampilan dan diff
 
-Buka **Settings → Appearance** untuk memilih tema sistem, terang, atau gelap
-dan ukuran teks. Seret pembatas sidebar atau daftar file untuk mengatur lebarnya.
-Gitok menyimpan pilihan itu untuk sesi berikutnya.
+Di **Settings → Appearance**, pilih tema sistem, terang, gelap, **Paper**
+(terang hangat), atau **Midnight** (gelap kebiruan) dan atur ukuran teks.
+Seret pembatas sidebar atau daftar file untuk mengatur lebarnya.
+Gitok menyimpan pilihan itu untuk sesi berikutnya. Selama proyek terbuka,
+setiap repo mengingat tab, lebar panel dan posisi gulir daftarnya. Saat
+kembali ke Changes, Gitok membuka ulang diff bila file masih tercantum di
+kelompok yang sama setelah refresh.
+
+Di **Changes**, seret file biasa ke **Drop to stage** atau **Drop to unstage**
+di bawah daftar. Tekan Esc untuk membatalkan. Tombol dan pintasan tetap tersedia.
+
+Klik kanan pada repo, branch, commit, atau file untuk membuka menu tindakan.
+Untuk satu bagian diff, gunakan baris tombol di bawah bagian tersebut.
+Dengan keyboard, pindahkan fokus ke baris atau tombol lalu tekan **Shift+F10**.
+Pilih tindakan dengan tombol panah dan Enter. Tekan Esc untuk menutup menu.
 
 Di atas diff teks, klik **Side by side** untuk membandingkan dua kolom atau
 **Unified** untuk kembali ke satu kolom. Pilihan ini berlaku juga untuk file

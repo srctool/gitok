@@ -36,6 +36,8 @@ fn probe() {
     let repo = PathBuf::from(repo);
     for step in steps.split(' ') {
         let result = match step {
+            "check" => gitok_core::probe_git(None, false).map(drop),
+            "retry" => gitok_core::probe_git(None, true).map(drop),
             "stage" => Workspace::open(&repo)
                 .and_then(|workspace| stage(&repo, &workspace.root().status().unwrap().unstaged)),
             "commit" => commit(&repo, "from Gitok").map(drop),
@@ -500,4 +502,73 @@ fn a_missing_git_is_explained() {
         .env("PATH", computer.tools().as_os_str() as &OsStr);
     let output = run(command);
     assert!(output.contains("Git was not found"), "{output}");
+}
+
+#[test]
+fn startup_needs_git_but_never_invokes_gh() {
+    for git in [false, true] {
+        for gh in [false, true] {
+            let computer = Computer::new();
+            if git {
+                #[cfg(unix)]
+                computer.tool("git", "echo git version 2.40.1");
+                #[cfg(windows)]
+                fs::write(
+                    computer.tools().join("git.cmd"),
+                    "@echo git version 2.40.1\r\n",
+                )
+                .unwrap();
+            }
+            if gh {
+                #[cfg(unix)]
+                computer.tool("gh", r#"echo called > "$HOME/gh-called""#);
+                #[cfg(windows)]
+                fs::write(
+                    computer.tools().join("gh.cmd"),
+                    "@echo called > \"%HOME%\\gh-called\"\r\n",
+                )
+                .unwrap();
+            }
+            for terminal in [true, false] {
+                let mut probe = computer.probe("check");
+                probe.env("PATH", computer.tools()).env_remove("SHELL");
+                if terminal {
+                    probe.env("TERM", "xterm");
+                } else {
+                    probe.env_remove("TERM");
+                }
+                let result = run(probe);
+                assert_eq!(result.contains("[check] ok"), git, "{result}");
+                assert!(!computer.home.path().join("gh-called").exists());
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn check_again_reads_a_changed_desktop_path() {
+    let computer = Computer::new();
+    let shell = computer.home.path().join("shell");
+    computer.tool("git", "echo git version 2.41.0");
+    hook(
+        &shell,
+        r#"
+        if test -f "$HOME/first"; then
+            PATH="$HOME/my tools:$PATH"
+        else
+            PATH="$HOME/empty"
+            echo first > "$HOME/first"
+        fi
+        printenv() { echo "$PATH"; }
+        eval "$4"
+    "#,
+    );
+    let mut command = computer.probe("check retry");
+    command.env("PATH", "/usr/bin:/bin").env("SHELL", shell);
+    let result = run(command);
+    assert!(
+        result.contains("[check] failed") && result.contains("[retry] ok"),
+        "{result}"
+    );
 }

@@ -1,0 +1,330 @@
+//! Kedua sisi dibaca dari index. Hasil baru disimpan setelah pratinjau
+//! yang sesuai dengan isi editor disetujui.
+use super::{Gitok, diff::Source, queue::Action};
+use crate::{
+    components::{button, primary_button},
+    theme,
+};
+use gitok_core::{Area, Conflict};
+use gpui_kit::{
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
+    component::{
+        ActiveTheme as _, WindowExt as _,
+        dialog::DialogId,
+        h_flex,
+        input::{Textarea, TextareaState},
+        v_flex,
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px,
+};
+use std::{path::PathBuf, sync::Arc};
+
+pub(super) struct Resolver {
+    owner: WeakEntity<Gitok>,
+    repo: PathBuf,
+    dialog: Option<DialogId>,
+    pub(super) conflict: Option<Arc<Conflict>>,
+    pub(super) editor: Entity<TextareaState>,
+    pub(super) preview: Option<(String, String, bool)>,
+    task: Option<Task<()>>,
+    problem: Option<String>,
+    saving: bool,
+}
+
+impl Gitok {
+    pub(super) fn resolve_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) || self.operations.is_closing() {
+            return;
+        }
+        let Some(repo) = self.navigation.repo().cloned() else {
+            return;
+        };
+        let Some(file) = self.navigation.tab().file.as_ref() else {
+            return;
+        };
+        if file.source != Source::Area(Area::Conflicts) || file.change.is_submodule {
+            return;
+        }
+        let path = file.change.path.clone();
+        let title = format!("Resolve conflict · {}", path.display());
+        let owner = cx.entity().downgrade();
+        let view = cx.new(|cx: &mut Context<Resolver>| {
+            let folder = repo.clone();
+            let editor = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 9));
+            cx.observe(&editor, |_, _, cx| cx.notify()).detach();
+            let load = cx.spawn_in(window, async move |view, cx| {
+                let loaded = cx
+                    .background_spawn(async move { Conflict::read(&folder, &path) })
+                    .await;
+                let _ = view.update_in(cx, |view, window, cx| {
+                    view.task = None;
+                    match loaded {
+                        Ok(conflict) => {
+                            view.editor.update(cx, |input, cx| {
+                                input.set_value(conflict.working().to_owned(), window, cx)
+                            });
+                            view.conflict = Some(Arc::new(conflict));
+                        }
+                        Err(error) => view.problem = Some(error.to_string()),
+                    }
+                    cx.notify();
+                });
+            });
+            Resolver {
+                owner,
+                repo,
+                editor,
+                task: Some(load),
+                dialog: None,
+                conflict: None,
+                preview: None,
+                problem: None,
+                saving: false,
+            }
+        });
+        self.resolver = Some(view.downgrade());
+        let content = view.clone();
+        let id = window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .centered()
+                .width(px(740.))
+                .title(title.clone())
+                .overlay_closable(false)
+                .child(content.clone())
+        });
+        view.update(cx, |view, _| view.dialog = Some(id));
+    }
+
+    pub(super) fn finish_resolution(
+        &mut self,
+        conflict: &Arc<Conflict>,
+        error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(view) = self.resolver.as_ref().and_then(WeakEntity::upgrade) {
+            view.update(cx, |view, cx| {
+                if !view
+                    .conflict
+                    .as_ref()
+                    .is_some_and(|item| Arc::ptr_eq(item, conflict))
+                {
+                    return;
+                }
+                view.saving = false;
+                if error.is_some() {
+                    view.problem = error;
+                    cx.notify();
+                } else {
+                    view.close(window, cx);
+                }
+            });
+        }
+    }
+}
+
+impl Resolver {
+    pub(super) fn compare(&mut self, theirs: bool, cx: &mut Context<Self>) {
+        let Some(item) = self.conflict.clone() else {
+            return;
+        };
+        let edited = self.editor.read(cx).value().to_string();
+        let text = edited.clone();
+        self.problem = None;
+        self.preview = None;
+        self.task = Some(cx.spawn(async move |view, cx| {
+            let patch = cx
+                .background_spawn(async move { item.preview(&text, theirs) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.task = None;
+                if view.editor.read(cx).value().as_ref() == edited.as_str() {
+                    match patch {
+                        Ok(patch) => view.preview = Some((edited, patch, theirs)),
+                        Err(error) => view.problem = Some(error.to_string()),
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.dialog.take() {
+            window.close_dialog_by_id(id, cx);
+        }
+    }
+
+    pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.conflict.clone() else {
+            return;
+        };
+        let Some((edited, _, _)) = &self.preview else {
+            return;
+        };
+        if self.saving
+            || self.dialog.is_none()
+            || self.editor.read(cx).value().as_ref() != edited.as_str()
+        {
+            return;
+        }
+        let action = Action::Resolve(item, edited.clone());
+        let repo = self.repo.clone();
+        let result = self.owner.update(cx, |app, cx| {
+            if app.navigation.repo() != Some(&repo) {
+                return Some("The selected repository changed.");
+            }
+            if let Some(reason) = app.refusal_of(&repo, &action) {
+                return Some(reason);
+            }
+            app.act(repo, action, window, cx);
+            None
+        });
+        self.problem = result
+            .unwrap_or(Some("The repository is unavailable."))
+            .map(str::to_owned);
+        self.saving = self.problem.is_none();
+        cx.notify();
+    }
+}
+
+impl Render for Resolver {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut body = v_flex()
+            .id("resolution-body")
+            .max_h(px(440.))
+            .overflow_y_scroll()
+            .gap_2();
+        let mut ready = false;
+        let active = !self.saving;
+        if let Some(item) = &self.conflict {
+            let side = |id: &'static str, label: &'static str, text: Option<&str>, theirs: bool| {
+                let enabled = active && text.is_some();
+                v_flex()
+                    .gap_1()
+                    .flex_1()
+                    .min_w_0()
+                    .child(button(id, label, enabled, cx).when(enabled, |b| {
+                        b.on_click(cx.listener(move |this, _, window, cx| {
+                            let Some(conflict) = &this.conflict else {
+                                return;
+                            };
+                            let source = if theirs {
+                                conflict.theirs()
+                            } else {
+                                conflict.ours()
+                            };
+                            if let Some(source) = source {
+                                this.editor.update(cx, |input, cx| {
+                                    input.set_value(source.to_owned(), window, cx)
+                                });
+                                this.problem = None;
+                                cx.notify();
+                            }
+                        }))
+                    }))
+                    .child(
+                        div()
+                            .id((id, 0usize))
+                            .h(px(112.))
+                            .p_2()
+                            .bg(cx.theme().muted)
+                            .overflow_y_scroll()
+                            .text_size(theme::SMALL)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(text.unwrap_or("Deleted").to_owned()),
+                    )
+            };
+            body = body
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(side("ours", "Use ours", item.ours(), false))
+                        .child(side("theirs", "Use theirs", item.theirs(), true)),
+                )
+                .child("Result · edit the text, then compare it before saving.")
+                .child(
+                    Textarea::new(&self.editor)
+                        .text_sm()
+                        .aria_label("Resolution result")
+                        .disabled(self.saving),
+                )
+                .child(h_flex().gap_2().children(
+                    [("Compare with ours", false), ("Compare with theirs", true)].map(
+                        |(label, theirs)| {
+                            button(label, label, active, cx).when(active, |b| {
+                                b.on_click(
+                                    cx.listener(move |this, _, _, cx| this.compare(theirs, cx)),
+                                )
+                            })
+                        },
+                    ),
+                ));
+            if let Some((edited, patch, theirs)) = &self.preview
+                && self.editor.read(cx).value().as_ref() == edited.as_str()
+            {
+                ready = active;
+                body = body
+                    .child(if *theirs {
+                        "Theirs → Result"
+                    } else {
+                        "Ours → Result"
+                    })
+                    .child(
+                        div()
+                            .id("result-patch")
+                            .max_h(px(170.))
+                            .overflow_y_scroll()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(theme::SMALL)
+                            .child(if patch.is_empty() {
+                                "No text differences.".into()
+                            } else {
+                                patch.clone()
+                            }),
+                    );
+            }
+        }
+        if self.task.is_some() {
+            body = body.child("Reading changes…");
+        }
+        v_flex()
+            .text_sm()
+            .gap_2()
+            .child(body)
+            .children(
+                self.problem
+                    .clone()
+                    .map(|error| div().text_color(cx.theme().danger).child(error)),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        button("close-resolver", "Cancel", active, cx).when(active, |b| {
+                            b.on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+                        }),
+                    )
+                    .child(
+                        primary_button(
+                            "resolve",
+                            if self.saving {
+                                "Saving…"
+                            } else {
+                                "Save and mark resolved"
+                            },
+                            ready,
+                            cx,
+                        )
+                        .when(ready, |b| {
+                            b.on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                        }),
+                    ),
+            )
+    }
+}

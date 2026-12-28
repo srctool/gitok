@@ -84,7 +84,18 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             core_repo: root.join("libs/core"),
             root,
         };
+        if env::var_os("GITOK_MEASURE_PATH").is_some() {
+            measure_path(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        keyboard_commit(&mut flow, &repos).await;
+        word_changes(&mut flow, &repos).await;
+        compare_revisions(&mut flow, &repos).await;
+        dragging_files(&mut flow, &repos).await;
         file_history(&mut flow, &repos).await;
+        editing_history(&mut flow, &repos).await;
+        agent_worktree(&mut flow, &repos).await;
+        commit_groups(&mut flow, &repos).await;
         appearance(&mut flow, &repos).await;
         palette(&mut flow, &repos).await;
         part_of_a_file(&mut flow, &repos).await;
@@ -96,6 +107,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         locked(&mut flow, &repos).await;
         auto_commit(&mut flow, &repos).await;
         auto_commit_with_agent(&mut flow, &repos).await;
+        code_review(&mut flow, &repos).await;
         worktree(&mut flow, &repos).await;
         sync(&mut flow, &repos).await;
         sync_with_conflicts(&mut flow, &repos).await;
@@ -128,6 +140,120 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
     .detach();
 }
 
+// Pusat kontrol repo, file, stage, Commit dan Push saat mengukur UX-18.
+type Centers = [Option<(f32, f32)>; 5];
+
+thread_local! {
+    static CENTERS: std::cell::RefCell<Option<Centers>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn measure<T: gpui_kit::ParentElement>(element: T, index: usize) -> T {
+    use gpui_kit::component::ElementExt as _;
+    if !CENTERS.with(|c| c.borrow().is_some()) {
+        return element;
+    }
+    element.on_prepaint(move |bounds, _, _| {
+        let p = bounds.center();
+        CENTERS.with(|c| {
+            if let Some(points) = c.borrow_mut().as_mut() {
+                points[index] = Some((p.x.into(), p.y.into()));
+            }
+        });
+    })
+}
+
+async fn measure_path(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = &repos.root;
+    let remote = repos.beside("app.git");
+    for (w, h) in [(800., 480.), (1440., 900.)] {
+        fs::write(repo.join("measure.txt"), format!("width {w}\n")).unwrap();
+        flow.reload().await;
+        flow.select(&repos.auth);
+        flow.with_window(|window, _| window.resize(gpui_kit::size(px(w), px(h))));
+        flow.pause(Duration::from_millis(350)).await;
+        let before = head(repo);
+        let mut points = [None; 5];
+        for (ix, slot) in points.iter_mut().enumerate() {
+            if ix == 3 {
+                flow.write(repo, "Measure commit");
+            }
+            CENTERS.with(|c| *c.borrow_mut() = Some([None; 5]));
+            flow.draw();
+            *slot = CENTERS.with(|c| c.borrow_mut().take().unwrap()[ix]);
+            let Some((x, y)) = *slot else { break };
+            let position = point(px(x), px(y));
+            flow.send(PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                position,
+                ..Default::default()
+            }));
+            flow.draw();
+            flow.send(PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }));
+            flow.send(PlatformInput::MouseUp(MouseUpEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }));
+            flow.idle().await;
+            flow.pause(Duration::from_millis(300)).await;
+            let ok = match ix {
+                0 => flow.with(|app, _, _| app.navigation.repo() == Some(repo)),
+                1 => flow.with(|app, _, _| {
+                    app.navigation
+                        .tab()
+                        .file
+                        .as_ref()
+                        .is_some_and(|file| file.change.path == Path::new("measure.txt"))
+                }),
+                2 => flow
+                    .status(repo)
+                    .staged
+                    .iter()
+                    .any(|c| c.path == Path::new("measure.txt")),
+                3 => head(repo) != before && head(&remote) == before,
+                _ => head(repo) != before && head(&remote) == head(repo),
+            };
+            flow.check(
+                "pointer click reaches its target",
+                ok,
+                format_args!("step {}, {position:?}", ix + 1),
+            );
+            if !ok {
+                break;
+            }
+        }
+        let size = flow.with_window(|window, _| window.viewport_size());
+        let path = points.iter().flatten().copied().collect::<Vec<_>>();
+        let legs = path
+            .windows(2)
+            .map(|p| (p[0].0 - p[1].0).hypot(p[0].1 - p[1].1))
+            .collect::<Vec<_>>();
+        println!(
+            "Pointer {size:?} {points:?}, segments {legs:?}, total {:.0} px",
+            legs.iter().sum::<f32>()
+        );
+        flow.check(
+            "five targets are visible",
+            path.len() == 5
+                && path.iter().all(|(x, y)| {
+                    *x > 0. && *y > 0. && px(*x) < size.width && px(*y) < size.height
+                }),
+            path.len(),
+        );
+        flow.check(
+            "Commit and Push are adjacent",
+            legs.get(3).is_some_and(|d| *d < 160.),
+            format_args!("{legs:?}"),
+        );
+        flow.with(|app, _, cx| app.close_file(cx));
+    }
+}
+
 struct Repos {
     root: PathBuf,
     auth: PathBuf,
@@ -145,17 +271,29 @@ impl Repos {
 async fn appearance(flow: &mut Flow<'_>, repos: &Repos) {
     flow.with(|this, _, cx| this.open_settings(cx));
     for (theme, font, dark, size) in [
+        (Scheme::Paper, FontSize::Default, false, 14.),
         (Scheme::Light, FontSize::Small, false, 12.),
+        (Scheme::Midnight, FontSize::Large, true, 16.),
         (Scheme::Dark, FontSize::Large, true, 16.),
     ] {
         let choice = Appearance { theme, font };
         flow.with(|this, window, cx| this.choose_appearance(choice, window, cx));
         flow.draw();
         let actual = flow.with(|_, window, cx| (cx.theme().is_dark(), window.rem_size()));
+        let background = flow.with(|_, _, cx| cx.theme().background);
+        let expected = match theme {
+            Scheme::Paper => 0xfffaf0,
+            Scheme::Midnight => 0x0c1222,
+            Scheme::Light => 0xfbfbfc,
+            Scheme::Dark => 0x141518,
+            Scheme::System => unreachable!(),
+        };
         let saved = Settings::load(folders::settings()).0.appearance();
         flow.check(
             "theme and font size apply immediately and persist",
-            actual == (dark, px(size)) && saved == choice,
+            actual == (dark, px(size))
+                && saved == choice
+                && background == gpui_kit::rgb(expected).into(),
             format_args!("{actual:?}, {saved:?}"),
         );
     }
@@ -330,7 +468,73 @@ async fn palette(flow: &mut Flow<'_>, repos: &Repos) {
 /// Stage satu bagian dari sebuah file, lalu commit.
 async fn part_of_a_file(flow: &mut Flow<'_>, repos: &Repos) {
     let file = Path::new("long.txt");
-    flow.open_file(file);
+    for keyboard in [true, false] {
+        flow.draw();
+        let position = flow.with(|this, window, cx| {
+            let rows = this.shown_rows().unwrap();
+            let ix = rows.iter().position(|row| {
+                matches!(row, super::changes::Row::File { change, .. } if change.path == file)
+            }).unwrap();
+            let place = &this.navigation.tab().changes_place;
+            if keyboard {
+                place.rows.of(ix, cx).focus(window, cx);
+            } else {
+                this.focus.focus(window, cx);
+            }
+            let scroll = place.scroll.0.borrow();
+            let bounds = scroll.base_handle.bounds();
+            point(
+                bounds.center().x,
+                bounds.origin.y + scroll.base_handle.offset().y + px((ix as f32 + 0.5) * ROW),
+            )
+        });
+        if keyboard {
+            flow.press("shift-f10");
+        } else {
+            flow.draw();
+            flow.send(PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: MouseButton::Right,
+                position,
+                click_count: 1,
+                ..Default::default()
+            }));
+            flow.send(PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Right,
+                position,
+                click_count: 1,
+                ..Default::default()
+            }));
+        }
+        flow.pause(PAUSE).await;
+        flow.press("down");
+        flow.press("enter");
+        flow.pause(PAUSE).await;
+        let opened = flow.with(|this, _, _| {
+            this.navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|f| f.change.path == file)
+        });
+        let name = if keyboard {
+            "Shift+F10 opens the diff for the focused file"
+        } else {
+            "right-click opens the same file diff"
+        };
+        flow.check(
+            name,
+            opened,
+            format_args!("wrong menu target at {position:?}"),
+        );
+        if !opened {
+            flow.press("escape");
+            flow.open_file(file);
+        }
+        if keyboard {
+            flow.with(|this, _, cx| this.close_file(cx));
+            flow.pause(PAUSE).await;
+        }
+    }
     flow.until("both parts of the file", |this| {
         let opened = this.navigation.tab().file.as_ref();
         opened.is_some_and(|opened| opened.parts.len() == 2)
@@ -452,8 +656,14 @@ async fn arrows(flow: &mut Flow<'_>, repos: &Repos) {
 /// Yang selesai dibaca setelah pengguna berpindah tidak boleh muncul.
 async fn late_results(flow: &mut Flow<'_>, repos: &Repos) {
     flow.slow_down(&["project ", " log "]);
-    flow.with(|this, _, cx| this.show_page(Page::History, cx));
+    let instant = flow.with(|this, _, cx| {
+        this.show_page(Page::History, cx);
+        this.navigation.tab().pending.visible()
+    });
     flow.slow_started().await;
+    flow.pause(super::queue::QUIET + PAUSE).await;
+    flow.draw();
+    let delayed = flow.with(|this, _, _| this.navigation.tab().pending.visible());
     let before = flow.listing();
     flow.select(&repos.auth);
     flow.listed().await;
@@ -464,6 +674,22 @@ async fn late_results(flow: &mut Flow<'_>, repos: &Repos) {
         "a late history does not replace another repository",
         before == "unread" && shown.contains("Initial auth") && shown == after,
         format_args!("{before} → {shown} → {after}"),
+    );
+
+    flow.slow_down_by(Duration::from_millis(900), &[" log "]);
+    flow.with(|this, _, cx| this.load_listing(cx));
+    flow.slow_started().await;
+    flow.pause(super::queue::QUIET + PAUSE).await;
+    flow.draw();
+    let refreshing = flow.with(|this, _, _| this.navigation.tab().pending.visible());
+    let retained = flow.listing() == shown;
+    flow.slow_finished().await;
+    flow.check(
+        "only slow initial reads show a skeleton and refresh keeps the old list",
+        !instant && delayed && !refreshing && retained,
+        format_args!(
+            "instant {instant}, delayed {delayed}, refreshing {refreshing}, retained {retained}"
+        ),
     );
 
     flow.slow_down(&["project ", " log "]);
@@ -559,7 +785,11 @@ async fn refusals(flow: &mut Flow<'_>, repos: &Repos) {
 async fn failed_commits(flow: &mut Flow<'_>, repos: &Repos) {
     let root = &repos.root;
     let before = head(root);
-    hook(root, "pre-commit", "echo rejected by hook >&2; exit 1");
+    hook(
+        root,
+        "pre-commit",
+        "echo rejected by hook >&2; echo GH_TOKEN=ghp_dummy_value >&2; exit 1",
+    );
     flow.stage(root).await;
     flow.commit().await;
     let (message, error) = (flow.message(root), flow.error());
@@ -569,6 +799,32 @@ async fn failed_commits(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("{message:?}, error {error:?}"),
     );
 
+    let safe = flow.with(|app, window, cx| {
+        let Some(notice::Notice {
+            kind:
+                notice::Kind::Operation {
+                    step: "commit",
+                    expanded,
+                    ..
+                },
+            ..
+        }) = &mut app.notice
+        else {
+            return false;
+        };
+        *expanded = true;
+        let rendered = !app.render_notices(cx).is_empty();
+        app.refresh(window, cx);
+        rendered
+    });
+    flow.idle().await;
+    flow.check(
+        "commit details hide hook tokens and Check again only reads",
+        safe && !error.contains("dummy_value")
+            && error.contains("[hidden]")
+            && head(root) == before,
+        format_args!("details available: {safe}"),
+    );
     if gitok_core::CAN_CANCEL_COMMIT {
         hook(root, "pre-commit", "sleep 30");
         flow.with(|this, window, cx| this.commit(window, cx));
@@ -815,6 +1071,1208 @@ async fn auto_commit_with_agent(flow: &mut Flow<'_>, repos: &Repos) {
     flow.with(|this, _, cx| this.choose_agent(None, cx));
 }
 
+/// Mulai di sidebar. Sesudah itu navigasi hanya lewat peristiwa keyboard.
+async fn keyboard_commit(flow: &mut Flow<'_>, repos: &Repos) {
+    let root = repos.beside("keyboard");
+    fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-qb", "main"]);
+    git(
+        &root,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            repos.auth.to_str().unwrap(),
+            "child",
+        ],
+    );
+    git(&root, &["commit", "-qm", "Add child"]);
+    let before = head(&root);
+    let child = root.join("child");
+    fs::write(child.join("keyboard.txt"), "typed\n").unwrap();
+    flow.open_project(&root).await;
+    use super::repositories::Filter;
+    let (collapsed, matching, none, found) = flow.with(|app, window, cx| {
+        app.edit_sidebar(
+            |layout| {
+                layout.folded.insert(root.clone());
+            },
+            cx,
+        );
+        let collapsed = app.visible_repos(cx);
+        app.show_filters = true;
+        app.sidebar_filter = Filter::Changed;
+        app.repo_query
+            .update(cx, |query, cx| query.set_value("CHILD", window, cx));
+        let matching = app.visible_repos(cx);
+        app.sidebar_filter = Filter::Conflicts;
+        let none = app.visible_repos(cx);
+        app.sidebar_filter = Filter::Changed;
+        app.select_first_result(window, cx);
+        (
+            collapsed,
+            matching,
+            none,
+            app.navigation.repo() == Some(&child),
+        )
+    });
+    flow.check(
+        "sidebar search finds a changed child inside a closed group",
+        collapsed == [0] && matching == [1] && none.is_empty() && found,
+        format_args!("{collapsed:?} {matching:?} {none:?} {found}"),
+    );
+    flow.with(|app, window, cx| {
+        app.edit_sidebar(|layout| layout.folded.clear(), cx);
+        app.clear_repo_filters(window, cx);
+        app.select(root.clone(), window, cx);
+    });
+    flow.with(|this, window, cx| this.repositories_place.rows.of(0, cx).focus(window, cx));
+    flow.press("down");
+    flow.draw();
+    let selected = flow.with(|this, _, _| this.navigation.repo() == Some(&child));
+    flow.check(
+        "Down selects the linked repository",
+        selected,
+        "child not selected",
+    );
+    if selected {
+        let row_focused = |flow: &mut Flow<'_>| {
+            flow.with(|this, window, _| {
+                this.navigation
+                    .tab()
+                    .changes_place
+                    .rows
+                    .focused(window)
+                    .is_some()
+            })
+        };
+        for _ in 0..60 {
+            if row_focused(flow) {
+                break;
+            }
+            flow.press("tab");
+        }
+        let focused = row_focused(flow);
+        flow.check(
+            "Tab reaches the first changed file",
+            focused,
+            "no row focused",
+        );
+        if focused {
+            flow.press("space");
+            flow.draw();
+            let preview = flow.with(|this, _, _| {
+                this.navigation
+                    .tab()
+                    .file
+                    .as_ref()
+                    .is_some_and(|f| f.change.path == Path::new("keyboard.txt"))
+            });
+            flow.press("escape");
+            flow.draw();
+            let back =
+                row_focused(flow) && flow.with(|this, _, _| this.navigation.tab().file.is_none());
+            flow.check(
+                "Space previews the focused file and Esc returns to its row",
+                preview && back,
+                format_args!("preview {preview}, back {back}"),
+            );
+            flow.press("enter");
+            flow.idle().await;
+            let diff = flow.with(|this, _, _| {
+                this.navigation
+                    .tab()
+                    .file
+                    .as_ref()
+                    .is_some_and(|f| f.change.path == Path::new("keyboard.txt"))
+            });
+            flow.press(shortcuts::PALETTE);
+            flow.pause(PAUSE).await;
+            flow.press("escape");
+            flow.pause(Duration::from_millis(350)).await;
+            flow.draw();
+            let restored = row_focused(flow);
+            flow.check(
+                "closing the palette returns focus to the file that opened the diff",
+                diff && restored,
+                format_args!("diff {diff}, focus {restored}"),
+            );
+            if restored {
+                flow.press("shift-f10");
+                flow.pause(PAUSE).await;
+                flow.press("down");
+                flow.press("down");
+                flow.press("enter");
+                flow.idle().await;
+                let staged = git(&child, &["diff", "--cached", "--name-only"]) == "keyboard.txt";
+                let draft_focused = |flow: &mut Flow<'_>| {
+                    flow.with(|this, window, cx| {
+                        this.draft(&child, window, cx)
+                            .focus_handle(cx)
+                            .is_focused(window)
+                    })
+                };
+                for _ in 0..60 {
+                    if draft_focused(flow) {
+                        break;
+                    }
+                    flow.press("tab");
+                }
+                let ready = draft_focused(flow);
+                if ready && staged {
+                    flow.draw();
+                    for letter in ["k", "e", "y", "space", "b", "o", "a", "r", "d"] {
+                        flow.with_window(|window, cx| {
+                            window.dispatch_keystroke(Keystroke::parse(letter).unwrap(), cx);
+                        });
+                    }
+                    flow.press(shortcuts::COMMIT);
+                    flow.idle().await;
+                }
+                flow.check(
+                    "the keyboard stages and commits only in the selected repository",
+                    ready
+                        && staged
+                        && head(&root) == before
+                        && git(&child, &["log", "-1", "--format=%s"]) == "key board"
+                        && git(&child, &["status", "--porcelain"]).is_empty(),
+                    format_args!("staged {staged}, draft focus {ready}"),
+                );
+            }
+        }
+    }
+    layout_per_repository(flow, &root, &child).await;
+    flow.open_project(&repos.root).await;
+}
+
+async fn layout_per_repository(flow: &mut Flow<'_>, root: &Path, child: &Path) {
+    let file = Path::new("temporary.txt");
+    fs::write(child.join(file), "change").unwrap();
+    flow.reload().await;
+    flow.select(child);
+    flow.open_file(file);
+    flow.draw();
+    flow.with(|this, window, cx| {
+        this.panes
+            .update(cx, |state, cx| state.resize_panel(0, px(235.), window, cx));
+        this.file_panels
+            .update(cx, |state, cx| state.resize_panel(0, px(248.), window, cx));
+    });
+    flow.draw();
+    flow.select(root);
+    flow.with(|this, _, cx| this.show_page(Page::History, cx));
+    flow.listed().await;
+    flow.draw();
+    flow.with(|this, window, cx| {
+        this.panes
+            .update(cx, |state, cx| state.resize_panel(0, px(190.), window, cx));
+    });
+    flow.select(child);
+    flow.draw();
+    flow.pause(PAUSE).await;
+    flow.draw();
+    let (opened, sidebar, files) = flow.with(|this, _, cx| {
+        (
+            this.navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|f| f.change.path == file),
+            this.panes.read(cx).sizes().first().copied(),
+            this.file_panels.read(cx).sizes().first().copied(),
+        )
+    });
+    flow.check(
+        "returning restores the repository's diff and panel widths",
+        opened && sidebar == Some(px(235.)) && files == Some(px(248.)),
+        format_args!("diff {opened}, sidebar {sidebar:?}, files {files:?}"),
+    );
+    let original = flow.with_window(|window, _| window.viewport_size());
+    flow.with(|this, window, cx| {
+        this.file_panels
+            .update(cx, |state, cx| state.resize_panel(0, px(560.), window, cx));
+    });
+    flow.draw();
+    flow.with_window(|window, _| window.resize(gpui_kit::size(px(800.), px(500.))));
+    flow.pause(Duration::from_millis(300)).await;
+    flow.draw();
+    // ResizableState menyimpan preferensi, sedangkan batas panel diterapkan
+    // saat layout. Ukur area yang digambar setelah dikurangi gutter dan garis.
+    let widths = flow.with(|this, _, _| {
+        let tab = &this.navigation.tab();
+        let list = tab
+            .changes_place
+            .scroll
+            .0
+            .borrow()
+            .base_handle
+            .bounds()
+            .size
+            .width;
+        (
+            list + crate::theme::GUTTER * 2.,
+            tab.file.as_ref().unwrap().painted_width(),
+        )
+    });
+    flow.check(
+        "a smaller window keeps the file list and diff usable",
+        widths.0 >= px(160.) && widths.1 >= px(220.),
+        format_args!("{widths:?}"),
+    );
+    flow.with_window(|window, _| window.resize(original));
+    flow.pause(Duration::from_millis(300)).await;
+    flow.draw();
+    visit_history(flow, root, child, file).await;
+    flow.select(root);
+    flow.draw();
+    let history = flow.with(|this, _, _| this.navigation.page() == Page::History);
+    fs::remove_file(child.join(file)).unwrap();
+    flow.reload().await;
+    flow.select(child);
+    let no_file = flow.with(|this, _, _| {
+        this.navigation.page() == Page::Changes && this.navigation.tab().file.is_none()
+    });
+    flow.check(
+        "tabs are independent and removed files stay closed",
+        history && no_file,
+        format_args!("history {history}, closed {no_file}"),
+    );
+}
+
+async fn visit_history(flow: &mut Flow<'_>, root: &Path, child: &Path, file: &Path) {
+    let state = || {
+        [root, child].map(|repo| {
+            (
+                head(repo),
+                git(repo, &["status", "--porcelain", "--branch"]),
+            )
+        })
+    };
+    let before = state();
+    flow.select(root);
+    flow.listed().await;
+    let commit = gitok_core::commit_by_oid(root, &before[0].0).unwrap();
+    let change = gitok_core::details(root, &commit)
+        .unwrap()
+        .changes
+        .into_iter()
+        .find(|c| c.path == Path::new(".gitmodules"))
+        .unwrap();
+    flow.with(|this, window, cx| {
+        this.open_details(commit.clone(), None, cx);
+        this.open_file(Source::Commit(commit), change, cx);
+        this.focus.focus(window, cx);
+    });
+    flow.draw();
+    flow.press("alt-left");
+    let commit_only = flow.with(|this, _, _| {
+        this.navigation.tab().commit.is_some() && this.navigation.tab().file.is_none()
+    });
+    flow.press("alt-left");
+    let listing = flow.with(|this, _, _| {
+        this.navigation.tab().commit.is_none() && this.navigation.page() == Page::History
+    });
+    flow.press("alt-left");
+    let returned = flow.with(|this, _, _| {
+        this.navigation.repo().is_some_and(|p| p == child)
+            && this
+                .navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|f| f.change.path == file)
+    });
+    for _ in 0..3 {
+        flow.press("alt-right");
+    }
+    let forward = flow.with(|this, _, _| {
+        this.navigation.repo().is_some_and(|p| p == root)
+            && this
+                .navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|f| f.change.path == Path::new(".gitmodules"))
+    });
+    flow.check(
+        "Back and Forward revisit repositories, commits and diffs without changing Git",
+        commit_only && listing && returned && forward && state() == before,
+        format_args!(
+            "commit {commit_only}, list {listing}, returned {returned}, forward {forward}"
+        ),
+    );
+    flow.press("alt-left");
+    flow.with(|this, _, cx| this.show_page(Page::Branches, cx));
+    let cleared = flow.with(|this, _, _| !this.navigation.can_visit(true));
+    flow.check(
+        "a new destination clears forward history",
+        cleared,
+        "a stale forward target remains",
+    );
+    flow.with(|this, _, cx| this.show_page(Page::History, cx));
+    flow.select(child);
+}
+
+async fn compare_revisions(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("comparison");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "word.rs", "first\n");
+    git(&repo, &["tag", "start"]);
+    save(&repo, "word.rs", "second\n");
+    save(&repo, "other.txt", "other\n");
+    fs::write(repo.join("word.rs"), "in index").unwrap();
+    git(&repo, &["add", "word.rs"]);
+    fs::write(repo.join("word.rs"), "local").unwrap();
+    let state = || {
+        [
+            head(&repo),
+            git(&repo, &["diff"]),
+            git(&repo, &["diff", "--cached"]),
+        ]
+    };
+    let before = state();
+    flow.open_project(&repo).await;
+    flow.with(|this, _, cx| this.show_page(Page::History, cx));
+    flow.listed().await;
+    let picker = flow.with(|this, window, cx| {
+        this.compare_revisions(window, cx);
+        this.comparison_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap()
+    });
+    flow.draw();
+    flow.with_window(|window, cx| {
+        picker.update(cx, |picker, cx| {
+            for (input, value) in picker.fields.iter().zip(["start", "main", "word", ".rs"]) {
+                input.update(cx, |field, cx| field.set_value(value, window, cx));
+            }
+            picker.kind = Some(gitok_core::ChangeKind::Modified);
+            picker.submit(window, cx);
+        })
+    });
+    flow.until("comparison details", |this| {
+        this.navigation
+            .tab()
+            .commit
+            .as_ref()
+            .is_some_and(|c| c.comparison.is_some() && c.details.is_some())
+    })
+    .await;
+    flow.pause(Duration::from_millis(350)).await;
+    flow.draw();
+    let count = flow.with(|this, window, cx| {
+        this.focus.focus(window, cx);
+        this.navigation
+            .tab()
+            .commit
+            .as_ref()
+            .unwrap()
+            .details
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .changes
+            .len()
+    });
+    flow.press("down");
+    flow.until("comparison diff", |this| {
+        this.navigation.tab().file.is_some()
+    })
+    .await;
+    let start = Instant::now();
+    while flow.with(|this, _, cx| {
+        this.navigation
+            .tab()
+            .file
+            .as_ref()
+            .unwrap()
+            .shown_path(cx)
+            .is_none()
+    }) && start.elapsed() < Duration::from_secs(5)
+    {
+        flow.pause(PAUSE).await;
+    }
+    flow.with(|this, _, cx| this.toggle_full_screen(cx));
+    flow.draw();
+    let lines = flow.with(|this, _, cx| {
+        let file = this.navigation.tab().file.as_ref().unwrap();
+        file.view
+            .read(cx)
+            .files()
+            .iter()
+            .flat_map(|f| f.source_lines().map(|(_, s)| s.to_string()))
+            .collect::<Vec<_>>()
+    });
+    flow.press("escape");
+    let restored =
+        flow.with(|this, _, _| !this.full_screen() && this.navigation.tab().file.is_some());
+    flow.check(
+        "filtered tag-to-branch comparison and Full Screen ignore local edits",
+        count == 1 && lines == ["first", "second"] && restored && state() == before,
+        format_args!("{count} files, {lines:?}, restored {restored}"),
+    );
+    let other = Source::Compare(std::sync::Arc::new(
+        gitok_core::Comparison::read(&repo, "HEAD^", "HEAD").unwrap(),
+    ));
+    let labels = flow.with(|app, _, cx| {
+        app.toggle_review(cx);
+        let f = app.navigation.tab().file.as_ref().unwrap();
+        (
+            app.review_label(&f.source, &f.change),
+            app.review_label(&other, &f.change),
+        )
+    });
+    flow.check(
+        "a different comparison base has its own review scope",
+        labels == (Some("Reviewed"), Some("Review scope changed")) && state() == before,
+        format_args!("{labels:?}"),
+    );
+    flow.open_project(&repos.root).await;
+}
+
+async fn word_changes(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("word-changes");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    let contents = |word: &str, spaces: &str| {
+        let mut content = format!("keep{spaces}spaces\njudul {word} 共同 🦀\n");
+        for i in 0..90 {
+            content.push_str(&format!("row {i} changed to {word}\n"));
+        }
+        content.push_str(&format!(
+            "{} {word}\n{} {word}\n",
+            "long ".repeat(450),
+            "limit ".repeat(850)
+        ));
+        content
+    };
+    save(&repo, "words.rs", &contents("café", " "));
+    let changed = contents("東京", "   ");
+    fs::write(repo.join("words.rs"), &changed).unwrap();
+    flow.open_project(&repo).await;
+    flow.open_file(Path::new("words.rs"));
+    flow.until("word diff", |this| {
+        this.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| !f.parts.is_empty())
+    })
+    .await;
+    for mode in [DiffMode::Split, DiffMode::Unified] {
+        flow.with(|this, _, cx| this.set_diff_mode(mode, cx));
+        flow.draw();
+        let words = flow.with(|this, _, cx| {
+            this.navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|f| f.mode(cx) == mode && f.compares_words(cx))
+        });
+        flow.check(
+            "Unicode, whitespace and long lines render with bounded word comparison",
+            words,
+            format_args!("{mode:?}"),
+        );
+        use gpui_kit::component::diff::{DiffLinePosition, DiffSide};
+        let view =
+            flow.with(|this, _, _| this.navigation.tab().file.as_ref().unwrap().view.clone());
+        flow.with_window(|_, cx| {
+            view.update(cx, |state, cx| {
+                state.scroll_to_line(
+                    DiffLinePosition::new("words.rs", DiffSide::Modified, 50),
+                    cx,
+                )
+            })
+        });
+        flow.draw();
+        let top = |flow: &mut Flow<'_>| {
+            flow.with_window(|_, cx| {
+                view.read(cx)
+                    .top_visible_line(DiffSide::Modified)
+                    .map(|p| p.line())
+            })
+        };
+        let before = top(flow);
+        flow.with(|this, window, cx| {
+            this.focus.focus(window, cx);
+            this.toggle_full_screen(cx);
+        });
+        flow.draw();
+        // Dua kali tata letak lalu satu frame untuk memulihkan baris.
+        for _ in 0..3 {
+            flow.draw();
+            flow.pause(PAUSE).await;
+        }
+        let expanded = flow.with(|this, _, _| this.full_screen());
+        flow.draw();
+        let during = top(flow);
+        if mode == DiffMode::Split {
+            let options = |flow: &mut Flow<'_>| {
+                flow.with(|app, _, _| {
+                    app.navigation
+                        .tab()
+                        .file
+                        .as_ref()
+                        .unwrap()
+                        .display_options()
+                })
+            };
+            let (bounds, _, _, _) = options(flow);
+            let start = bounds.center();
+            let end = point(bounds.origin.x + bounds.size.width * 0.65, start.y);
+            flow.send(PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                position: start,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }));
+            for position in [start + point(px(12.), px(0.)), end] {
+                flow.send(PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                    position,
+                    pressed_button: Some(MouseButton::Left),
+                    ..Default::default()
+                }));
+                flow.draw();
+            }
+            flow.send(PlatformInput::MouseUp(MouseUpEvent {
+                position: end,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }));
+            flow.draw();
+            let toggle = |flow: &mut Flow<'_>| {
+                flow.with(|app, _, cx| {
+                    app.toggle_diff_wrap(cx);
+                    app.toggle_diff_syntax(cx);
+                });
+                flow.draw();
+                flow.draw();
+            };
+            toggle(flow);
+            let (_, ratio, wrapped, syntax) = options(flow);
+            toggle(flow);
+            let (_, restored, wrap_on, syntax_on) = options(flow);
+            let aligned = flow.with_window(|_, cx| {
+                let line = |side| view.read(cx).top_visible_line(side).map(|p| p.line());
+                line(DiffSide::Modified) == line(DiffSide::Original)
+                    && line(DiffSide::Original).is_some()
+            });
+            flow.check(
+                "dragging the split keeps paired lines aligned across wrap and syntax toggles",
+                (ratio - 0.65).abs() < 0.02
+                    && ratio == restored
+                    && !wrapped
+                    && !syntax
+                    && wrap_on
+                    && syntax_on
+                    && aligned,
+                format_args!(
+                    "ratio={ratio}, aligned={aligned}, wrap={wrap_on}, syntax={syntax_on}"
+                ),
+            );
+        }
+        if mode == DiffMode::Split {
+            flow.press("escape");
+        } else {
+            flow.with(|this, _, cx| this.toggle_full_screen(cx));
+        }
+        flow.draw();
+        // Dua kali tata letak lalu satu frame untuk memulihkan baris.
+        for _ in 0..3 {
+            flow.draw();
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let after = top(flow);
+        let same = flow.with(|this, _, cx| {
+            !this.full_screen()
+                && this.navigation.tab().file.as_ref().is_some_and(|f| {
+                    f.view == view && f.mode(cx) == mode && f.change.path == Path::new("words.rs")
+                })
+        });
+        flow.check(
+            "Full Screen preserves the selected file, mode and reading position",
+            expanded
+                && same
+                && before.is_some_and(|line| line > 1)
+                && before == during
+                && before == after,
+            format_args!("{mode:?}, {expanded}, {same}, {before:?} -> {during:?} -> {after:?}"),
+        );
+    }
+    flow.with(|app, window, cx| {
+        app.focus.focus(window, cx);
+        app.toggle_full_screen(cx);
+    });
+    flow.press(shortcuts::FIND_DIFF);
+    flow.draw();
+    let search = |flow: &mut Flow<'_>| {
+        flow.with(|app, _, _| {
+            app.navigation
+                .tab()
+                .file
+                .as_ref()
+                .and_then(|f| f.search_state())
+        })
+    };
+    if let Some((input, ..)) = search(flow) {
+        flow.with_window(|window, cx| input.update(cx, |f, cx| f.replace_all("東京", window, cx)));
+        flow.draw();
+    }
+    let first = search(flow);
+    flow.press("enter");
+    let next = search(flow);
+    flow.press("escape");
+    let closed = search(flow).is_none() && flow.with(|app, _, _| app.full_screen());
+    flow.check(
+        "find in diff highlights Unicode, advances and closes without exiting Full Screen",
+        matches!(first, Some((_, 0, 93, 1..=80))) && matches!(next, Some((_, 1, 93, _))) && closed,
+        format_args!("first={first:?}, next={next:?}, closed={closed}"),
+    );
+    flow.with(|app, _, cx| {
+        if app.full_screen() {
+            app.toggle_full_screen(cx);
+        }
+    });
+    flow.with(|app, _, cx| {
+        app.toggle_full_screen(cx);
+        app.display_diff(
+            gitok_core::DiffOptions {
+                ignore_whitespace: true,
+                context: gitok_core::DiffContext::Full,
+            },
+            cx,
+        );
+    });
+    flow.until("filtered patch", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.patch_text().is_some())
+    })
+    .await;
+    flow.draw();
+    let protected = flow.with(|app, _, _| {
+        let f = app.navigation.tab().file.as_ref().unwrap();
+        let target = vec![f.change.clone()];
+        f.parts.is_empty()
+            && f.patch_text()
+                .is_some_and(|p| !p.contains("+keep   spaces"))
+            && app
+                .refusal_of(&repo, &Action::Stage(target.clone()))
+                .is_some()
+            && app.refusal_of(&repo, &Action::Discard(target)).is_some()
+    });
+    flow.with(|app, _, cx| app.toggle_full_screen(cx));
+    flow.until("original patch", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| !f.parts.is_empty())
+    })
+    .await;
+    flow.draw();
+    let restored = flow.with(|app, _, _| {
+        let f = app.navigation.tab().file.as_ref().unwrap();
+        !f.reviewing() && f.patch_text().is_some_and(|p| p.contains("+keep   spaces"))
+    });
+    flow.check(
+        "hidden whitespace blocks stage and discard until the original patch returns",
+        protected && restored,
+        format_args!("protected={protected}, restored={restored}"),
+    );
+    let top = |flow: &mut Flow<'_>| {
+        flow.with(|app, _, cx| {
+            app.navigation
+                .tab()
+                .file
+                .as_ref()?
+                .view
+                .read(cx)
+                .top_visible_line(gpui_kit::component::diff::DiffSide::Modified)
+                .map(|p| p.line())
+        })
+    };
+    flow.with(|app, _, cx| {
+        use gpui_kit::component::diff::{DiffLinePosition, DiffSide};
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .unwrap()
+            .view
+            .update(cx, |view, cx| {
+                view.scroll_to_line(
+                    DiffLinePosition::new("words.rs", DiffSide::Modified, 40),
+                    cx,
+                )
+            });
+    });
+    flow.draw();
+    let marked = top(flow);
+    flow.with(|app, _, cx| {
+        app.toggle_review(cx);
+        app.close_file(cx);
+    });
+    flow.open_file(Path::new("words.rs"));
+    flow.until("reviewed patch", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.patch_text().is_some())
+    })
+    .await;
+    let start = Instant::now();
+    loop {
+        flow.draw();
+        if top(flow) == marked || start.elapsed() >= SLOW {
+            break;
+        }
+        flow.pause(PAUSE).await;
+    }
+    let resumed = top(flow);
+    let label = flow.with(|app, _, _| {
+        let f = app.navigation.tab().file.as_ref()?;
+        app.review_label(&f.source, &f.change)
+    });
+    flow.check(
+        "an unchanged reviewed file opens at the marked line",
+        marked.is_some_and(|n| n > 1) && resumed == marked && label == Some("Reviewed"),
+        format_args!("{marked:?} -> {resumed:?}, {label:?}"),
+    );
+    flow.stage(&repo).await;
+    flow.check(
+        "word highlighting leaves the staged bytes intact",
+        git(&repo, &["show", ":words.rs"]) == changed.trim_end(),
+        "unexpected staged text",
+    );
+    flow.open_project(&repos.root).await;
+}
+
+async fn dragging_files(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("dragging");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "test", "before");
+    fs::write(repo.join("test"), "after").unwrap();
+    flow.open_project(&repo).await;
+    for (cancel, stage) in [(true, true), (false, true), (false, false)] {
+        flow.draw();
+        let bounds = flow.with(|this, _, _| {
+            this.navigation
+                .tab()
+                .changes_place
+                .scroll
+                .0
+                .borrow()
+                .base_handle
+                .bounds()
+        });
+        let start = point(bounds.center().x, bounds.origin.y + px(1.5 * ROW));
+        flow.send(PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+            position: start,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        }));
+        let move_to = |position| {
+            PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                position,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            })
+        };
+        flow.send(move_to(start + point(px(14.), px(5.))));
+        flow.draw();
+        let active = flow.with_window(|_, cx| cx.has_active_drag());
+        let end = point(
+            bounds.origin.x + bounds.size.width * if stage { 0.75 } else { 0.25 },
+            bounds.origin.y + bounds.size.height - px(16.),
+        );
+        flow.send(move_to(end));
+        flow.draw();
+        if cancel {
+            flow.press("escape");
+        }
+        flow.send(PlatformInput::MouseUp(MouseUpEvent {
+            position: end,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        }));
+        flow.idle().await;
+        let staged = git(&repo, &["show", ":test"]) == "after";
+        flow.check(
+            if cancel {
+                "Esc cancels file dragging"
+            } else if stage {
+                "drop stages the first file"
+            } else {
+                "drop unstages the last file"
+            },
+            active && staged == (stage && !cancel),
+            format_args!("active {active}, staged {staged}"),
+        );
+    }
+    flow.open_project(&repos.root).await;
+}
+
+async fn agent_worktree(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("agent-project");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "file.txt", "before");
+    let path = repos.beside("agent-task");
+    gitok_core::add_worktree(&repo, &path, "task").unwrap();
+    flow.open_project(&repo).await;
+    flow.with(|this, _, cx| {
+        this.choose_agent(Some(Agent::Claude), cx);
+        this.show_page(Page::Worktrees, cx);
+    });
+    flow.listed().await;
+    flow.draw();
+    for stop in [true, false] {
+        let target = gitok_core::worktrees(&repo, &repo)
+            .unwrap()
+            .entries
+            .pop()
+            .unwrap();
+        let delay = if stop {
+            Duration::from_secs(20)
+        } else {
+            Duration::ZERO
+        };
+        flow.agent_answers(delay, 0, "BEGIN_FILE\nafter\nEND_FILE");
+        let dialog = flow.with(|this, window, cx| {
+            this.assign(target, window, cx);
+            this.assignment
+                .as_ref()
+                .and_then(WeakEntity::upgrade)
+                .unwrap()
+        });
+        flow.with_window(|window, cx| {
+            dialog.update(cx, |v, cx| {
+                v.file
+                    .update(cx, |field, cx| field.set_value("file.txt", window, cx));
+                v.instructions
+                    .update(cx, |field, cx| field.set_value("Change text", window, cx));
+            })
+        });
+        flow.draw();
+        let private = !flow.agent_has_started();
+        flow.with_window(|_, cx| dialog.update(cx, |v, cx| v.start(cx)));
+        flow.draw();
+        let start = Instant::now();
+        while !flow.agent_has_started() && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        if stop {
+            flow.with_window(|window, cx| dialog.update(cx, |v, cx| v.close(window, cx)));
+        }
+        while flow.with(|_, _, cx| dialog.read(cx).result.is_none()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        let result = flow.with(|_, _, cx| dialog.read(cx).result.clone());
+        if stop {
+            flow.check(
+                "stopping an agent task leaves the file untouched",
+                private
+                    && flow.agent_has_started()
+                    && matches!(result, Some(Err(_)))
+                    && fs::read(path.join("file.txt")).unwrap() == b"before",
+                format_args!("{result:?}"),
+            );
+            flow.pause(Duration::from_millis(350)).await;
+        } else {
+            flow.draw();
+            flow.check(
+                "an approved agent task only edits its linked worktree",
+                private
+                    && result == Some(Ok(()))
+                    && git(&path, &["diff"]).contains("+after")
+                    && fs::read(repo.join("file.txt")).unwrap() == b"before",
+                format_args!("{result:?}"),
+            );
+            flow.with_window(|window, cx| dialog.update(cx, |v, cx| v.review(window, cx)));
+        }
+    }
+    flow.until("agent worktree review", |this| {
+        this.navigation.repo() == Some(&path) && this.selected_repo().is_some()
+    })
+    .await;
+    flow.idle().await;
+    flow.draw();
+    flow.open_file(Path::new("file.txt"));
+    flow.until("reviewable agent diff", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.patch_text().is_some())
+    })
+    .await;
+    flow.with(|app, _, cx| app.toggle_review(cx));
+    let label = |flow: &mut Flow<'_>| {
+        flow.with(|app, _, _| {
+            let file = app.navigation.tab().file.as_ref()?;
+            app.review_label(&file.source, &file.change)
+        })
+    };
+    let reviewed = label(flow);
+    fs::write(path.join("file.txt"), "updated again").unwrap();
+    flow.reload().await;
+    let changed = label(flow);
+    flow.check(
+        "only the edited worktree file needs review again",
+        reviewed == Some("Reviewed") && changed == Some("Changed since review"),
+        format_args!("{reviewed:?} to {changed:?}"),
+    );
+    fs::write(path.join("file.txt"), "after").unwrap();
+    flow.reload().await;
+    flow.stage(&path).await;
+    flow.write(&path, "Reviewed task");
+    flow.commit().await;
+    flow.open_project(&repo).await;
+    flow.with(|this, _, cx| this.show_page(Page::Branches, cx));
+    flow.listed().await;
+    let source = gitok_core::branches(&repo)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.name == "task")
+        .unwrap();
+    flow.with(|this, window, cx| {
+        this.act_here(
+            Some(Action::Merge {
+                source,
+                into: "main".into(),
+            }),
+            window,
+            cx,
+        )
+    });
+    flow.idle().await;
+    flow.check(
+        "reviewed agent changes can be committed and merged",
+        git(&repo, &["show", "HEAD:file.txt"]) == "after",
+        "unexpected result on main",
+    );
+    flow.with(|this, _, cx| this.choose_agent(None, cx));
+    flow.open_project(&repos.root).await;
+}
+
+async fn editing_history(flow: &mut Flow<'_>, repos: &Repos) {
+    use gitok_core::Operation;
+    let repo = repos.beside("editing-history");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "base", "base");
+    git(&repo, &["switch", "-qc", "topic"]);
+    save(&repo, "topic", "topic");
+    let topic = head(&repo);
+    git(&repo, &["switch", "-q", "main"]);
+    flow.open_project(&repo).await;
+    for op in [Operation::CherryPick, Operation::Revert, Operation::Rebase] {
+        let oid = match op {
+            Operation::CherryPick => topic.clone(),
+            Operation::Rebase => {
+                save(&repo, "first", "one");
+                let start = head(&repo);
+                save(&repo, "second", "two");
+                start
+            }
+            _ => head(&repo),
+        };
+        let commit = gitok_core::commit_by_oid(&repo, &oid).unwrap();
+        let dialog = flow.with(|this, window, cx| {
+            this.show_page(Page::History, cx);
+            this.open_details(commit, None, cx);
+            this.preview_history(op, window, cx);
+            this.replay_dialog
+                .as_ref()
+                .and_then(WeakEntity::upgrade)
+                .expect("history preview")
+        });
+        let start = Instant::now();
+        while flow.with(|_, _, cx| dialog.read(cx).plan.is_none())
+            && start.elapsed() < Duration::from_secs(10)
+        {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        flow.with_window(|window, cx| {
+            dialog.update(cx, |view, cx| {
+                if op == Operation::Rebase {
+                    view.order.swap(0, 1);
+                }
+                view.submit(window, cx);
+            })
+        });
+        flow.idle().await;
+        flow.pause(Duration::from_millis(350)).await;
+        let ok = match op {
+            Operation::CherryPick => repo.join("topic").exists(),
+            Operation::Rebase => {
+                git(&repo, &["log", "-2", "--format=%s"]).trim() == "Edit first\nEdit second"
+            }
+            _ => !repo.join("topic").exists(),
+        };
+        flow.check(op.label(), ok, "history preview failed to apply");
+    }
+    flow.open_project(&repos.root).await;
+}
+
+async fn commit_groups(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("groups");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "base", "base");
+    for name in ["a.txt", "b.txt", "README.md", "test/example"] {
+        let path = repo.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "staged").unwrap();
+    }
+    git(&repo, &["add", "-A"]);
+    fs::write(repo.join("a.txt"), "unstaged").unwrap();
+    flow.open_project(&repo).await;
+    let options = flow.with(|this, window, cx| {
+        this.open_settings(cx);
+        this.message_options(window, cx);
+        this.message_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .expect("message preferences")
+    });
+    flow.draw();
+    flow.with_window(|window, cx| {
+        options.update(cx, |view, cx| {
+            view.style.indonesian = true;
+            view.style.conventional = true;
+            view.instructions
+                .update(cx, |input, cx| input.set_value("Keep it short", window, cx));
+            view.save(window, cx);
+        })
+    });
+    flow.pause(Duration::from_millis(350)).await;
+    flow.draw();
+    let saved = Settings::load(folders::settings()).0;
+    let style = saved.messages();
+    flow.check(
+        "message language, convention and instructions survive reloading settings",
+        style.indonesian && style.conventional && style.instructions == "Keep it short",
+        format_args!("{style:?}"),
+    );
+    flow.with(|this, _, cx| {
+        this.close_settings(cx);
+    });
+    flow.draw();
+    let view = flow.with(|this, window, cx| {
+        this.group_staged(window, cx);
+        this.group_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .expect("groups")
+    });
+    let start = Instant::now();
+    while flow.with(|_, _, cx| view.read(cx).selected(cx).is_empty()) && start.elapsed() < PATIENCE
+    {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let count = flow.with(|_, window, cx| {
+        view.update(cx, |dialog, cx| {
+            let before = dialog.selected(cx);
+            let count = before.len();
+            assert_eq!(before[1].message, "docs: Tambah README.md");
+            dialog.edit_message(0, "First group", window, cx);
+            dialog.move_file(before[0].files[1], None, window, cx);
+            dialog.move_file(before[2].files[0], Some(1), window, cx);
+            assert_eq!(dialog.selected(cx)[1].message, "chore: Perbarui 2 file");
+            count
+        })
+    });
+    flow.draw();
+    flow.with_window(|window, cx| view.update(cx, |dialog, cx| dialog.submit(window, cx)));
+    flow.idle().await;
+    let left = git(&repo, &["diff", "--cached", "--name-only"]);
+    let log = git(&repo, &["log", "--format=%s"]);
+    let error = flow.error();
+    flow.check(
+        "grouped commits keep skipped files staged and preserve partial edits",
+        count == 3
+            && log.lines().count() == 3
+            && log.lines().nth(1) == Some("First group")
+            && left == "b.txt"
+            && git(&repo, &["show", "HEAD:a.txt"]) == "staged"
+            && fs::read(repo.join("a.txt")).unwrap() == b"unstaged",
+        format_args!("{log:?} left {left} error {error}"),
+    );
+    flow.with(|this, _, _| this.settings.set_messages(Default::default()).unwrap());
+    flow.open_project(&repos.root).await;
+}
+
+async fn code_review(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = &repos.core_repo;
+    flow.select(repo);
+    let path = repo.join("a.txt");
+    let original = fs::read(&path).unwrap();
+    fs::write(&path, "review this\n").unwrap();
+    flow.reload().await;
+    flow.write(repo, "keep this draft");
+    let before = git(repo, &["status", "--porcelain"]);
+    let index = git(repo, &["write-tree"]);
+    flow.agent_answers(Duration::ZERO, 0, "2|Check this change");
+    let dialog = flow.with(|this, window, cx| {
+        this.choose_agent(Some(Agent::Claude), cx);
+        this.code_review(window, cx);
+        this.code_review_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .expect("review dialog")
+    });
+    flow.draw();
+    let private = !flow.agent_has_started();
+    flow.with(|_, _, cx| dialog.update(cx, |view, cx| view.start(cx)));
+    let start = Instant::now();
+    while flow.with(|_, _, cx| dialog.read(cx).result.is_none()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let result = flow.with(|_, window, cx| {
+        dialog.update(cx, |view, cx| {
+            view.close(window, cx);
+            view.result.take()
+        })
+    });
+    let shown = matches!(&result, Some(Ok(review)) if review.findings.len()==1 && review.findings[0].path.as_ref() == Path::new("a.txt") && review.findings[0].line==1 && !review.findings[0].removed);
+    let draft = flow.message(repo);
+    flow.check(
+        "code review waits for confirmation and preserves the draft, index and worktree",
+        private
+            && shown
+            && draft == "keep this draft"
+            && git(repo, &["write-tree"]) == index
+            && git(repo, &["status", "--porcelain"]) == before
+            && fs::read(&path).unwrap() == b"review this\n",
+        format_args!("{result:?}"),
+    );
+    drop(dialog);
+    flow.write(repo, "");
+    flow.with(|this, _, cx| this.choose_agent(None, cx));
+    fs::write(&path, original).unwrap();
+    flow.reload().await;
+    flow.pause(Duration::from_millis(300)).await;
+}
+
 async fn worktree(flow: &mut Flow<'_>, repos: &Repos) {
     let root = &repos.root;
     let before = head(root);
@@ -826,12 +2284,16 @@ async fn worktree(flow: &mut Flow<'_>, repos: &Repos) {
             .update(cx, |input, cx| input.set_value("side", window, cx));
         this.create_worktree(window, cx);
     });
+    // Notifikasi berakhir setelah empat detik. Pembacaan ulang daftar
+    // worktree dapat memakan waktu lebih lama saat mesin sedang sibuk.
+    flow.until("worktree creation", |this| this.operations.is_idle())
+        .await;
+    let result = flow.done();
     flow.idle().await;
     flow.until("both worktrees", |this| {
         matches!(&this.navigation.tab().listing, Some(Ok(Listing::Worktrees(all))) if all.entries.len() == 2)
     })
     .await;
-    let result = flow.done();
     flow.until("the worktree notification to expire", |this| {
         this.done.is_none()
     })
@@ -908,25 +2370,79 @@ async fn sync_with_conflicts(flow: &mut Flow<'_>, repos: &Repos) {
     flow.sync().await;
     let (message, error) = (flow.message(auth), flow.error());
     let conflicts = flow.status(auth).conflicts;
+    let sidebar = flow.with(|app, _, _| app.sidebar_conflicts(auth));
     flow.check(
         "a conflict stops Sync before anything is pushed",
         conflicts.len() == 1
+            && sidebar == Some((1, 1))
             && message.starts_with("Merge")
             && !error.is_empty()
             && head(&repos.beside("auth.git")) == remote,
         format_args!("{conflicts:?}, {message:?}, error {error:?}"),
     );
 
-    fs::write(auth.join("a.txt"), "combined version\n").expect("test file");
-    flow.with(|this, window, cx| this.act_here(Some(Action::Stage(conflicts)), window, cx));
+    let resolver = flow.with(|this, window, cx| {
+        this.open_file(Source::Area(Area::Conflicts), conflicts[0].clone(), cx);
+        this.resolve_file(window, cx);
+        this.resolver
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .expect("resolver")
+    });
+    let start = Instant::now();
+    while flow.with(|_, _, cx| resolver.read(cx).conflict.is_none()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    flow.with_window(|window, cx| {
+        resolver.update(cx, |view, cx| {
+            view.editor.update(cx, |input, cx| {
+                input.set_value("combined version\n", window, cx)
+            });
+            view.compare(false, cx);
+        })
+    });
+    let start = Instant::now();
+    while flow.with(|_, _, cx| resolver.read(cx).preview.is_none()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let preview = flow.with_window(|window, cx| {
+        resolver.update(cx, |view, cx| {
+            let preview = view.preview.as_ref().is_some_and(|(_, patch, _)| {
+                patch.contains("-local version") && patch.contains("+combined version")
+            });
+            view.editor
+                .update(cx, |input, cx| input.set_value("different", window, cx));
+            view.submit(window, cx);
+            preview
+        })
+    });
+    let still_unmerged = !git(auth, &["ls-files", "-u"]).is_empty();
+    flow.with_window(|window, cx| {
+        resolver.update(cx, |view, cx| {
+            view.editor.update(cx, |input, cx| {
+                input.set_value("combined version\n", window, cx)
+            });
+            view.submit(window, cx);
+        })
+    });
+    flow.idle().await;
+    flow.check(
+        "the resolver requires a matching preview before staging",
+        preview && still_unmerged && git(auth, &["show", ":a.txt"]) == "combined version",
+        format_args!("preview {preview}, unmerged before approval {still_unmerged}"),
+    );
     flow.idle().await;
     flow.commit().await;
     let parents = git(auth, &["log", "-1", "--format=%p"]);
     flow.sync().await;
     let error = flow.error();
+    let sidebar = flow.with(|app, _, _| app.sidebar_conflicts(auth));
     flow.check(
         "resolving the conflict finishes the merge",
         parents.split(' ').count() == 2
+            && sidebar == Some((0, 0))
             && error.is_empty()
             && head(&repos.beside("auth.git")) == head(auth),
         format_args!("parents {parents:?}, error {error:?}"),
@@ -959,7 +2475,7 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
     let before = remotes.each_ref().map(|remote| head(remote));
     let refuse = remotes[0].join("hooks/pre-receive");
     write_hook(&refuse, "sleep 1; echo rejected by remote >&2; exit 1");
-    flow.with(|this, window, cx| this.push_all(&repos.root, window, cx));
+    flow.with(|this, window, cx| this.run_all(&repos.root, super::notice::Batch::Push, window, cx));
     flow.select(&repos.root);
     let progress = flow.progress(&repos.auth).await;
     let turn = flow.with(|this, _, _| {
@@ -969,7 +2485,7 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
     flow.open_project(&other).await;
     let retained = flow.with(|this, window, cx| {
         let targets = this.push_all_targets();
-        this.push_all(&repos.root, window, cx);
+        this.run_all(&repos.root, super::notice::Batch::Push, window, cx);
         this.batch_failure
             .as_ref()
             .is_some_and(|failure| failure.project == repos.root && failure.repo == repos.auth)
@@ -1014,7 +2530,7 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
     );
 
     fs::remove_file(refuse).expect("test hook");
-    flow.with(|this, window, cx| this.push_all(&repos.root, window, cx));
+    flow.with(|this, window, cx| this.run_all(&repos.root, super::notice::Batch::Push, window, cx));
     flow.idle().await;
     let (error, done) = (flow.error(), flow.done());
     let sent = remotes.each_ref().map(|remote| head(remote));
@@ -1041,6 +2557,50 @@ async fn smart_sync(flow: &mut Flow<'_>, repos: &Repos) {
     save(auth, "sync.txt", "preview\n");
     flow.reload().await;
     flow.select(auth);
+    let recorded = git(root, &["rev-parse", "HEAD:libs/auth"]);
+    let preview = flow.with(|app, window, cx| {
+        app.review_sync(root, window, cx);
+        app.sync_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap()
+    });
+    let start = Instant::now();
+    while flow.with_window(|_, cx| preview.read(cx).report().is_none())
+        && start.elapsed() < PATIENCE
+    {
+        flow.pause(PAUSE).await;
+    }
+    flow.with_window(|window, cx| {
+        preview.update(cx, |dialog, cx| dialog.compare_pointer(1, 0, window, cx))
+    });
+    flow.until("sync pointer comparison", |app| {
+        app.navigation
+            .tab()
+            .commit
+            .as_ref()
+            .is_some_and(|c| c.comparison.is_some() && c.details.is_some())
+    })
+    .await;
+    flow.draw();
+    let matches = flow.with(|app, _, _| {
+        app.navigation
+            .tab()
+            .commit
+            .as_ref()
+            .and_then(|c| c.comparison.as_ref())
+            .is_some_and(|r| r.pair.before().oid == recorded && r.pair.after().oid == head(auth))
+    });
+    flow.check(
+        "preview compares recorded and planned commits without pushing",
+        matches && head(root) == before && head(&remote) == published,
+        matches,
+    );
+    flow.with(|app, window, cx| {
+        app.show_page(Page::Changes, cx);
+        app.focus.focus(window, cx);
+    });
+    flow.pause(Duration::from_millis(350)).await;
     flow.press(shortcuts::PALETTE);
     flow.query("Smart Submodule Sync");
     flow.press("enter");
@@ -1123,6 +2683,48 @@ async fn smart_sync(flow: &mut Flow<'_>, repos: &Repos) {
     }
     flow.with_window(|window, cx| view.update(cx, |dialog, cx| dialog.close(window, cx)));
     flow.draw();
+    let pair = std::sync::Arc::new(gitok_core::Comparison::read(root, &before, "HEAD").unwrap());
+    let pointer = pair
+        .changes(root)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.is_submodule)
+        .unwrap();
+    flow.select(root);
+    flow.with(|app, _, cx| {
+        app.show_page(Page::History, cx);
+        app.open_comparison(
+            super::compare::Range {
+                pair: pair.clone(),
+                filter: Default::default(),
+            },
+            cx,
+        );
+        app.open_file(super::diff::Source::Compare(pair), pointer, cx);
+    });
+    flow.until("pointer details", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.pointer_pair().is_some())
+    })
+    .await;
+    flow.draw();
+    let same = flow.with(|app, _, _| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .and_then(|f| f.pointer_pair())
+            .is_some_and(|pair| pair.before().oid == recorded && pair.after().oid == head(auth))
+    });
+    flow.check(
+        "parent comparison shows the exact submodule range from preview",
+        same,
+        same,
+    );
+    flow.select(auth);
 }
 
 /// Semua repo workspace diambil satu per satu. Yang remote-nya tidak bisa
@@ -1152,7 +2754,9 @@ async fn fetch_all(flow: &mut Flow<'_>, repos: &Repos) {
     git(&pal, &["push", "--quiet"]);
 
     flow.reload().await;
-    flow.with(|this, window, cx| this.fetch_all(&repos.root, window, cx));
+    flow.with(|this, window, cx| {
+        this.run_all(&repos.root, super::notice::Batch::Fetch, window, cx)
+    });
     flow.idle().await;
     let (error, done) = (flow.error(), flow.done());
     // Ref yang mengikuti remote hanya berubah setelah pengambilannya selesai.
@@ -1172,7 +2776,9 @@ async fn fetch_all(flow: &mut Flow<'_>, repos: &Repos) {
     // Seperti saat jaringannya putus.
     let (auth_remote, away) = (remotes[0].clone(), repos.beside("away.git"));
     fs::rename(&auth_remote, &away).expect("test remote");
-    flow.with(|this, window, cx| this.fetch_all(&repos.root, window, cx));
+    flow.with(|this, window, cx| {
+        this.run_all(&repos.root, super::notice::Batch::Fetch, window, cx)
+    });
     flow.idle().await;
     let (error, done) = (flow.error(), flow.done());
     flow.with(|this, _, cx| this.open_settings(cx));
@@ -1193,7 +2799,9 @@ async fn fetch_all(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("error {error:?}, done {done:?}, kept {retained:?}"),
     );
     // Tombolnya boleh ditekan lagi begitu remote-nya kembali.
-    flow.with(|this, window, cx| this.fetch_all(&repos.root, window, cx));
+    flow.with(|this, window, cx| {
+        this.run_all(&repos.root, super::notice::Batch::Fetch, window, cx)
+    });
     flow.idle().await;
     let (error, done) = (flow.error(), flow.done());
     flow.check(
@@ -1654,6 +3262,26 @@ async fn auto_fetch(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("error {error:?}, {problem:?}, then {still:?}, {now:?}"),
     );
     flow.choose_auto_fetch(None);
+    let before = head(auth);
+    gitok_core::set_git_program(Some(repos.beside("git-moved")));
+    flow.fetch_again();
+    flow.fetched_everything().await;
+    flow.draw();
+    let paused = flow.with(|app, _, _| {
+        !app.git_ready()
+            && app.git_check.problem.is_some()
+            && app.project.fetching.problems().is_empty()
+            && !app.project.fetching.is_on()
+    });
+    flow.choose_auto_fetch(None);
+    flow.with(|app, window, cx| app.probe_git(true, window, cx));
+    flow.idle().await;
+    let recovered = flow.with(|app, _, _| app.git_ready() && app.git_check.problem.is_none());
+    flow.check(
+        "missing Git stops Auto Fetch once and Check again restores local reads",
+        paused && recovered && head(auth) == before,
+        format_args!("paused {paused} recovered {recovered}"),
+    );
     git(auth, &["rm", "--quiet", "--cached", "--force", "local.txt"]);
     fs::remove_file(auth.join("local.txt")).expect("test file");
     flow.reload().await;
@@ -1694,7 +3322,7 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
             input.set_value("backup", window, cx);
         });
         this.remote_url.update(cx, |input, cx| {
-            input.set_value("https://example.org/backup.git", window, cx);
+            input.set_value("https://github.com/example/backup.git", window, cx);
         });
         this.save_remote(window, cx);
     });
@@ -1712,6 +3340,52 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
         _ => None,
     });
     let target = target.expect("new remote");
+    let before_config = git(repo, &["config", "--local", "--list"]);
+    let panel = flow.with(|app, window, cx| {
+        app.settings.set_github_source(repo, &target).unwrap();
+        app.hosting_panel(
+            &target,
+            std::sync::Arc::new(super::hosting::fixture::Fixture),
+            gitok_core::Cancel::default(),
+            false,
+            window,
+            cx,
+        )
+        .unwrap()
+    });
+    let mut failed = vec![];
+    for step in 0..14 {
+        let start = Instant::now();
+        while !flow.with_window(|_, cx| panel.read(cx).loaded()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        if !panel
+            .update_in(flow.cx, |panel, _, cx| panel.check_step(step, cx))
+            .unwrap()
+        {
+            failed.push(step);
+        }
+    }
+    flow.select(&repos.root);
+    flow.draw();
+    let stale = flow.with_window(|_, cx| panel.read(cx).invalidated());
+    flow.check(
+        "switching repositories discards the GitHub result and cancels the provider",
+        stale,
+        format_args!("invalidated {stale}"),
+    );
+    flow.press("escape");
+    flow.draw();
+    drop(panel);
+    flow.select(repo);
+    flow.with(|app, _, cx| app.show_page(Page::Remotes, cx));
+    flow.listed().await;
+    flow.check(
+        "GitHub source, issue comments, PR checks, diff and account switch stay local",
+        failed.is_empty() && git(repo, &["config", "--local", "--list"]) == before_config,
+        format_args!("failed steps {failed:?}"),
+    );
     flow.with(|this, window, cx| this.edit_remote(&target, window, cx));
     flow.draw();
     flow.with(|this, window, cx| {
@@ -2022,6 +3696,53 @@ async fn rewrite(flow: &mut Flow<'_>, repos: &Repos) {
             flow.pause(PAUSE).await;
         }
     }
+    flow.write(&repo, "local only");
+    flow.commit().await;
+    let local = head(&repo);
+    for published in [false, true] {
+        if published {
+            git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+            flow.reload().await;
+        }
+        let activity = flow.with(|app, window, cx| app.show_activity(window, cx).unwrap());
+        let start = Instant::now();
+        while flow.with_window(|_, cx| activity.read(cx).log.is_none())
+            && start.elapsed() < PATIENCE
+        {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let offered = flow.with_window(|_, cx| activity.read(cx).undo.clone());
+        if !published && offered.is_some() {
+            activity
+                .update_in(flow.cx, |view, window, cx| view.review_undo(window, cx))
+                .unwrap();
+            flow.until("activity undo review", |app| {
+                app.review.as_ref().and_then(WeakEntity::upgrade).is_some()
+            })
+            .await;
+            flow.draw();
+        }
+        let review =
+            flow.with(|app, _, _| app.review.as_ref().and_then(WeakEntity::upgrade).is_some());
+        flow.press("escape");
+        flow.draw();
+        flow.pause(Duration::from_millis(350)).await;
+        flow.draw();
+        flow.check(
+            if published {
+                "activity hides Undo for a published commit"
+            } else {
+                "activity opens a review before undoing a local commit"
+            },
+            if published {
+                offered.is_none() && head(&repo) == local
+            } else {
+                offered.as_ref() == Some(&local) && review && head(&repo) == local
+            },
+            format_args!("offered {offered:?}, review {review}"),
+        );
+    }
     flow.open_project(&repos.root).await;
 }
 
@@ -2265,6 +3986,59 @@ async fn branching(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("kept {kept}"),
     );
 
+    let view = flow.with(|app, window, cx| app.show_activity(window, cx).unwrap());
+    flow.draw();
+    let start = Instant::now();
+    while flow.with_window(|_, cx| view.read(cx).log.is_none()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    let (tip, has_log) = view
+        .update_in(flow.cx, |view, _, cx| {
+            view.history = true;
+            cx.notify();
+            (
+                view.deleted_tip().unwrap(),
+                view.log
+                    .as_ref()
+                    .is_some_and(|log| log.as_ref().is_ok_and(|entries| !entries.is_empty())),
+            )
+        })
+        .unwrap();
+    flow.draw();
+    let original = head(root);
+    let hash = tip.oid.clone();
+    view.update_in(flow.cx, |view, window, cx| view.preview(tip, window, cx))
+        .unwrap();
+    flow.until("deleted branch preview", |app| {
+        app.navigation
+            .tab()
+            .commit
+            .as_ref()
+            .is_some_and(|opened| opened.details.is_some())
+    })
+    .await;
+    let input = flow.with(|app, window, cx| app.recovery_dialog(window, cx).unwrap());
+    flow.draw();
+    let label = flow.with(|app, window, cx| {
+        let name = input.read(cx).value().to_string();
+        app.recover(root, &hash, &input, window, cx);
+        name
+    });
+    flow.idle().await;
+    let restored = gitok_core::branch_tip(root, &label).is_ok_and(|c| c.oid == hash);
+    flow.check(
+        "activity shows the reflog and recovers a deleted branch without switching",
+        has_log
+            && restored
+            && head(root) == original
+            && git(root, &["branch", "--show-current"]) == "main",
+        format_args!("log {has_log}, restored {restored}"),
+    );
+    flow.with(|app, _, cx| {
+        app.close_commit(cx);
+        app.show_page(Page::Branches, cx);
+    });
+
     // Merge yang bentrok menunggu dibereskan, lalu commit biasa menyelesaikannya.
     git(root, &["switch", "--quiet", "--create", "conflicting"]);
     fs::write(root.join("topic.txt"), "topic version\n").expect("topic file");
@@ -2487,14 +4261,15 @@ async fn file_history(flow: &mut Flow<'_>, repos: &Repos) {
     let repo = repos.beside("timeline");
     fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "-qb", "main"]);
+    let long = "modul-riwayat-dengan-nama-panjang-untuk-menguji-lebar-kolom-1234567890-new.txt";
     save(&repo, "old.txt", "first\nold\n");
     let original = head(&repo);
     git(&repo, &["switch", "-qc", "side"]);
     save(&repo, "other.txt", "other branch");
     git(&repo, &["switch", "-q", "main"]);
-    git(&repo, &["mv", "old.txt", "new.txt"]);
+    git(&repo, &["mv", "old.txt", long]);
     git(&repo, &["commit", "-qm", "Rename"]);
-    save(&repo, "new.txt", "first\nnew\n");
+    save(&repo, long, "first\nnew\n");
     flow.open_project(&repo).await;
     flow.with(|this, _, cx| this.show_page(Page::History, cx));
     flow.listed().await;
@@ -2518,6 +4293,26 @@ async fn file_history(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("{current} current, {all} total"),
     );
 
+    let side = gitok_core::Ref {
+        kind: gitok_core::RefKind::Branch,
+        name: "side".into(),
+    };
+    let tip = head(&repo);
+    for (filter, expected) in [
+        (Some(gitok_core::GraphFilter::Solo(side.clone())), 2),
+        (Some(gitok_core::GraphFilter::Hide(side)), 3),
+        (None, 4),
+    ] {
+        flow.with(|app, _, cx| app.filter_graph(filter, cx));
+        flow.listed().await;
+        flow.draw();
+        let n = flow.with(|app, _, _| count(app));
+        flow.check(
+            "Solo, Hide and Show All preserve HEAD",
+            n == expected && head(&repo) == tip,
+            format_args!("{n} of {expected}"),
+        );
+    }
     flow.with(|this, window, cx| this.pick_history_file(window, cx));
     flow.query("new.txt");
     let start = Instant::now();
@@ -2567,6 +4362,46 @@ async fn file_history(flow: &mut Flow<'_>, repos: &Repos) {
             .is_some_and(|b| b.lines.is_some())
     })
     .await;
+    for theme in [Scheme::Light, Scheme::Dark, Scheme::Paper, Scheme::Midnight] {
+        flow.with(|this, window, cx| {
+            this.choose_appearance(
+                Appearance {
+                    theme,
+                    font: FontSize::Large,
+                },
+                window,
+                cx,
+            )
+        });
+        flow.draw();
+        let (fixed, correct) = flow.with(|this, window, cx| {
+            let fonts = window.text_system();
+            let mono = fonts.resolve_font(&gpui_kit::font(cx.theme().mono_font_family.clone()));
+            let advance = |ch| fonts.layout_width(mono, window.rem_size(), ch);
+            let fixed = advance('0') > px(0.)
+                && "123456789abcdef"
+                    .chars()
+                    .all(|ch| advance(ch) == advance('0'));
+            let correct = this
+                .navigation
+                .tab()
+                .timeline
+                .as_ref()
+                .and_then(|view| view.blame.as_ref())
+                .and_then(|blame| blame.lines.as_ref())
+                .is_some_and(
+                    |lines| matches!(lines,Ok(lines) if lines.len()==2 && lines[0].oid.as_ref() == original),
+                );
+            (fixed, correct)
+        });
+        flow.check(
+            "Blame renders a long path with fixed-width IDs and numbers",
+            fixed && correct,
+            format_args!("theme {theme:?}, fixed {fixed}, lines {correct}"),
+        );
+    }
+    flow.with(|this, window, cx| this.choose_appearance(Appearance::default(), window, cx));
+    flow.draw();
     flow.press("down");
     flow.press("enter");
     flow.until("the commit that introduced the first line", |this| {
@@ -2702,6 +4537,22 @@ async fn workspaces(flow: &mut Flow<'_>, repos: &Repos) {
             && arrows.as_deref() == Some("↓1 ↑1"),
         format_args!("{labels:?} {arrows:?}"),
     );
+    for filter in [
+        super::repositories::Filter::Unpushed,
+        super::repositories::Filter::Behind,
+    ] {
+        let visible = flow.with(|app, _, cx| {
+            app.show_filters = true;
+            app.sidebar_filter = filter;
+            app.visible_repos(cx)
+        });
+        flow.check(
+            "incoming and outgoing filters select the right repository",
+            visible == [0],
+            format_args!("{visible:?}"),
+        );
+    }
+    flow.with(|app, window, cx| app.clear_repo_filters(window, cx));
     flow.select(&included);
     flow.draw();
     let selected = flow.with(|this, _, _| this.selected_repo().unwrap().path.clone());
@@ -2748,6 +4599,208 @@ async fn workspaces(flow: &mut Flow<'_>, repos: &Repos) {
         "cancelling edits keeps the workspace available after opening a single project",
         alone && restored,
         format_args!("single {alone}, restored {restored}"),
+    );
+    flow.select(&included);
+    flow.write(&included, "Keep this draft");
+    let add = flow.with(|app, window, cx| {
+        app.add_repository(window, cx);
+        app.workspace_editor
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap()
+    });
+    add.update_in(flow.cx, |view, _, cx| {
+        view.read_folders(vec![excluded.clone()], false, cx)
+    })
+    .unwrap();
+    let start = Instant::now();
+    while flow.with_window(|_, cx| add.read(cx).is_reading()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    add.update_in(flow.cx, |view, window, cx| view.submit(window, cx))
+        .unwrap();
+    flow.idle().await;
+    let stayed = flow.with(|app, _, cx| {
+        app.group_repo(&included, "Clients", cx);
+        app.group_repo(&excluded, "Servers", cx);
+        app.pin_repo(&excluded, cx);
+        use super::repositories::{Color, Label, Symbol};
+        app.label_repo(&excluded, Some(Label(Symbol::Tag, Color::Green)), cx);
+        app.project.contains(&excluded)
+            && app.navigation.repo() == Some(&included)
+            && app.visible_repos(cx) == [2, 1, 2, 0]
+            && super::repositories::Layout::load().is_ok_and(|layout| layout == app.sidebar)
+    });
+    flow.draw();
+    let draft = flow.message(&included);
+    flow.check(
+        "adding a repository preserves the selected project and draft, groups and pins persist",
+        stayed && draft == "Keep this draft",
+        format_args!("{stayed} {draft}"),
+    );
+    flow.with(|app, window, cx| app.choose_label(&excluded, window, cx));
+    flow.draw();
+    let cleared = flow.with(|app, window, cx| {
+        use gpui_kit::component::WindowExt as _;
+        let shown = window.has_active_dialog(cx);
+        window.close_dialog(cx);
+        let previous = app.sidebar.clone();
+        app.label_repo(&excluded, None, cx);
+        shown
+            && app.sidebar != previous
+            && super::repositories::Layout::load().is_ok_and(|layout| layout == app.sidebar)
+    });
+    flow.check(
+        "repository label opens and can be removed",
+        cleared,
+        format_args!("cleared {cleared}"),
+    );
+    let client = repos.beside("clients.git");
+    let server = repos.beside("servers.git");
+    for (path, remote) in [(&included, &client), (&excluded, &server)] {
+        let url = remote.to_str().unwrap();
+        git(path, &["init", "--bare", "-q", url]);
+        git(path, &["remote", "add", "origin", url]);
+        save(path, "base.txt", "base");
+        git(path, &["push", "-q", "-u", "origin", "main"]);
+        save(path, "update.txt", "next");
+    }
+    flow.reload().await;
+    flow.with(|app, _, cx| app.group_repo(&included, "Servers", cx));
+    use super::notice::Batch;
+    for (batch, group, expected) in [(Batch::Push, 1, 2), (Batch::Fetch, 0, 1)] {
+        let dialog = flow.with(|app, window, cx| {
+            let root = app.project.root().unwrap().to_owned();
+            app.review_targets(&root, batch, window, cx);
+            app.target_dialog
+                .as_ref()
+                .and_then(WeakEntity::upgrade)
+                .expect("review targets")
+        });
+        flow.draw();
+        let synced = || {
+            [&client, &server]
+                .into_iter()
+                .zip([&included, &excluded])
+                .all(|(remote, path)| git(remote, &["rev-parse", "main"]) == head(path))
+        };
+        let before = synced();
+        dialog
+            .update_in(flow.cx, |view, window, cx| {
+                view.select_group(group, cx);
+                view.submit(window, cx);
+                view.submit(window, cx);
+            })
+            .unwrap();
+        flow.idle().await;
+        flow.draw();
+        let report = dialog
+            .update_in(flow.cx, |view, window, cx| {
+                let result = view.report();
+                view.close(window, cx);
+                result
+            })
+            .unwrap();
+        flow.check(
+            if batch == Batch::Push {
+                "review and push a workspace group once"
+            } else {
+                "fetch only workspace favorites"
+            },
+            before == (batch == Batch::Fetch)
+                && synced()
+                && report.ends_with(&vec!["Done".to_string(); expected])
+                && report.iter().filter(|s| *s == "Done").count() == expected
+                && report.iter().all(|s| s == "Done" || s == "Not selected"),
+            format_args!("{before} {report:?}"),
+        );
+    }
+    let dashboard = flow.with(|app, window, cx| app.dashboard(window, cx).unwrap());
+    flow.draw();
+    dashboard
+        .update_in(flow.cx, |view, window, cx| view.open(&excluded, window, cx))
+        .unwrap();
+    let opened = flow.with(|app, _, _| app.navigation.repo() == Some(&excluded));
+    let dashboard = flow.with(|app, window, cx| app.dashboard(window, cx).unwrap());
+    dashboard
+        .update_in(flow.cx, |view, _, cx| {
+            view.toggle(&included, cx);
+            view.toggle(&excluded, cx);
+        })
+        .unwrap();
+    flow.draw();
+    dashboard
+        .update_in(flow.cx, |view, window, cx| {
+            view.review(Batch::Fetch, window, cx)
+        })
+        .unwrap();
+    let review = flow.with(|app, _, _| {
+        app.target_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap()
+    });
+    flow.draw();
+    review
+        .update_in(flow.cx, |view, window, cx| view.submit(window, cx))
+        .unwrap();
+    flow.idle().await;
+    let report = review
+        .update_in(flow.cx, |view, window, cx| {
+            view.close(window, cx);
+            view.report()
+        })
+        .unwrap();
+    flow.check(
+        "dashboard opens a repository and reviews only the two selected fetches",
+        opened && report == ["Not selected", "Done", "Done"],
+        format_args!("opened {opened}, {report:?}"),
+    );
+    let watched = repos.beside("workspace candidates");
+    flow.with(|app, _, cx| {
+        app.watch_folder(
+            included.clone(),
+            watched.clone(),
+            Duration::from_millis(150),
+            cx,
+        )
+    });
+    flow.pause(Duration::from_millis(300)).await;
+    let new = watched.join("new");
+    git(&watched, &["init", "-qb", "main", "new"]);
+    git(&new, &["init", "-qb", "main", "nested"]);
+    flow.until("a newly discovered repository", |app| {
+        app.project
+            .discovery
+            .as_ref()
+            .is_some_and(|watch| watch.found == [new.clone()])
+    })
+    .await;
+    let (before, editor) = flow.with(|app, window, cx| {
+        app.review_discovery(window, cx);
+        (
+            !app.project.contains(&new),
+            app.workspace_editor
+                .as_ref()
+                .and_then(WeakEntity::upgrade)
+                .expect("review discovered repositories"),
+        )
+    });
+    flow.draw();
+    editor
+        .update_in(flow.cx, |view, window, cx| {
+            view.toggle(3, cx);
+            view.submit(window, cx);
+        })
+        .unwrap();
+    flow.idle().await;
+    let after = flow.with(|app, _, _| {
+        app.project.contains(&new) && app.sidebar.group_for(&new).as_deref() == Some("Servers")
+    });
+    flow.check(
+        "folder watch waits for selection, skips nested repos and adds to the chosen group",
+        before && after,
+        format_args!("before {before}, after {after}"),
     );
     flow.open_project(&repos.root).await;
 }
@@ -2803,6 +4856,29 @@ async fn settings(flow: &mut Flow<'_>) {
         &error,
     );
     flow.idle().await;
+    let selected = flow.with(|app, _, _| app.navigation.repo().cloned().unwrap());
+    let missing = selected.join("missing-git-executable");
+    let before = head(&selected);
+    flow.write(&selected, "Draft kept across Git installation");
+    flow.with(|app, window, cx| {
+        app.settings.set_git_program(Some(&missing)).unwrap();
+        app.probe_git(true, window, cx);
+    });
+    flow.idle().await;
+    flow.draw();
+    let gated = flow.with(|app, window, cx| {
+        app.reload(window, cx);
+        !app.git_ready()
+            && app.git_check.problem.is_some()
+            && app.refusal(&selected, super::queue::Kind::Commit).is_some()
+            && !app.project.is_reading()
+            && app.project.contains(&selected)
+    });
+    flow.check(
+        "a missing Git program pauses repository reads and actions",
+        gated,
+        format_args!("paused {gated}"),
+    );
     flow.with(|this, window, cx| this.reset_git_program(window, cx));
     flow.idle().await;
     let saved = Settings::load(folders::settings()).0.git_program();
@@ -2810,6 +4886,13 @@ async fn settings(flow: &mut Flow<'_>) {
         "Use PATH clears the saved Git program",
         saved.is_none(),
         format_args!("{saved:?}"),
+    );
+    let ready = flow.with(|app, _, _| app.git_ready() && app.navigation.repo() == Some(&selected));
+    let draft = flow.message(&selected);
+    flow.check(
+        "Git recovery keeps the draft and selection and does not replay writes",
+        ready && draft == "Draft kept across Git installation" && head(&selected) == before,
+        format_args!("ready {ready}"),
     );
     flow.draw();
     let error = flow.error();
@@ -3023,7 +5106,9 @@ impl Flow<'_> {
     /// Sampai semua tindakan dan pembacaan sesudahnya selesai.
     async fn idle(&mut self) {
         self.until("the end of the work", |this| {
-            this.operations.is_idle() && !this.project.is_reading()
+            this.git_check.pending.is_none()
+                && this.operations.is_idle()
+                && !this.project.is_reading()
         })
         .await;
     }
@@ -3053,7 +5138,7 @@ impl Flow<'_> {
                 .and_then(|status| status.unstaged.iter().find(|one| one.path == path))
                 .cloned();
             if let Some(change) = change {
-                this.toggle_file(Source::Area(Area::Unstaged), change, cx);
+                this.open_file(Source::Area(Area::Unstaged), change, cx);
             }
         });
     }

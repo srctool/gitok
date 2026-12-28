@@ -1,0 +1,87 @@
+mod common;
+use common::{git, repository, save, write};
+use gitok_core::Conflict;
+use std::{fs, path::Path, process::Command};
+
+fn conflict() -> tempfile::TempDir {
+    let dir = repository(&[("a file", b"base\n"), ("other", b"old")]);
+    let repo = dir.path();
+    git(repo, &["switch", "-qc", "topic"]);
+    save(repo, "a file", "theirs\n");
+    git(repo, &["switch", "-q", "main"]);
+    save(repo, "a file", "ours\n");
+    let result = Command::new("git")
+        .current_dir(repo)
+        .args(["merge", "topic"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    dir
+}
+
+#[test]
+fn preview_compares_both_sides_and_only_the_reviewed_file_is_staged() {
+    let dir = conflict();
+    let repo = dir.path();
+    write(repo, "other", "staged");
+    git(repo, &["add", "other"]);
+    write(repo, "other", "local");
+    let target = Path::new("a file");
+    let item = Conflict::read(repo, target).unwrap();
+    assert_eq!(item.ours(), Some("ours\n"));
+    assert_eq!(item.theirs(), Some("theirs\n"));
+    assert!(item.working().contains("<<<<<<<"));
+    assert!(item.resolve(repo, item.working()).is_err());
+    assert!(item.preview("combined\n", false).unwrap().contains("-ours"));
+    assert!(
+        item.preview("combined\n", true)
+            .unwrap()
+            .contains("-theirs")
+    );
+    assert_eq!(item, Conflict::read(repo, target).unwrap());
+    item.resolve(repo, "combined\n").unwrap();
+    assert_eq!(git(repo, &["show", ":a file"]), "combined");
+    assert_eq!(git(repo, &["show", ":other"]), "staged");
+    assert_eq!(fs::read(repo.join("other")).unwrap(), b"local");
+    assert_eq!(git(repo, &["ls-files", "-u"]), "");
+}
+
+#[test]
+fn a_late_resolution_cannot_replace_an_external_edit_or_an_already_staged_result() {
+    let dir = conflict();
+    let repo = dir.path();
+    let path = Path::new("a file");
+    let item = Conflict::read(repo, path).unwrap();
+    write(repo, "a file", "outside");
+    assert!(item.resolve(repo, "mine").is_err());
+    assert_eq!(fs::read(repo.join(path)).unwrap(), b"outside");
+    let item = Conflict::read(repo, path).unwrap();
+    git(repo, &["add", "a file"]);
+    assert!(item.resolve(repo, "mine").is_err());
+    assert_eq!(git(repo, &["show", ":a file"]), "outside");
+}
+
+#[test]
+fn binary_results_are_rejected_and_windows_line_endings_survive() {
+    let dir = conflict();
+    let repo = dir.path();
+    let path = Path::new("a file");
+    write(repo, "a file", b"\0");
+    assert!(Conflict::read(repo, path).is_err());
+    write(repo, "a file", "ours\r\n");
+    let item = Conflict::read(repo, path).unwrap();
+    item.resolve(repo, "resolved\n").unwrap();
+    assert_eq!(fs::read(repo.join(path)).unwrap(), b"resolved\r\n");
+}
+
+#[test]
+fn custom_marker_width_does_not_block_longer_markdown_underlines() {
+    let dir = conflict();
+    let repo = dir.path();
+    write(repo, ".gitattributes", "* conflict-marker-size=5\n");
+    git(repo, &["checkout", "--conflict=merge", "--", "a file"]);
+    let item = Conflict::read(repo, Path::new("a file")).unwrap();
+    assert!(item.working().starts_with("<<<<< "));
+    assert!(item.preview(item.working(), false).is_err());
+    item.resolve(repo, "Heading\n==========\n").unwrap();
+}

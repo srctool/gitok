@@ -58,7 +58,7 @@ pub(super) struct Setup {
 
 impl Gitok {
     pub(super) fn open_setup(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        if self.operations.is_closing() || window.has_active_dialog(cx) {
+        if !self.git_ready() || self.operations.is_closing() || window.has_active_dialog(cx) {
             return;
         }
         let owner = cx.entity();
@@ -241,6 +241,15 @@ impl Setup {
             }
         };
         self.problem = None;
+        if !self
+            .owner
+            .read_with(cx, |app, _| app.git_ready())
+            .unwrap_or(false)
+        {
+            self.problem = Some("Check Git before continuing.".into());
+            cx.notify();
+            return;
+        }
         self.running = Some(path.clone());
         let _ = self.owner.update(cx, |app, cx| {
             let job = Job::new(&path, path.clone(), action);

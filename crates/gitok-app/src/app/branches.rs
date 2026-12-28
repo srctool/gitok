@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
+use super::context_menu::Target as MenuTarget;
 use gitok_core::{BranchEntry, RepoNode};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -141,7 +143,7 @@ impl Gitok {
             let text = if name.is_empty() {
                 "No branches yet. The first commit creates one."
             } else {
-                "No branch has this name yet."
+                "No matching branches. Clear the filter or enter a new branch name."
             };
             blank(text, cx).into_any_element()
         } else {
@@ -299,6 +301,8 @@ fn render_row(
     let copy = icon_button("copy-branch", IconName::Copy, "Copy branch name", cx)
         .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(name.clone())));
     components::row(ix, cx)
+        .tab_index(0)
+        .focus_visible(move |s| s.border_color(color))
         .child(components::row_icon(icon, color))
         .child(
             components::row_name(branch.name.clone())
@@ -311,6 +315,7 @@ fn render_row(
             cx,
         ))
         .child(end)
+        .context_menu(MenuTarget::Branch(branch.clone(), into.map(str::to_owned)).menu(owner))
         .into_any_element()
 }
 

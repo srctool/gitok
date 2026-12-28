@@ -53,9 +53,9 @@ fn is_tracked(change: &Change) -> bool {
 pub struct Proposal {
     scope: Scope,
     /// Commit terakhir, atau tree kosong bila belum ada.
-    base: String,
+    pub(crate) base: String,
     /// Nama tree yang berisi semua yang akan di-commit.
-    tree: String,
+    pub(crate) tree: String,
     changes: Vec<Change>,
 }
 
@@ -134,10 +134,10 @@ impl Proposal {
 
 /// Salinan area stage, supaya isinya bisa dihitung tanpa mengunci atau
 /// mengubah yang asli.
-struct Index(tempfile::TempDir);
+pub(crate) struct Index(tempfile::TempDir);
 
 impl Index {
-    fn copy(repo: &Path) -> Result<Self, GitError> {
+    pub(crate) fn copy(repo: &Path) -> Result<Self, GitError> {
         let folder = tempfile::TempDir::new().map_err(no_temporary_file)?;
         // Git menggantinya dengan rename, jadi yang terbaca selalu utuh.
         match copy_with_time(
@@ -153,11 +153,16 @@ impl Index {
         }
     }
 
-    fn run(&self, repo: &Path, arguments: &[&str], input: Vec<u8>) -> Result<Vec<u8>, GitError> {
+    pub(crate) fn run(
+        &self,
+        repo: &Path,
+        arguments: &[&str],
+        input: Vec<u8>,
+    ) -> Result<Vec<u8>, GitError> {
         git::with_index(repo, &self.0.path().join("index"), arguments, input)
     }
 
-    fn tree(&self, repo: &Path) -> Result<String, GitError> {
+    pub(crate) fn tree(&self, repo: &Path) -> Result<String, GitError> {
         self.run(repo, &["write-tree"], Vec::new()).map(name)
     }
 }
@@ -200,7 +205,7 @@ fn verb(change: &Change) -> &'static str {
 }
 
 /// Misalnya "Update src/history.rs".
-fn describe(change: &Change) -> String {
+pub(crate) fn describe(change: &Change) -> String {
     let verb = verb(change);
     let noun = if change.is_submodule {
         "submodule "
@@ -223,7 +228,7 @@ fn one_line(path: &Path) -> String {
 }
 
 /// Misalnya "Update 3 files, delete 1 file".
-fn summarize(changes: &[Change]) -> String {
+pub(crate) fn summarize(changes: &[Change]) -> String {
     let mut parts = Vec::new();
     for word in VERBS {
         for (noun, is_submodule) in [("file", false), ("submodule", true)] {

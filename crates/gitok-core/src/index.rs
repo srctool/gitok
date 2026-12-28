@@ -43,6 +43,26 @@ pub fn commit(
     during: Option<Ongoing>,
     cancel: &Cancel,
 ) -> Result<Option<String>, GitError> {
+    commit_hash(repo, message, during, cancel, "--short")
+}
+
+/// Sama dengan commit, dengan hash lengkap untuk mencocokkan riwayat operasi.
+pub fn commit_with_oid(
+    repo: &Path,
+    message: &str,
+    during: Option<Ongoing>,
+    cancel: &Cancel,
+) -> Result<Option<String>, GitError> {
+    commit_hash(repo, message, during, cancel, "--verify")
+}
+
+fn commit_hash(
+    repo: &Path,
+    message: &str,
+    during: Option<Ongoing>,
+    cancel: &Cancel,
+    mode: &str,
+) -> Result<Option<String>, GitError> {
     let ongoing = Ongoing::read(repo);
     if let Some(ongoing) = ongoing.filter(|ongoing| !ongoing.allows_commit()) {
         return Err(GitError::Failed(
@@ -73,7 +93,7 @@ pub fn commit(
         result => result?,
     }
     // Commit-nya sudah jadi, jadi kegagalan di sini bukan kegagalan commit.
-    let hash = git::read(repo, ["rev-parse", "--short", "HEAD"]).ok();
+    let hash = git::read(repo, ["rev-parse", mode, "HEAD"]).ok();
     Ok(hash.map(|hash| String::from_utf8_lossy(&hash).trim().to_owned()))
 }
 

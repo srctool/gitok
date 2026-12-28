@@ -5,7 +5,9 @@ mod graph;
 pub(super) use graph::Graph;
 use std::{collections::HashMap, sync::Arc};
 
-use gitok_core::{Change, Commit, CommitDetails, GitError, Log, Ref, RefKind, Stash};
+use super::context_menu::Target as MenuTarget;
+use gitok_core::{Change, Commit, CommitDetails, GitError, GraphFilter, Log, Ref, RefKind, Stash};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Div, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
@@ -48,11 +50,13 @@ pub(super) enum HistoryRow {
 }
 
 pub(super) struct OpenedCommit {
+    pub(super) comparison: Option<super::compare::Range>,
     pub(super) commit: Commit,
     /// Commit ini adalah isi sebuah stash.
     pub(super) stash: Option<Stash>,
     /// `None` sampai selesai dibaca.
     pub(super) details: Option<Result<CommitDetails, GitError>>,
+    pending: super::skeleton::Pending,
     _load: Task<()>,
 }
 
@@ -98,6 +102,21 @@ impl Gitok {
         stash: Option<Stash>,
         cx: &mut Context<Self>,
     ) {
+        self.load_details(commit, stash, None, cx);
+    }
+
+    pub(super) fn open_comparison(&mut self, range: super::compare::Range, cx: &mut Context<Self>) {
+        self.load_details(range.pair.after().clone(), None, Some(range), cx);
+    }
+
+    fn load_details(
+        &mut self,
+        commit: Commit,
+        stash: Option<Stash>,
+        comparison: Option<super::compare::Range>,
+        cx: &mut Context<Self>,
+    ) {
+        let pair = comparison.clone();
         let Some(repo) = self.navigation.repo().cloned() else {
             return;
         };
@@ -105,6 +124,9 @@ impl Gitok {
         let load = cx.spawn(async move |this, cx| {
             let details = cx
                 .background_spawn(async move {
+                    if let Some(range) = pair {
+                        return range.details(&repo);
+                    }
                     match source {
                         Some(stash) => gitok_core::stash_details(&repo, &stash),
                         None => gitok_core::details(&repo, &target),
@@ -113,6 +135,7 @@ impl Gitok {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(opened) = this.navigation.commit_mut() {
+                    opened.pending.finish();
                     opened.details = Some(details);
                     cx.notify();
                 }
@@ -121,7 +144,9 @@ impl Gitok {
         self.navigation.open_commit(OpenedCommit {
             commit,
             stash,
+            comparison,
             details: None,
+            pending: super::skeleton::Pending::start(cx),
             _load: load,
         });
         cx.notify();
@@ -130,6 +155,30 @@ impl Gitok {
     fn show_more_history(&mut self, cx: &mut Context<Self>) {
         self.navigation.show_more_commits();
         self.load_listing(cx);
+    }
+
+    pub(super) fn filter_graph(&mut self, filter: Option<GraphFilter>, cx: &mut Context<Self>) {
+        if self.navigation.page() != super::Page::History {
+            return;
+        }
+        self.navigation.filter_graph(filter);
+        self.load_listing(cx);
+        cx.notify();
+    }
+
+    fn active_filter(&self, cx: &Context<Self>) -> Option<Div> {
+        let filter = self.navigation.tab().filter.as_ref()?;
+        Some(
+            h_flex()
+                .px_3()
+                .flex_none()
+                .gap_2()
+                .child(div().flex_1().truncate().child(filter_title(filter)))
+                .child(
+                    button("clear-graph", "Show All", true, cx)
+                        .on_click(cx.listener(|app, _, _, cx| app.filter_graph(None, cx))),
+                ),
+        )
     }
 
     pub(super) fn render_history(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -142,11 +191,28 @@ impl Gitok {
         }
         let (rows, graph) = match &tab.listing {
             Some(Ok(Listing::History { rows, graph, .. })) => (rows.clone(), graph.clone()),
-            Some(Err(error)) => return blank(error.to_string(), cx).into_any_element(),
+            Some(Err(error)) => {
+                return v_flex()
+                    .size_full()
+                    .children(self.active_filter(cx))
+                    .child(blank(error.to_string(), cx))
+                    .into_any_element();
+            }
             _ => return div().into_any_element(),
         };
+        if rows.is_empty() && tab.filter.is_some() {
+            return v_flex()
+                .size_full()
+                .children(self.active_filter(cx))
+                .child(blank("No commits match this filter.", cx))
+                .into_any_element();
+        }
         if rows.is_empty() {
-            return blank("No commits yet.", cx).into_any_element();
+            return blank(
+                "No commits yet. Open Changes to stage files and create the first commit.",
+                cx,
+            )
+            .into_any_element();
         }
         let width = graph.width();
         let start = tab.first_lane.min(width.saturating_sub(graph::VISIBLE));
@@ -160,58 +226,70 @@ impl Gitok {
         );
         let scope = h_flex().flex_none().flex_wrap().pl_3().gap_1().children(
             [("Current branch", false), ("All branches", true)].map(|(label, all)| {
-                components::choice(label, tab.all_branches == all, cx).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                components::choice(label, tab.filter.is_none() && tab.all_branches == all, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         if this.navigation.set_history_scope(all) {
                             this.load_listing(cx);
                             cx.notify();
                         }
-                    },
-                ))
+                    }))
             }),
         );
-        let scope =
-            scope
-                .child(button("history-file", "File history…", true, cx).on_click(
+        let scope = scope
+            .child(
+                button("compare-revisions", "Compare…", true, cx)
+                    .on_click(cx.listener(|app, _, window, cx| app.compare_revisions(window, cx))),
+            )
+            .child(
+                button("history-file", "File history…", true, cx).on_click(
                     cx.listener(|this, _, window, cx| this.pick_history_file(window, cx)),
-                ))
-                .when(width > graph::VISIBLE, |scope| {
-                    let shift = |id, label, first, enabled| {
-                        button(id, label, enabled, cx).when(enabled, |control| {
-                            control.on_click(cx.listener(move |this, _, _, cx| {
-                                this.navigation.show_lanes_from(first);
-                                cx.notify();
-                            }))
-                        })
-                    };
-                    scope
-                        .child(
-                            shift(
-                                "lanes-left",
-                                "←",
-                                start.saturating_sub(graph::VISIBLE),
-                                start > 0,
-                            )
-                            .aria_label("Show previous graph lanes"),
+                ),
+            )
+            .child(
+                button("activity", "Activity…", true, cx).on_click(cx.listener(
+                    |app, _, window, cx| {
+                        app.show_activity(window, cx);
+                    },
+                )),
+            )
+            .when(width > graph::VISIBLE, |scope| {
+                let shift = |id, label, first, enabled| {
+                    button(id, label, enabled, cx).when(enabled, |control| {
+                        control.on_click(cx.listener(move |this, _, _, cx| {
+                            this.navigation.show_lanes_from(first);
+                            cx.notify();
+                        }))
+                    })
+                };
+                scope
+                    .child(
+                        shift(
+                            "lanes-left",
+                            "←",
+                            start.saturating_sub(graph::VISIBLE),
+                            start > 0,
                         )
-                        .child(
-                            div()
-                                .text_size(theme::SMALL)
-                                .child(format!("{}-{end} / {width}", start + 1)),
+                        .aria_label("Show previous graph lanes"),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::SMALL)
+                            .child(format!("{}-{end} / {width}", start + 1)),
+                    )
+                    .child(
+                        shift(
+                            "lanes-right",
+                            "→",
+                            end.min(width - graph::VISIBLE),
+                            end < width,
                         )
-                        .child(
-                            shift(
-                                "lanes-right",
-                                "→",
-                                end.min(width - graph::VISIBLE),
-                                end < width,
-                            )
-                            .aria_label("Show next graph lanes"),
-                        )
-                });
+                        .aria_label("Show next graph lanes"),
+                    )
+            });
         v_flex()
             .size_full()
             .child(scope)
+            .children(self.active_filter(cx))
             .child(div().flex_1().min_h_0().child(list))
             .into_any_element()
     }
@@ -273,6 +351,20 @@ impl Gitok {
                     checkout,
                     blocked.unwrap_or("Check out this commit with a detached HEAD"),
                 ))
+                .child(
+                    button("history-operation", "Edit history…", true, cx).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.preview_history(gitok_core::Operation::CherryPick, window, cx);
+                        },
+                    )),
+                )
+                .child(
+                    button("recover", "Recover…", true, cx).on_click(cx.listener(
+                        |app, _, window, cx| {
+                            app.recovery_dialog(window, cx);
+                        },
+                    )),
+                )
                 .children(self.revision_buttons(&commit.oid, cx)),
         )
     }
@@ -285,13 +377,19 @@ impl Gitok {
     ) -> AnyElement {
         let commit = &opened.commit;
         let content = match &opened.details {
-            None => div().into_any_element(),
+            None => opened.pending.render(super::skeleton::Shape::List, cx),
             Some(Err(error)) => blank(error.to_string(), cx).into_any_element(),
-            Some(Ok(details)) if details.changes.is_empty() => {
-                blank("No files were changed.", cx).into_any_element()
-            }
+            Some(Ok(details)) if details.changes.is_empty() => blank(
+                if opened.comparison.is_some() {
+                    "No differences match. Check the revisions or clear the filters."
+                } else {
+                    "No files were changed."
+                },
+                cx,
+            )
+            .into_any_element(),
             Some(Ok(details)) => {
-                let list = self.render_commit_files(commit, &details.changes, cx);
+                let list = self.render_commit_files(opened, &details.changes, cx);
                 self.render_files(list, cx)
             }
         };
@@ -301,9 +399,23 @@ impl Gitok {
         };
         let dim = cx.theme().muted_foreground;
         let date = format!("{} {}", commit.day, commit.time);
-        let (title, facts) = match &opened.stash {
-            Some(stash) => (stashes::title(stash), vec![stashes::origin(stash), date]),
-            None => {
+        let (title, facts) = match (&opened.comparison, &opened.stash) {
+            (Some(comparison), _) => {
+                let range = &comparison.pair;
+                (
+                    format!(
+                        "{} → {}",
+                        range.before().short_oid(),
+                        range.after().short_oid()
+                    ),
+                    vec![
+                        range.before().subject.clone(),
+                        range.after().subject.clone(),
+                    ],
+                )
+            }
+            (_, Some(stash)) => (stashes::title(stash), vec![stashes::origin(stash), date]),
+            (_, None) => {
                 let mut facts = vec![commit.author.clone(), date];
                 if commit.is_merge() {
                     facts.push("merge, compared to the branch it went into".into());
@@ -311,13 +423,20 @@ impl Gitok {
                 (commit.subject.clone(), facts)
             }
         };
-        let buttons = match &opened.stash {
-            Some(stash) => Some(self.render_stash_buttons(stash, cx)),
-            None => self.commit_buttons(commit, cx),
-        };
+        let buttons =
+            match &opened.stash {
+                _ if opened.comparison.is_some() => Some(h_flex().child(
+                    button("edit-filter", "Revisions and filters…", true, cx).on_click(
+                        cx.listener(|app, _, window, cx| app.compare_revisions(window, cx)),
+                    ),
+                )),
+                Some(stash) => Some(self.render_stash_buttons(stash, cx)),
+                None => self.commit_buttons(commit, cx),
+            };
         let oid = commit.oid.clone();
         let copy = link("copy", commit.short_oid().to_owned(), cx)
             .aria_label("Copy full commit hash")
+            .text_size(theme::IDENTIFIER)
             .font_family(cx.theme().mono_font_family.clone())
             .on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(oid.clone()));
@@ -336,7 +455,7 @@ impl Gitok {
                         icon_button(
                             "back",
                             IconName::ArrowLeft,
-                            shortcuts::with_key("Back to the list", shortcuts::BACK),
+                            shortcuts::with_key("Back to the list", &shortcuts::Back, cx),
                             cx,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.close_commit(cx))),
@@ -387,12 +506,12 @@ impl Gitok {
 
     fn render_commit_files(
         &self,
-        commit: &Commit,
+        opened: &OpenedCommit,
         changes: &[Change],
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let changes = Arc::new(changes.to_vec());
-        let source = Source::Commit(commit.clone());
+        let source = opened.source();
         let tab = self.navigation.tab();
         let active = tab.file.as_ref().map(|opened| opened.change.path.clone());
         let owner = cx.entity().downgrade();
@@ -405,18 +524,46 @@ impl Gitok {
             move |ix, cx| {
                 let change = &changes[ix];
                 let (owner, source, target) = (owner.clone(), source.clone(), change.clone());
+                let menu = MenuTarget::File(source.clone(), target.clone()).menu(&owner);
                 let is_open = active.as_ref() == Some(&change.path);
                 change_line(ix, change, is_open, None, describe(change), cx)
+                    .children(
+                        owner
+                            .read_with(cx, |app, _| app.review_label(&source, change))
+                            .ok()
+                            .flatten()
+                            .map(|label| {
+                                div()
+                                    .text_size(theme::SMALL)
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(label)
+                            }),
+                    )
                     .track_focus(&place.rows.of(ix, cx))
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |this, cx| {
                             this.toggle_file(source.clone(), target.clone(), cx);
                         });
                     })
+                    .context_menu(menu)
                     .into_any_element()
             },
         )
     }
+}
+
+pub(super) fn filter_title(filter: &GraphFilter) -> String {
+    let (action, item) = match filter {
+        GraphFilter::Solo(item) => ("Solo", item),
+        GraphFilter::Hide(item) => ("Hide", item),
+    };
+    let kind = match item.kind {
+        RefKind::Remote => "remote",
+        RefKind::Tag => "tag",
+        RefKind::Head if item.name == "HEAD" => "detached",
+        _ => "branch",
+    };
+    format!("{action} {kind} {}", item.name)
 }
 
 fn render_row(
@@ -463,6 +610,7 @@ fn render_row(
         }
     };
     let (owner, target) = (owner.clone(), commit.clone());
+    let menu = MenuTarget::Commit(commit.clone()).menu(&owner);
     let label = format!("{}, {}, {}", commit.subject, commit.author, commit.time);
     components::open_row(ix, false, label, cx)
         .child(row_hint(summary(commit)))
@@ -495,7 +643,7 @@ fn render_row(
         .child(
             div()
                 .flex_none()
-                .w(px(34.))
+                .min_w(px(34.))
                 .text_right()
                 .text_size(theme::SMALL)
                 .text_color(dim)
@@ -504,6 +652,7 @@ fn render_row(
         .on_click(move |_, _, cx| {
             let _ = owner.update(cx, |this, cx| this.open_details(target.clone(), None, cx));
         })
+        .context_menu(menu)
         .into_any_element()
 }
 
@@ -573,6 +722,15 @@ fn chip(item: &Ref, cx: &App) -> Div {
         .text_color(color)
         .child(Icon::new(icon).size(px(10.)).flex_none())
         .child(div().min_w_0().truncate().child(item.name.clone()))
+}
+
+impl OpenedCommit {
+    pub(super) fn source(&self) -> Source {
+        match &self.comparison {
+            Some(range) => Source::Compare(range.pair.clone()),
+            None => Source::Commit(self.commit.clone()),
+        }
+    }
 }
 
 #[cfg(test)]

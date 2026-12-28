@@ -5,7 +5,12 @@
 //! yang sudah dibuang. Karena itu hasil yang terlambat tidak pernah muncul di
 //! repo atau tab yang lain.
 
-use std::path::{Path, PathBuf};
+mod trail;
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use gitok_core::{Area, Change, GitError, Stash};
 use gpui_kit::{Context, Task, Window};
@@ -13,12 +18,12 @@ use gpui_kit::{Context, Task, Window};
 use super::{
     Gitok,
     changes::Arrival,
-    diff::OpenedFile,
+    diff::{OpenedFile, Source},
     file_history::Timeline,
     history::OpenedCommit,
     listing::{LOG_STEP, Listing},
 };
-use crate::{components::ListPlace, motion::Since};
+use crate::{components::ListPlace, motion::Since, settings::Panel};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Page {
@@ -61,6 +66,36 @@ pub(super) struct Navigation {
     repo: Option<PathBuf>,
     page: Page,
     tab: Tab,
+    trail: trail::Trail,
+    saved: HashMap<PathBuf, Layout>,
+    widths: Widths,
+}
+
+/// Hanya simpan posisi, bukan data Git, fokus atau task pembacaan.
+struct Layout {
+    page: Page,
+    widths: Widths,
+    top: usize,
+    file: Option<(Area, PathBuf)>,
+    log_limit: usize,
+    all_branches: bool,
+    filter: Option<gitok_core::GraphFilter>,
+    first_lane: usize,
+}
+
+#[derive(Default, Clone, Copy)]
+struct Widths {
+    sidebar: Option<f32>,
+    files: Option<f32>,
+}
+
+impl Widths {
+    fn get(&self, panel: Panel) -> Option<f32> {
+        match panel {
+            Panel::Sidebar => self.sidebar,
+            Panel::Files => self.files,
+        }
+    }
 }
 
 /// Semua yang hanya berlaku untuk satu tab di satu repo.
@@ -69,17 +104,20 @@ pub(super) struct Tab {
     pub(super) listing: Option<Result<Listing, GitError>>,
     /// Pembacaan `listing` yang sedang berjalan.
     reading: Task<()>,
+    pub(super) pending: super::skeleton::Pending,
     /// Pencarian proyek dari worktree yang baru saja ditekan.
     opening: Task<()>,
     /// Jumlah commit yang dibaca di tab History.
     pub(super) log_limit: usize,
     pub(super) all_branches: bool,
+    pub(super) filter: Option<gitok_core::GraphFilter>,
     pub(super) first_lane: usize,
     /// Commit atau stash yang sedang dibuka.
     pub(super) commit: Option<OpenedCommit>,
     pub(super) timeline: Option<Timeline>,
     /// File yang diff-nya sedang dibuka.
     pub(super) file: Option<OpenedFile>,
+    restore: Option<(Area, PathBuf)>,
     /// Yang sudah dipindahkan git, tetapi belum terbaca di tempat barunya.
     moved: Vec<(Area, PathBuf)>,
     pub(super) arrivals: Vec<Arrival>,
@@ -93,13 +131,16 @@ impl Default for Tab {
         Self {
             listing: None,
             reading: Task::ready(()),
+            pending: Default::default(),
             opening: Task::ready(()),
             log_limit: LOG_STEP,
             all_branches: false,
+            filter: None,
             first_lane: 0,
             commit: None,
             timeline: None,
             file: None,
+            restore: None,
             moved: Vec::new(),
             arrivals: Vec::new(),
             changes_place: ListPlace::default(),
@@ -130,20 +171,73 @@ impl Navigation {
         &self.tab
     }
 
-    /// Pindah ke `repo` di tab yang sama. `false` bila sudah di sana.
-    pub(super) fn go_to(&mut self, repo: PathBuf) -> bool {
-        let moves = self.repo.as_ref() != Some(&repo);
-        if moves {
-            self.repo = Some(repo);
-            self.reset();
+    pub(super) fn width(&self, panel: Panel) -> Option<f32> {
+        self.widths.get(panel)
+    }
+
+    pub(super) fn resized(&mut self, panel: Panel, width: f32) {
+        let (min, max) = panel.limits();
+        let width = Some(width.clamp(min, max));
+        match panel {
+            Panel::Sidebar => self.widths.sidebar = width,
+            Panel::Files => self.widths.files = width,
         }
-        moves
+    }
+
+    fn place(&self) -> &ListPlace {
+        if self.page == Page::Changes {
+            &self.tab.changes_place
+        } else {
+            &self.tab.listing_place
+        }
+    }
+
+    /// Repo baru mengikuti tab aktif. Repo yang sudah dikunjungi punya
+    /// posisi sendiri. Pembacaan sebelumnya selalu dibatalkan.
+    pub(super) fn go_to(&mut self, repo: PathBuf) -> bool {
+        if self.repo.as_ref() == Some(&repo) {
+            return false;
+        }
+        self.remember_visit();
+        if let Some(previous) = self.repo.take() {
+            let file = self.tab.file.as_ref().and_then(|file| match file.source {
+                Source::Area(area) => Some((area, file.change.path.clone())),
+                Source::Commit(_) | Source::Compare(_) => None,
+            });
+            self.saved.insert(
+                previous,
+                Layout {
+                    page: self.page,
+                    widths: self.widths,
+                    top: self.place().top_row().unwrap_or_default(),
+                    file,
+                    log_limit: self.tab.log_limit,
+                    all_branches: self.tab.all_branches,
+                    filter: self.tab.filter.clone(),
+                    first_lane: self.tab.first_lane,
+                },
+            );
+        }
+        self.reset();
+        if let Some(layout) = self.saved.remove(&repo) {
+            self.page = layout.page;
+            self.widths = layout.widths;
+            self.tab.log_limit = layout.log_limit;
+            self.tab.all_branches = layout.all_branches;
+            self.tab.filter = layout.filter;
+            self.tab.first_lane = layout.first_lane;
+            self.tab.restore = layout.file;
+            self.place().make_room(layout.top as isize);
+        }
+        self.repo = Some(repo);
+        true
     }
 
     /// Pindah ke tab `page` di repo yang sama. `false` bila sudah di sana.
     fn show(&mut self, page: Page) -> bool {
         let moves = self.page != page;
         if moves {
+            self.remember_visit();
             self.page = page;
             self.reset();
         }
@@ -156,16 +250,27 @@ impl Navigation {
     }
 
     /// Simpan pembacaan isi tab ini, menggantikan yang masih berjalan.
-    pub(super) fn read(&mut self, reading: Task<()>) {
+    pub(super) fn read(&mut self, reading: Task<()>, cx: &mut Context<Gitok>) {
+        if self.page != Page::Changes && self.tab.listing.is_none() {
+            self.tab.pending = super::skeleton::Pending::start(cx);
+        }
         self.tab.reading = reading;
     }
 
     pub(super) fn set_listing(&mut self, listing: Option<Result<Listing, GitError>>) {
+        self.tab.pending.finish();
         self.tab.listing = listing;
     }
 
+    pub(super) fn filter_graph(&mut self, filter: Option<gitok_core::GraphFilter>) {
+        self.reset();
+        self.tab.all_branches = true;
+        self.tab.filter = filter;
+    }
+
     pub(super) fn set_history_scope(&mut self, all: bool) -> bool {
-        if self.page != Page::History || self.tab.all_branches == all {
+        if self.page != Page::History || (self.tab.all_branches == all && self.tab.filter.is_none())
+        {
             return false;
         }
         self.reset();
@@ -206,6 +311,7 @@ impl Navigation {
     }
 
     pub(super) fn open_commit(&mut self, commit: OpenedCommit) {
+        self.remember_visit();
         self.tab.file = None;
         self.tab.commit_place = ListPlace::default();
         self.tab.commit = Some(commit);
@@ -216,6 +322,7 @@ impl Navigation {
     }
 
     pub(super) fn open_file(&mut self, file: OpenedFile) {
+        self.remember_visit();
         self.tab.file = Some(file);
     }
 
@@ -279,10 +386,66 @@ pub(super) fn step(current: Option<usize>, count: usize, forward: bool) -> Optio
 }
 
 impl Gitok {
+    pub(super) fn restore_layout(&mut self, cx: &mut Context<Self>) {
+        for panel in [Panel::Sidebar, Panel::Files] {
+            if self.navigation.width(panel).is_none() {
+                self.navigation.resized(panel, self.settings.width(panel));
+            }
+        }
+        self.panes.update(cx, |state, _| state.clear());
+        self.file_panels.update(cx, |state, _| state.clear());
+        if let Some((area, path)) = self.navigation.tab.restore.take()
+            && let Some(change) = self
+                .selected_repo()
+                .and_then(|repo| repo.status())
+                .and_then(|s| {
+                    s.changes(area)
+                        .iter()
+                        .find(|change| change.path == path && !change.is_submodule)
+                })
+                .cloned()
+        {
+            self.navigation.trail.restoring = true;
+            self.open_file(Source::Area(area), change, cx);
+            self.navigation.trail.restoring = false;
+        }
+    }
+
+    pub(super) fn compare_child(
+        &mut self,
+        repo: PathBuf,
+        pair: std::sync::Arc<gitok_core::Comparison>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.operations.is_closing()
+            || self
+                .project
+                .workspace()
+                .and_then(|w| w.find(&repo))
+                .is_none()
+        {
+            return;
+        }
+        self.navigation.remember_visit();
+        self.navigation.trail.restoring = true;
+        self.select(repo, window, cx);
+        self.show_page(Page::History, cx);
+        self.open_comparison(
+            super::compare::Range {
+                pair,
+                filter: Default::default(),
+            },
+            cx,
+        );
+        self.navigation.trail.restoring = false;
+    }
+
     pub(super) fn select(&mut self, repo: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.close_settings(cx);
         self.close_chooser(cx);
         if self.navigation.go_to(repo) {
+            self.restore_layout(cx);
             self.clear_news();
             self.clear_names(window, cx);
             self.load_listing(cx);
@@ -307,6 +470,10 @@ impl Gitok {
     /// Tutup yang paling baru dibuka.
     pub(super) fn back(&mut self, cx: &mut Context<Self>) {
         if self.close_settings(cx) || self.close_chooser(cx) {
+            return;
+        }
+        if self.full_screen() {
+            self.toggle_full_screen(cx);
             return;
         }
         if self.navigation.tab().commit.is_none() && self.close_blame(cx) {
@@ -379,6 +546,30 @@ mod tests {
         // Tab yang sama tetap terbuka di repo yang lain.
         assert_eq!(navigation.page(), Page::History);
         assert_eq!(navigation.repo(), Some(&"parent/sub".into()));
+    }
+
+    #[test]
+    fn returning_restores_positions_and_panel_preferences_without_old_results() {
+        let mut nav = Navigation::starting_at(Some("root".into()));
+        nav.show(Page::History);
+        nav.resized(Panel::Sidebar, 230.);
+        nav.resized(Panel::Files, 900.);
+        filled(&mut nav);
+        nav.place().make_room(13);
+        nav.go_to("other".into());
+        nav.show(Page::Branches);
+        nav.resized(Panel::Sidebar, 180.);
+        nav.go_to("root".into());
+        assert_eq!(nav.page(), Page::History);
+        assert_eq!(nav.width(Panel::Sidebar), Some(230.));
+        assert_eq!(nav.width(Panel::Files), Some(Panel::Files.limits().1));
+        assert_eq!(nav.tab.log_limit, LOG_STEP * 3);
+        assert!(nav.tab.listing.is_none());
+        assert_eq!(nav.place().top_row(), Some(13));
+        nav.go_to("other".into());
+        assert_eq!(nav.page(), Page::Branches);
+        assert_eq!(nav.width(Panel::Sidebar), Some(180.));
+        assert_eq!(nav.place().top_row(), None);
     }
 
     #[test]

@@ -34,7 +34,7 @@ fn blob(repo: &Path, prefix: &str, path: &Path) -> FileContent {
     }
 }
 
-fn worktree(repo: &Path, path: &Path) -> FileContent {
+pub(crate) fn worktree(repo: &Path, path: &Path) -> FileContent {
     // Jangan ikuti symlink atau membaca perangkat/FIFO sebagai gambar.
     if path
         .components()
@@ -108,4 +108,43 @@ pub fn commit_versions(repo: &Path, commit: &Commit, change: &Change) -> [FileCo
         blob(repo, &format!("{oid}:"), &change.path)
     };
     [old, new]
+}
+
+impl crate::Comparison {
+    pub fn versions(&self, repo: &Path, change: &Change) -> [FileContent; 2] {
+        let old = before(repo, &format!("{}:", self.before().oid), change);
+        let new = if change.kind == ChangeKind::Deleted {
+            FileContent::Missing
+        } else {
+            blob(repo, &format!("{}:", self.after().oid), &change.path)
+        };
+        [old, new]
+    }
+}
+
+/// Cari baris yang dibaca di diff pada file biasa di worktree.
+/// Bila bergeser, hanya satu kecocokan yang aman untuk dipilih.
+pub fn reviewed_line(repo: &Path, path: &Path, number: usize, expected: &str) -> Option<usize> {
+    let FileContent::Bytes(bytes) = worktree(repo, path) else {
+        return None;
+    };
+    let text = std::str::from_utf8(&bytes).ok()?;
+    let mut found = None;
+    let mut ambiguous = false;
+    for (i, line) in text.lines().enumerate() {
+        if line != expected {
+            continue;
+        }
+        if i + 1 == number {
+            return Some(number);
+        }
+        if found.replace(i + 1).is_some() {
+            ambiguous = true;
+        }
+    }
+    if ambiguous || expected.trim().is_empty() {
+        None
+    } else {
+        found
+    }
 }

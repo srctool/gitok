@@ -322,6 +322,22 @@ fn between_markers(mut output: impl Read) -> Option<OsString> {
     }
 }
 
+/// Cari lagi setelah instalasi. PATH dari shell saat peluncuran bisa usang.
+/// Versi terminal menghormati urutan PATH proses yang memulai Gitok.
+pub(crate) fn rediscover_git() -> Option<PathBuf> {
+    if cfg!(unix)
+        && !in_terminal()
+        && let Some(shell) = env::var_os("SHELL")
+        && let Some(current) = login_path(&shell, TIMEOUT)
+        && let Some(git) = env::split_paths(&current)
+            .filter(|dir| dir.is_absolute())
+            .find_map(|dir| program_in(&dir, "git"))
+    {
+        return Some(git);
+    }
+    find_program("git")
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

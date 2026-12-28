@@ -39,7 +39,11 @@ fn history_of(listing: &Option<Result<Listing, GitError>>) -> Option<&[HistoryRo
 impl Gitok {
     /// Baca isi tab ini. Isi lama tetap tampil sampai yang baru siap.
     pub(super) fn load_listing(&mut self, cx: &mut Context<Self>) {
+        if !self.git_ready() {
+            return;
+        }
         let all_branches = self.navigation.tab().all_branches;
+        let filter = self.navigation.tab().filter.clone();
         let (page, limit) = (self.navigation.page(), self.navigation.tab().log_limit);
         let repo = self.selected_repo().and_then(|repo| {
             let has_commits = repo.status()?.branch.oid.is_some();
@@ -53,11 +57,11 @@ impl Gitok {
         });
         let (Some((repo, has_commits)), Some(root)) = (repo, root) else {
             self.navigation.set_listing(None);
-            self.navigation.read(Task::ready(()));
+            self.navigation.read(Task::ready(()), cx);
             return;
         };
         if page == Page::Changes {
-            self.navigation.read(Task::ready(()));
+            self.navigation.read(Task::ready(()), cx);
             return;
         }
         let reading = cx.spawn(async move |this, cx| {
@@ -66,7 +70,9 @@ impl Gitok {
                     Ok(match page {
                         Page::Changes | Page::History => {
                             // `git log` gagal di repo yang belum punya commit.
-                            let log = if has_commits {
+                            let log = if let Some(filter) = filter {
+                                filter.log(&repo, limit)?
+                            } else if has_commits {
                                 gitok_core::graph_log(&repo, limit, all_branches)?
                             } else {
                                 gitok_core::Log::default()
@@ -110,7 +116,7 @@ impl Gitok {
                 cx.notify();
             });
         });
-        self.navigation.read(reading);
+        self.navigation.read(reading, cx);
     }
 
     /// Ringkasan isi tab di footer.

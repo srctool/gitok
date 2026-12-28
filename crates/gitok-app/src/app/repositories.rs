@@ -1,12 +1,20 @@
 //! Sidebar: merek, repo utama dan semua submodule-nya, dan penanda update.
 
+mod dashboard;
+mod layout;
+pub(super) use layout::Layout;
+#[cfg(not(feature = "production"))]
+pub(super) use layout::{Color, Label, Symbol};
+use layout::{Drag, Row};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
+use super::context_menu::Target as MenuTarget;
 use gitok_core::{Branch, Drift, RepoKind, RepoState, Workspace};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, StatefulInteractiveElement as _, Styled as _, Window,
@@ -16,6 +24,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px, rgb, uniform_list,
 };
+use gpui_kit::{Focusable as _, component::input::Input};
 
 use super::{
     Gitok,
@@ -36,6 +45,66 @@ use crate::{
     theme,
 };
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Filter {
+    #[default]
+    All,
+    Changed,
+    Conflicts,
+    Unpushed,
+    Behind,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Counts {
+    changes: usize,
+    conflicts: usize,
+    ahead: u32,
+    behind: u32,
+}
+
+impl Counts {
+    fn add(&mut self, other: Self) {
+        self.changes += other.changes;
+        self.conflicts += other.conflicts;
+        self.ahead = self.ahead.saturating_add(other.ahead);
+        self.behind = self.behind.saturating_add(other.behind);
+    }
+
+    fn status_line(self) -> String {
+        format!(
+            "{} changed · ↓{} ↑{}",
+            self.changes, self.behind, self.ahead
+        )
+    }
+
+    fn conflict_badge(self, cx: &App) -> Option<impl IntoElement> {
+        (self.conflicts > 0).then(|| {
+            h_flex()
+                .flex_none()
+                .gap_1()
+                .text_size(theme::SMALL)
+                .text_color(cx.theme().danger)
+                .child(Icon::new(IconName::TriangleAlert).xsmall())
+                .child(format!(
+                    "{} conflict{}",
+                    self.conflicts,
+                    if self.conflicts == 1 { "" } else { "s" }
+                ))
+        })
+    }
+
+    fn matches(self, filter: Filter) -> bool {
+        match filter {
+            Filter::All => true,
+            Filter::Changed => self.changes > 0,
+            Filter::Conflicts => self.conflicts > 0,
+            Filter::Unpushed => self.ahead > 0,
+            Filter::Behind => self.behind > 0,
+        }
+    }
+}
+
 /// Ringkasan dibuat di latar belakang, sekali per pembacaan. Menggambar
 /// sidebar tidak perlu menyalin semua perubahan dan snapshot file.
 pub(super) struct RepoSummary {
@@ -44,6 +113,9 @@ pub(super) struct RepoSummary {
     depth: usize,
     pub(super) description: String,
     state: SummaryState,
+    counts: Counts,
+    group: Option<Counts>,
+    branch: String,
 }
 
 enum SummaryState {
@@ -65,7 +137,7 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
     {
         *occurrences.entry(repo.name()).or_insert(0) += 1;
     }
-    workspace
+    let mut rows: Vec<RepoSummary> = workspace
         .repos
         .iter()
         .map(|repo| {
@@ -76,11 +148,18 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
             {
                 name = format!("{}/{}", project_name(parent), name);
             }
+            let mut counts = Counts::default();
             let (state, description) = match &repo.state {
                 RepoState::Ready(status) => {
                     let changes = status.changed_path_count();
                     let branch = &status.branch;
                     let conflicts = status.conflicts.len();
+                    counts = Counts {
+                        changes,
+                        conflicts,
+                        ahead: branch.ahead,
+                        behind: branch.behind,
+                    };
                     let mut description = format!(
                         "{}, {} changed {}",
                         branch_label(branch),
@@ -105,7 +184,7 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                         SummaryState::Ready {
                             sync: sync_label(branch),
                             changes,
-                            warning: branch.is_detached() || conflicts > 0,
+                            warning: branch.is_detached(),
                         },
                         description,
                     )
@@ -116,6 +195,12 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                 RepoState::Failed(error) => (SummaryState::Failed, error.to_string()),
             };
             RepoSummary {
+                counts,
+                group: None,
+                branch: repo
+                    .status()
+                    .map(|s| branch_label(&s.branch))
+                    .unwrap_or_default(),
                 path: repo.path.clone(),
                 name,
                 depth: repo.depth,
@@ -123,10 +208,127 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                 state,
             }
         })
-        .collect()
+        .collect();
+    let mut root = 0;
+    for i in 0..rows.len() {
+        if rows[i].depth == 0 {
+            root = i;
+            continue;
+        }
+        let counts = rows[i].counts;
+        let parent = &mut rows[root];
+        let group = parent.group.get_or_insert(parent.counts);
+        group.add(counts);
+    }
+    rows.into()
 }
 
 impl Gitok {
+    pub(super) fn clear_repo_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.repo_query
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.show_filters = false;
+        self.sidebar_filter = Filter::All;
+        self.repositories_place = Default::default();
+        cx.notify();
+    }
+
+    fn sidebar_rows(&self, cx: &App) -> Vec<Row> {
+        let query = self.repo_query.read(cx).value().trim().to_lowercase();
+        self.sidebar
+            .rows(&self.project.summaries, &query, self.sidebar_filter)
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn sidebar_conflicts(&self, path: &Path) -> Option<(usize, usize)> {
+        let rows = &self.project.summaries;
+        let i = rows.iter().position(|r| r.path == path)?;
+        let root = rows[..=i].iter().rfind(|r| r.depth == 0)?;
+        Some((
+            rows[i].counts.conflicts,
+            root.group.unwrap_or(root.counts).conflicts,
+        ))
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn visible_repos(&self, cx: &App) -> Vec<usize> {
+        self.sidebar_rows(cx)
+            .iter()
+            .filter_map(Row::index)
+            .collect()
+    }
+
+    pub(super) fn sidebar_index(&self, repo: &Path, cx: &App) -> Option<usize> {
+        self.sidebar_rows(cx).iter().position(|row| {
+            row.index()
+                .is_some_and(|ix| self.project.summaries[ix].path == repo)
+        })
+    }
+
+    pub(super) fn select_first_result(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((row, ix)) = self
+            .sidebar_rows(cx)
+            .iter()
+            .enumerate()
+            .find_map(|(row, item)| Some((row, item.index()?)))
+        {
+            self.select(self.project.summaries[ix].path.clone(), window, cx);
+            self.repositories_place.go_to(row, window, cx);
+        }
+    }
+
+    fn repo_filters(&self, cx: &Context<Self>) -> impl IntoElement {
+        let filters = [
+            ("All", Filter::All),
+            ("Changed", Filter::Changed),
+            ("Conflicts", Filter::Conflicts),
+            ("Unpushed", Filter::Unpushed),
+            ("Behind", Filter::Behind),
+        ];
+        v_flex()
+            .flex_none()
+            .gap_1()
+            .pb_1()
+            .child(
+                Input::new(&self.repo_query)
+                    .small()
+                    .aria_label("Find repository"),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(filters.map(|(name, value)| {
+                        crate::components::choice(name, self.sidebar_filter == value, cx).on_click(
+                            cx.listener(move |app, _, _, cx| {
+                                app.sidebar_filter = value;
+                                app.repositories_place = Default::default();
+                                cx.notify();
+                            }),
+                        )
+                    })),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(
+                        button("add-to-sidebar", "Add Repository…", true, cx).on_click(
+                            cx.listener(|app, _, window, cx| app.add_repository(window, cx)),
+                        ),
+                    )
+                    .child(
+                        button("new-group", "New Group…", true, cx).on_click(cx.listener(
+                            |app, _, window, cx| {
+                                if let Some(repo) = app.navigation.repo().cloned() {
+                                    app.new_group(&repo, window, cx);
+                                }
+                            },
+                        )),
+                    ),
+            )
+    }
+
     pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let marker = self
             .update
@@ -144,7 +346,53 @@ impl Gitok {
             .on_action(cx.listener(|this, _: &SelectPrevious, window, cx| {
                 this.step_repository(false, window, cx);
             }))
-            .child(brand(cx))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(brand(cx))
+                    .when(self.project.workspace().is_some(), |bar| {
+                        bar.child(
+                            icon_button(
+                                "dashboard",
+                                IconName::LayoutDashboard,
+                                "Repository Dashboard",
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                |app, _, window, cx| {
+                                    app.dashboard(window, cx);
+                                },
+                            )),
+                        )
+                    })
+                    .child(
+                        icon_button(
+                            "filter-repos",
+                            if self.show_filters {
+                                IconName::X
+                            } else {
+                                IconName::Search
+                            },
+                            if self.show_filters {
+                                "Clear repository filters"
+                            } else {
+                                "Find and filter repositories"
+                            },
+                            cx,
+                        )
+                        .on_click(cx.listener(|app, _, window, cx| {
+                            if app.show_filters {
+                                app.clear_repo_filters(window, cx);
+                                app.focus.focus(window, cx);
+                            } else {
+                                app.show_filters = true;
+                                window.focus(&app.repo_query.focus_handle(cx), cx);
+                                cx.notify();
+                            }
+                        })),
+                    ),
+            )
+            .when(self.show_filters, |bar| bar.child(self.repo_filters(cx)))
             .child(
                 div()
                     .relative()
@@ -158,6 +406,7 @@ impl Gitok {
                     .child(scrollbar(&self.repositories_place.scroll)),
             )
             .children(self.render_other_jobs(cx))
+            .children(self.discovery_row(cx))
             .children(self.render_batches(cx))
             .children(marker)
             .child(self.render_project(cx))
@@ -211,7 +460,7 @@ impl Gitok {
                         v_flex()
                             .min_w_0()
                             .text_size(theme::COMPACT)
-                            .child(div().truncate().child(name))
+                            .child(div().line_height(theme::text(17.)).truncate().child(name))
                             .child(
                                 div()
                                     .truncate()
@@ -383,58 +632,32 @@ impl Gitok {
             return None;
         }
         let project = workspace.root().path.clone();
-        let push_project = project.clone();
         let mut buttons = Vec::new();
-        if self.operations.pushing_all().is_none() {
-            let targets = self.push_all_targets();
-            if !targets.is_empty() {
-                let blocked = self.push_all_refusal(&targets);
-                let order = targets.iter().map(|(repo, _)| self.repo_name(repo));
-                let tip = match blocked {
-                    Some((repo, reason)) => {
-                        format!("Push all. {}: {reason}", self.repo_name(repo))
-                    }
-                    None => format!(
-                        "Push all. {} repositories, submodules first: {}",
-                        targets.len(),
-                        order.collect::<Vec<_>>().join(", then ")
-                    ),
-                };
-                let button = icon_button("push-all", IconName::ArrowUp, tip, cx).when(
-                    blocked.is_none(),
-                    |this| {
-                        this.on_click(cx.listener(move |this, _, window, cx| {
-                            this.push_all(&push_project, window, cx)
+        for (batch, id, icon, tip, available) in [
+            (
+                Batch::Push,
+                "push-all",
+                IconName::ArrowUp,
+                "Review push targets (submodules first)",
+                self.operations.pushing_all().is_none() && !self.push_all_targets().is_empty(),
+            ),
+            (
+                Batch::Fetch,
+                "fetch-all",
+                IconName::ArrowDown,
+                "Review fetch targets",
+                self.operations.fetching_all().is_none() && !self.fetch_all_targets().is_empty(),
+            ),
+        ] {
+            if available {
+                let root = project.clone();
+                buttons.push(
+                    icon_button(id, icon, tip, cx)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.review_targets(&root, batch, window, cx)
                         }))
-                    },
+                        .into_any_element(),
                 );
-                buttons.push(button.into_any_element());
-            }
-        }
-        if self.operations.fetching_all().is_none() {
-            let targets = self.fetch_all_targets();
-            if !targets.is_empty() {
-                let blocked = self.fetch_all_refusal(&targets);
-                let order = targets.iter().map(|repo| self.repo_name(repo));
-                let tip = match blocked {
-                    Some((repo, reason)) => {
-                        format!("Fetch all. {}: {reason}", self.repo_name(repo))
-                    }
-                    None => format!(
-                        "Fetch all. {} repositories, one by one: {}",
-                        targets.len(),
-                        order.collect::<Vec<_>>().join(", then ")
-                    ),
-                };
-                let button = icon_button("fetch-all", IconName::ArrowDown, tip, cx).when(
-                    blocked.is_none(),
-                    |this| {
-                        this.on_click(cx.listener(move |this, _, window, cx| {
-                            this.fetch_all(&project, window, cx)
-                        }))
-                    },
-                );
-                buttons.push(button.into_any_element());
             }
         }
         // Setiap repo yang sudah terbaca bisa diberi pesan.
@@ -490,35 +713,123 @@ impl Gitok {
         let selected = self.navigation.repo().cloned();
         let owner = cx.entity().downgrade();
         let place = self.repositories_place.clone();
+        let visible = self.sidebar_rows(cx);
+        if visible.is_empty() && self.show_filters {
+            return div()
+                .p_2()
+                .text_sm()
+                .child("No matching repositories")
+                .into_any_element();
+        }
+        let folds = self.sidebar.folded.clone();
+        let labels = self.sidebar.labels.clone();
+        let groups = self.sidebar.groups.clone();
+        let filtering = self.sidebar_filter != Filter::All
+            || !self.repo_query.read(cx).value().trim().is_empty();
         let busy = repos
             .iter()
             .map(|repo| Some(self.operations.shown(&repo.path)?.0.progress()))
             .collect::<Vec<_>>();
-        uniform_list("repositories", repos.len(), move |range, _, cx| {
+        uniform_list("repositories", visible.len(), move |range, _, cx| {
             range
                 .map(|ix| {
-                    let repo = &repos[ix];
+                    let row = &visible[ix];
+                    let Some(index) = row.index() else {
+                        let Row::Group(id, counts) = row else {
+                            unreachable!()
+                        };
+                        let group = &groups[*id];
+                        let name = group.name.clone();
+                        let label = counts.status_line();
+                        let owner = owner.clone();
+                        let group_row = ringed(h_flex().id(ix))
+                            .h(theme::text(40.))
+                            .px_2()
+                            .gap_1()
+                            .pressable(
+                                format!("{} {label}, {} conflicts", group.name, counts.conflicts),
+                                cx,
+                            )
+                            .child(
+                                Icon::new(if group.closed {
+                                    IconName::ChevronRight
+                                } else {
+                                    IconName::ChevronDown
+                                })
+                                .xsmall(),
+                            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_size(theme::SMALL)
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(name.clone()),
+                                    )
+                                    .child(div().truncate().text_size(theme::TINY).child(label)),
+                            )
+                            .children(counts.conflict_badge(cx))
+                            .track_focus(&place.rows.of(ix, cx));
+                        let item = draggable(group_row, Drag::Group(name.clone()), &owner)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |app, cx| {
+                                    app.edit_sidebar(
+                                        |layout| {
+                                            if let Some(group) =
+                                                layout.groups.iter_mut().find(|g| g.name == name)
+                                            {
+                                                group.closed = !group.closed;
+                                            }
+                                        },
+                                        cx,
+                                    )
+                                });
+                            });
+                        return div().pb(px(2.)).child(item);
+                    };
+                    let repo = &repos[index];
                     let path = repo.path.clone();
                     let owner = owner.clone();
+                    let menu = MenuTarget::Repo(path.clone()).menu(&owner);
                     let item = repo_item(
                         ix,
                         repo,
-                        busy[ix].as_deref(),
+                        labels.get(&path).copied(),
+                        busy[index].as_deref(),
                         selected.as_ref() == Some(&path),
+                        (!filtering && repo.group.is_some() && !matches!(row, Row::Pin(_)))
+                            .then(|| (folds.contains(&path), owner.clone())),
                         cx,
                     )
-                    .track_focus(&place.rows.of(ix, cx))
-                    .on_click(move |_, window, cx| {
+                    .track_focus(&place.rows.of(ix, cx));
+                    let item = if matches!(row, Row::Pin(_)) {
+                        draggable(item.child("★"), Drag::Pin(path.clone()), &owner)
+                    } else if repo.depth == 0 && !filtering {
+                        draggable(item, Drag::Root(path.clone()), &owner)
+                    } else {
+                        item
+                    };
+                    let item = item.on_click(move |_, window, cx| {
                         let _ = owner.update(cx, |this, cx| this.select(path.clone(), window, cx));
                     });
+                    #[cfg(not(feature = "production"))]
+                    let item = if ix == 0 {
+                        super::flows::measure(item, 0)
+                    } else {
+                        item
+                    };
                     // Celah antarbaris ikut tinggi baris, karena semua baris
                     // di uniform_list harus setinggi yang pertama.
-                    div().pb(px(2.)).child(item)
+                    div().pb(px(2.)).child(item.context_menu(menu))
                 })
                 .collect()
         })
         .size_full()
         .track_scroll(&self.repositories_place.scroll)
+        .into_any_element()
     }
 
     /// Pindah ke repo di bawah atau di atas yang sedang ditampilkan.
@@ -528,16 +839,18 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(workspace) = self.project.workspace() else {
-            return;
-        };
-        let repos = &workspace.repos;
-        let shown = repos
-            .iter()
-            .position(|repo| self.navigation.repo() == Some(&repo.path));
-        if let Some(ix) = step(shown, repos.len(), forward) {
-            let path = repos[ix].path.clone();
-            self.select(path, window, cx);
+        let repos = &self.project.summaries;
+        let visible = self.sidebar_rows(cx);
+        let shown = self.repositories_place.rows.focused(window).or_else(|| {
+            visible.iter().position(|row| {
+                row.index()
+                    .is_some_and(|i| self.navigation.repo() == Some(&repos[i].path))
+            })
+        });
+        if let Some(ix) = step(shown, visible.len(), forward) {
+            if let Some(index) = visible[ix].index() {
+                self.select(repos[index].path.clone(), window, cx);
+            }
             self.repositories_place.go_to(ix, window, cx);
         }
     }
@@ -604,7 +917,7 @@ impl Gitok {
                         icon_button(
                             "palette",
                             IconName::Search,
-                            shortcuts::with_key("Command Palette", shortcuts::PALETTE),
+                            shortcuts::with_key("Command Palette", &shortcuts::OpenPalette, cx),
                             cx,
                         )
                         .on_click(cx.listener(|this, _, window, cx| this.open_palette(window, cx))),
@@ -613,7 +926,7 @@ impl Gitok {
                         icon_button(
                             "settings",
                             IconName::Settings,
-                            shortcuts::with_key("Settings", shortcuts::SETTINGS),
+                            shortcuts::with_key("Settings", &shortcuts::OpenSettings, cx),
                             cx,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
@@ -653,7 +966,7 @@ fn brand(cx: &App) -> impl IntoElement {
                 .justify_center()
                 .child(
                     Icon::new(IconName::GitBranch)
-                        .size(px(14.))
+                        .size(theme::ROW_ICON)
                         .text_color(theme.primary_foreground),
                 ),
         )
@@ -682,19 +995,60 @@ fn brand(cx: &App) -> impl IntoElement {
         )
 }
 
+impl gpui_kit::Render for Drag {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let name = match self {
+            Drag::Group(name) => name.clone(),
+            Drag::Pin(path) | Drag::Root(path) => project_name(path),
+        };
+        div().p_2().bg(cx.theme().background).child(name)
+    }
+}
+
+fn draggable(
+    row: gpui_kit::Stateful<gpui_kit::Div>,
+    target: Drag,
+    owner: &gpui_kit::WeakEntity<Gitok>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    use gpui_kit::AppContext as _;
+    let owner = owner.clone();
+    row.on_drag(target.clone(), |source, _, _, cx| {
+        cx.new(|_| source.clone())
+    })
+    .on_drop(move |source: &Drag, _, cx| {
+        let _ = owner.update(cx, |app, cx| {
+            let summaries = app.project.summaries.clone();
+            app.edit_sidebar(|layout| layout.move_item(source, &target, &summaries), cx);
+        });
+    })
+}
+
 fn repo_item(
     ix: usize,
     repo: &RepoSummary,
+    label: Option<layout::Label>,
     progress: Option<&str>,
     active: bool,
+    fold: Option<(bool, gpui_kit::WeakEntity<Gitok>)>,
     cx: &App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let theme = cx.theme();
     let name = repo.name.clone();
     let dim = theme.muted_foreground;
-    let description = progress.unwrap_or(&repo.description);
+    let show_extra_icon = fold.is_some();
+    let collapsed = fold.as_ref().is_some_and(|(closed, _)| *closed);
+    let detail = if collapsed && let Some(group) = repo.group {
+        format!(
+            "Group · {} changes · {} conflicts · ↓{} ↑{}",
+            group.changes, group.conflicts, group.behind, group.ahead
+        )
+    } else {
+        repo.description.clone()
+    };
+    let description = progress.unwrap_or(&detail);
     let state = match &repo.state {
         _ if progress.is_some() => Spinner::new().xsmall().into_any_element(),
+        _ if collapsed => div().into_any_element(),
         SummaryState::Ready {
             sync,
             changes,
@@ -720,7 +1074,7 @@ fn repo_item(
     let glow =
         Glow::new(theme.muted, theme.secondary_active).selected(active.then_some(theme.border));
     let item = ringed(h_flex().id(ix))
-        .h(px(ROW))
+        .h(theme::text(40.))
         // Bersama tempat cincin fokus, 8 px di kedua sisi.
         .pr(px(6.))
         .pl(px(6. + 12. * repo.depth as f32))
@@ -732,16 +1086,79 @@ fn repo_item(
         .pressable(format!("{name}, {description}"), cx)
         .aria_selected(active)
         .child(glow)
-        .child(
+        .child(if let Some((closed, owner)) = fold {
+            let root = repo.path.clone();
+            icon_button(
+                "fold-group",
+                if closed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                },
+                if closed {
+                    "Expand repository group"
+                } else {
+                    "Collapse repository group"
+                },
+                cx,
+            )
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                let _ = owner.update(cx, |app, cx| {
+                    app.edit_sidebar(
+                        |layout| {
+                            if !layout.folded.remove(&root) {
+                                layout.folded.insert(root.clone());
+                            }
+                        },
+                        cx,
+                    );
+                });
+            })
+            .into_any_element()
+        } else if let Some(label) = label {
+            label.icon(cx).into_any_element()
+        } else {
             Icon::new(if repo.depth == 0 {
                 IconName::FolderGit2
             } else {
                 IconName::Package
             })
-            .size(px(14.))
-            .text_color(if active { theme.info } else { dim }),
+            .size(theme::ROW_ICON)
+            .text_color(if active { theme.info } else { dim })
+            .into_any_element()
+        })
+        .children(
+            label
+                .filter(|_| show_extra_icon)
+                .map(|label| label.icon(cx)),
         )
-        .child(div().flex_1().min_w_0().truncate().child(name))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(div().line_height(theme::text(17.)).truncate().child(name))
+                .child(
+                    div()
+                        .text_size(theme::TINY)
+                        .text_color(dim)
+                        .truncate()
+                        .line_height(theme::text(14.))
+                        .child(if collapsed {
+                            repo.group.unwrap().status_line()
+                        } else {
+                            repo.branch.clone()
+                        }),
+                ),
+        )
+        .children(
+            if collapsed {
+                repo.group.unwrap()
+            } else {
+                repo.counts
+            }
+            .conflict_badge(cx),
+        )
         .child(
             div()
                 .flex_none()

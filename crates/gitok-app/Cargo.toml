@@ -22,7 +22,8 @@ harness = false
 
 [dependencies]
 gitok-core.workspace = true
-gpui-kit.workspace = true
+jiff.workspace = true
+gpui-kit = { workspace = true, features = ["syntect"] }
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true

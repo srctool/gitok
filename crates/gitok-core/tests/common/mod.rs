@@ -68,6 +68,7 @@ pub fn push(dir: &Path) -> Result<(), GitError> {
     let target = target.unwrap_or(PushTarget {
         branch: String::new(),
         commit: String::new(),
+        push_config: Default::default(),
     });
     gitok_core::push(dir, &target, &Cancel::default())
 }

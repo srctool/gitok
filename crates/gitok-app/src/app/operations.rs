@@ -30,6 +30,9 @@ impl Gitok {
     /// Alasan semua tindakan golongan `kind` belum bisa dilakukan di `repo`,
     /// menurut yang sedang berjalan dan keadaan repo yang terakhir dibaca.
     pub(super) fn refusal(&self, repo: &Path, kind: Kind) -> Option<&'static str> {
+        if !self.git_ready() {
+            return Some("Check Git before continuing");
+        }
         self.operations.refusal(repo, kind).or_else(|| {
             match &self.project.workspace()?.find(repo)?.state {
                 RepoState::Ready(status) => rules::blocked(status, kind),
@@ -43,6 +46,27 @@ impl Gitok {
     /// Alasan `action` ini belum bisa dilakukan di `repo`. Dipakai oleh tombol,
     /// pintasan keyboard, dan [`Self::act`], supaya ketiganya selalu sama.
     pub(super) fn refusal_of(&self, repo: &Path, action: &Action) -> Option<&'static str> {
+        if let Some(reason) = self.git_requirement(action) {
+            return Some(reason);
+        }
+        if self
+            .navigation
+            .repo()
+            .is_some_and(|current| current == repo)
+            && let Some(file) = &self.navigation.tab().file
+            && file.reviewing()
+            && match action {
+                Action::Stage(files) | Action::Unstage(files) | Action::Discard(files) => {
+                    files.iter().any(|c| c.path == file.change.path)
+                }
+                Action::StageHunk(c, _) | Action::UnstageHunk(c, _) | Action::DiscardHunk(c, _) => {
+                    c.path == file.change.path
+                }
+                _ => false,
+            }
+        {
+            return Some("Restore the original diff before staging or discarding this file");
+        }
         self.refusal(repo, action.kind()).or_else(|| {
             let status = self.project.workspace()?.find(repo)?.status()?;
             let is_shown = self.navigation.repo().is_some_and(|shown| shown == repo);
@@ -118,9 +142,20 @@ impl Gitok {
                 }
                 // Saat itulah keterangan prosesnya muncul, bila masih berjalan.
                 let _redraw = this.update(cx, |_, cx| redraw_after(job.quiet_left(), cx));
+                let branch = this
+                    .read_with(cx, |app, _| {
+                        app.project
+                            .workspace()?
+                            .find(&job.repo)?
+                            .status()
+                            .map(|s| super::repositories::branch_label(&s.branch))
+                    })
+                    .ok()
+                    .flatten();
                 let running = job.clone();
                 let result = cx.background_spawn(async move { running.run() }).await;
                 let finished = this.update_in(cx, |this, window, cx| {
+                    this.activity.record(&job, branch, &result);
                     this.finish(&lane, &job, result, window, cx);
                 });
                 if finished.is_err() {
@@ -141,6 +176,17 @@ impl Gitok {
     ) {
         let repo = &job.repo;
         let finished = self.operations.finish(lane, Ending::from(&result));
+        if let Err(error) = &result {
+            self.git_lost(error, window, cx);
+        }
+        if finished.turn.is_some() {
+            self.target_result(
+                job,
+                result.as_ref().err().map(ToString::to_string),
+                finished.then.is_some(),
+                cx,
+            );
+        }
         if let Action::SmartSync(plan, index) = &job.action {
             let failed = result.is_err();
             if !failed && matches!(plan.steps[*index], gitok_core::SyncStep::Push { .. }) {
@@ -173,6 +219,17 @@ impl Gitok {
                 || self.project.workspace().is_none() && self.project.is_reading())
         {
             self.refresh(window, cx);
+        }
+        if let Action::Resolve(conflict, _) = &job.action {
+            self.finish_resolution(
+                conflict,
+                result.as_ref().err().map(ToString::to_string),
+                window,
+                cx,
+            );
+        }
+        if job.action.kind() == Kind::Replay && self.navigation.repo() == Some(repo) {
+            self.show_page(super::navigation::Page::Changes, cx);
         }
         if job.action.kind() == Kind::Rewrite {
             self.finish_review(
@@ -214,6 +271,14 @@ impl Gitok {
                 Some(MERGE_CONFLICTS.to_owned())
             }
             Ok(Outcome::Merge(_)) => None,
+            Err(error @ gitok_core::GitError::Failed(_)) => {
+                kind = notice::Kind::Operation {
+                    repo: repo.clone(),
+                    step: job.action.name(),
+                    expanded: false,
+                };
+                Some(gitok_core::redact_diagnostic(&error.to_string()))
+            }
             Err(error) => Some(error.to_string()),
         };
         let left = [
@@ -531,58 +596,8 @@ impl Gitok {
             .find_map(|repo| Some((repo.as_path(), self.refusal_of(repo, &Action::Fetch)?)))
     }
 
-    pub(super) fn push_all(&mut self, project: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        // Tombol bisa berasal dari gambar sebelum pengguna berpindah.
-        if !self.is_open_now(project) || self.operations.pushing_all().is_some() {
-            return;
-        }
-        let targets = self.push_all_targets();
-        if let Some((repo, reason)) = self.push_all_refusal(&targets) {
-            // Klik kedua sebelum tombolnya sempat dimatikan bukan kesalahan.
-            if !self.operations.is_outdated(repo, Kind::Push) {
-                self.report(repo, format!("{reason}."));
-                cx.notify();
-            }
-            return;
-        }
-        if let Some((repo, action)) = self.operations.push_all(targets) {
-            self.clear_news();
-            self.forget_batch_failure(project, Batch::Push);
-            let lane = self.operations.enqueue(Job::batch(project, repo, action));
-            self.work(lane, window, cx);
-        }
-    }
-
-    /// Ambil semua repo workspace satu per satu.
-    pub(super) fn fetch_all(
-        &mut self,
-        project: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Tombol bisa berasal dari gambar sebelum pengguna berpindah.
-        if !self.is_open_now(project) || self.operations.fetching_all().is_some() {
-            return;
-        }
-        let repos = self.fetch_all_targets();
-        if let Some((repo, reason)) = self.fetch_all_refusal(&repos) {
-            // Klik kedua sebelum tombolnya sempat dimatikan bukan kesalahan.
-            if !self.operations.is_outdated(repo, Kind::Fetch) {
-                self.report(repo, format!("{reason}."));
-                cx.notify();
-            }
-            return;
-        }
-        if let Some((repo, action)) = self.operations.start_fetch_all(repos) {
-            self.clear_news();
-            self.forget_batch_failure(project, Batch::Fetch);
-            let lane = self.operations.enqueue(Job::batch(project, repo, action));
-            self.work(lane, window, cx);
-        }
-    }
-
     /// Buang keterangan kegagalannya bila aksi massalnya diulang.
-    fn forget_batch_failure(&mut self, project: &Path, batch: Batch) {
+    pub(super) fn forget_batch_failure(&mut self, project: &Path, batch: Batch) {
         if self
             .batch_failure
             .as_ref()

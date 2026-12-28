@@ -24,6 +24,8 @@ pub(crate) enum Scheme {
     System,
     Light,
     Dark,
+    Paper,
+    Midnight,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,13 +61,108 @@ impl Panel {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub(crate) struct MessageStyle {
+    pub indonesian: bool,
+    pub conventional: bool,
+    pub instructions: String,
+    programs: std::collections::BTreeMap<String, PathBuf>,
+}
+
+impl MessageStyle {
+    pub fn program(&self, agent: Agent) -> Option<PathBuf> {
+        self.programs
+            .get(agent.id())
+            .filter(|p| p.is_absolute())
+            .cloned()
+    }
+
+    pub fn set_program(&mut self, agent: Agent, path: &str) -> Result<(), String> {
+        if path.is_empty() {
+            self.programs.remove(agent.id());
+        } else {
+            let path = Path::new(path);
+            if !path.is_absolute() || !path.is_file() {
+                return Err(
+                    "Enter the absolute path to the agent executable or leave it empty for PATH."
+                        .into(),
+                );
+            }
+            self.programs.insert(agent.id().into(), path.to_owned());
+        }
+        Ok(())
+    }
+
+    pub fn prompt(&self, changes: &str) -> String {
+        let language = if self.indonesian {
+            "Indonesian"
+        } else {
+            "English"
+        };
+        let style = if self.conventional {
+            "Follow Conventional Commits."
+        } else {
+            "Use a plain subject."
+        };
+        format!(
+            "Write in {language}. {style}\n{}\n\n{changes}",
+            self.instructions.trim()
+        )
+    }
+
+    pub fn local(&self, changes: &[gitok_core::Change], default: String) -> String {
+        let mut message = if self.indonesian {
+            if let [file] = changes {
+                let verb = match file.kind {
+                    gitok_core::ChangeKind::Added => "Tambah",
+                    gitok_core::ChangeKind::Deleted => "Hapus",
+                    gitok_core::ChangeKind::Renamed => "Ganti nama menjadi",
+                    _ => "Perbarui",
+                };
+                format!("{verb} {}", file.path.display())
+            } else {
+                format!("Perbarui {} file", changes.len())
+            }
+        } else {
+            default
+        };
+        if self.indonesian {
+            message = message.replace(['\r', '\n'], " ");
+        }
+        if self.conventional {
+            let kind = if changes.iter().all(|c| {
+                c.path
+                    .extension()
+                    .is_some_and(|ext| ext == "md" || ext == "rst" || ext == "adoc")
+            }) {
+                "docs"
+            } else if changes
+                .iter()
+                .all(|c| c.path.iter().any(|p| p == "tests" || p == "test"))
+            {
+                "test"
+            } else {
+                "chore"
+            };
+            format!("{kind}: {message}")
+        } else {
+            message
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Content {
+    github_cli: Option<PathBuf>,
+    github_sources: std::collections::BTreeMap<PathBuf, (String, String)>,
     appearance: Appearance,
     sidebar_width: Option<f32>,
     files_width: Option<f32>,
     split_diff: bool,
+    reviews: Vec<Review>,
     /// [`Agent::id`]; `None` berarti tanpa AI.
     agent: Option<String>,
+    messages: MessageStyle,
     /// Bila tidak, preferensi sistem yang berlaku.
     reduce_motion: bool,
     /// Dalam menit; `None` berarti dimatikan.
@@ -82,6 +179,69 @@ struct Content {
     /// Milik versi Gitok lain. Disimpan kembali apa adanya.
     #[serde(flatten)]
     others: Map<String, Value>,
+}
+
+/// Penanda lokal tanpa isi patch. Urutan dari paling lama ditandai.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Review {
+    pub repo: PathBuf,
+    pub path: PathBuf,
+    pub source: String,
+    pub base: String,
+    pub target: String,
+    pub stamp: String,
+    pub line: usize,
+    pub original: bool,
+}
+
+impl Review {
+    fn same_file(&self, other: &Self) -> bool {
+        self.repo == other.repo && self.path == other.path && self.source == other.source
+    }
+    fn same_scope(&self, other: &Self) -> bool {
+        self.same_file(other) && self.base == other.base && self.target == other.target
+    }
+}
+
+pub(crate) enum ReviewState<'a> {
+    Reviewed(&'a Review),
+    Changed,
+    DifferentScope,
+    New,
+}
+
+impl Settings {
+    pub(crate) fn review(&self, key: &Review) -> ReviewState<'_> {
+        let mut state = ReviewState::New;
+        for mark in self
+            .content
+            .reviews
+            .iter()
+            .rev()
+            .filter(|mark| mark.same_file(key))
+        {
+            if mark.same_scope(key) {
+                return if mark.stamp == key.stamp {
+                    ReviewState::Reviewed(mark)
+                } else {
+                    ReviewState::Changed
+                };
+            }
+            state = ReviewState::DifferentScope;
+        }
+        state
+    }
+
+    pub(crate) fn toggle_review(&mut self, key: Review) -> Result<(), String> {
+        let mut content = self.content.clone();
+        content.reviews.retain(|mark| !mark.same_scope(&key));
+        if !matches!(self.review(&key), ReviewState::Reviewed(_)) {
+            content.reviews.push(key);
+            let excess = content.reviews.len().saturating_sub(1000);
+            content.reviews.drain(..excess);
+        }
+        self.save(content)
+    }
 }
 
 /// Cara pull menggabungkan commit remote.
@@ -128,6 +288,33 @@ impl Settings {
         (Self { folder, content }, problem)
     }
 
+    pub(crate) fn github_cli(&self) -> Option<&Path> {
+        self.content.github_cli.as_deref()
+    }
+    pub(crate) fn set_github_cli(&mut self, github_cli: Option<PathBuf>) -> Result<(), String> {
+        self.save(Content {
+            github_cli,
+            ..self.content.clone()
+        })
+    }
+    pub(crate) fn github_source(&self, path: &Path) -> Option<&(String, String)> {
+        self.content.github_sources.get(path)
+    }
+
+    pub(crate) fn set_github_source(
+        &mut self,
+        path: &Path,
+        remote: &gitok_core::RemoteEntry,
+    ) -> Result<(), String> {
+        let slug = remote
+            .github_repository()
+            .ok_or("Choose a GitHub repository.")?;
+        let mut next = self.content.clone();
+        next.github_sources
+            .insert(path.to_owned(), (remote.name.clone(), slug));
+        self.save(next)
+    }
+
     pub(crate) fn appearance(&self) -> Appearance {
         self.content.appearance
     }
@@ -170,6 +357,16 @@ impl Settings {
 
     /// Yang menulis pesan untuk Auto Commit; `None` berarti tanpa AI. Agent
     /// yang tidak dikenal versi ini juga dianggap tanpa AI.
+    pub(crate) fn messages(&self) -> &MessageStyle {
+        &self.content.messages
+    }
+    pub(crate) fn set_messages(&mut self, messages: MessageStyle) -> Result<(), String> {
+        self.save(Content {
+            messages,
+            ..self.content.clone()
+        })
+    }
+
     pub(crate) fn agent(&self) -> Option<Agent> {
         let id = self.content.agent.as_deref()?;
         Agent::ALL.into_iter().find(|agent| agent.id() == id)
@@ -307,6 +504,104 @@ mod tests {
 
     fn load(folder: &Path) -> (Settings, Option<String>) {
         Settings::load(Some(folder.to_owned()))
+    }
+
+    #[test]
+    fn github_source_is_local_to_one_repo_and_does_not_store_credentials() {
+        let temp = tempfile::tempdir().unwrap();
+        let load = || Settings::load(Some(temp.path().into())).0;
+        let mut settings = load();
+        let path = Path::new("work");
+        let remote = |name: &str, url: &str| gitok_core::RemoteEntry {
+            name: name.into(),
+            fetch: url.into(),
+            push: None,
+        };
+        settings
+            .set_github_source(
+                path,
+                &remote("origin", "https://secret@github.com/user/fork.git"),
+            )
+            .unwrap();
+        assert_eq!(load().github_source(path).unwrap().1, "user/fork");
+        assert!(
+            !std::fs::read_to_string(temp.path().join(FILE))
+                .unwrap()
+                .contains("secret")
+        );
+        settings
+            .set_github_source(path, &remote("upstream", "git@github.com:org/app.git"))
+            .unwrap();
+        assert_eq!(load().github_source(path).unwrap().1, "org/app");
+        assert!(load().github_source(Path::new("personal")).is_none());
+    }
+
+    #[test]
+    fn review_scope_position_and_independent_file_changes_survive_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut settings, _) = load(dir.path());
+        let key = |i| Review {
+            repo: "repo".into(),
+            path: format!("{i}.rs").into(),
+            source: "changes".into(),
+            base: "initial".into(),
+            target: String::new(),
+            stamp: "before".into(),
+            line: 45,
+            original: false,
+        };
+        for i in 0..20 {
+            settings.toggle_review(key(i)).unwrap();
+        }
+        let (mut settings, error) = load(dir.path());
+        assert!(error.is_none());
+        for i in 0..20 {
+            let mut file = key(i);
+            if i == 7 {
+                file.stamp = "edited".into();
+                assert!(matches!(settings.review(&file), ReviewState::Changed));
+                settings.toggle_review(file.clone()).unwrap();
+            }
+            assert!(matches!(settings.review(&file),ReviewState::Reviewed(mark) if mark.line==45));
+        }
+        let mut another = key(3);
+        another.base = "another".into();
+        assert!(matches!(
+            settings.review(&another),
+            ReviewState::DifferentScope
+        ));
+        settings.toggle_review(another.clone()).unwrap();
+        settings.toggle_review(another).unwrap();
+        assert!(matches!(settings.review(&key(3)), ReviewState::Reviewed(_)));
+    }
+
+    #[test]
+    fn agent_paths_are_separate_and_instructions_precede_the_diff() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let path = std::env::current_exe().unwrap();
+        let mut style = MessageStyle {
+            conventional: true,
+            indonesian: true,
+            instructions: "Keep the scope".into(),
+            ..Default::default()
+        };
+        assert!(style.set_program(Agent::Claude, "relative").is_err());
+        style
+            .set_program(Agent::Claude, path.to_str().unwrap())
+            .unwrap();
+        load(temp.path()).0.set_messages(style.clone()).unwrap();
+        let saved = load(temp.path()).0;
+        assert_eq!(saved.messages(), &style);
+        assert_eq!(style.program(Agent::Claude), Some(path));
+        assert_eq!(style.program(Agent::Hermes), None);
+        let prompt = style.prompt("diff");
+        assert!(
+            prompt.contains("Indonesian")
+                && prompt.contains("Conventional Commits")
+                && prompt.ends_with("Keep the scope\n\ndiff")
+        );
+        style.set_program(Agent::Claude, "").unwrap();
+        assert!(style.program(Agent::Claude).is_none());
     }
 
     #[test]

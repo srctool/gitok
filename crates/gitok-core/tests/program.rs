@@ -10,6 +10,9 @@ use std::{
 
 use common::Remotes;
 
+// Pemilihan Git berlaku untuk seluruh proses tes.
+static PROGRAM: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn script(folder: &Path, name: &str, unix: &str, windows: &str) -> PathBuf {
     if cfg!(windows) {
         let program = folder.join(format!("{name}.cmd"));
@@ -31,6 +34,7 @@ fn script(folder: &Path, name: &str, unix: &str, windows: &str) -> PathBuf {
 
 #[test]
 fn every_command_uses_the_chosen_git_program() {
+    let _guard = PROGRAM.lock().unwrap();
     let remotes = Remotes::new(&["app"]);
     let (repo, _) = remotes.pair("app");
     let folder = remotes.path();
@@ -78,4 +82,80 @@ fn every_command_uses_the_chosen_git_program() {
 
     gitok_core::set_git_program(None);
     assert_eq!(gitok_core::remotes(&repo).unwrap().len(), 2);
+}
+
+#[test]
+fn probing_a_saved_path_distinguishes_missing_invalid_old_and_current_git() {
+    let dir = tempfile::tempdir().unwrap();
+    let check = |program: PathBuf| gitok_core::probe_git(Some(program), true);
+    assert!(
+        check(dir.path().join("moved"))
+            .unwrap_err()
+            .to_string()
+            .contains("no longer exists")
+    );
+    let wrong = script(
+        dir.path(),
+        "wrong",
+        "#!/bin/sh\necho hello\n",
+        "@echo hello\n",
+    );
+    assert!(check(wrong).unwrap_err().to_string().contains("is not Git"));
+    for (version, supported) in [
+        ("2.22.3", false),
+        ("2.23.0", true),
+        ("2.48.2.windows.1", true),
+    ] {
+        let file = script(
+            dir.path(),
+            version,
+            &format!("#!/bin/sh\necho git version {version}\n"),
+            &format!("@echo git version {version}\n"),
+        );
+        let result = check(file.clone()).unwrap();
+        assert_eq!(result.supports_switch, supported);
+        assert_eq!(result.path, file);
+    }
+    #[cfg(unix)]
+    {
+        let denied = dir.path().join("denied");
+        fs::write(&denied, "no execute permission").unwrap();
+        assert!(
+            check(denied)
+                .unwrap_err()
+                .to_string()
+                .contains("could not be run")
+        );
+    }
+}
+
+#[test]
+fn a_failed_index_write_keeps_the_index_and_working_file() {
+    let _guard = PROGRAM.lock().unwrap();
+    let repo = common::repository(&[("a.txt", b"initial\n")]);
+    let tools = tempfile::tempdir().unwrap();
+    common::write(repo.path(), "a.txt", "edited\n");
+    let preview = common::status(repo.path()).unstaged;
+    let index = repo.path().join(".git/index");
+    let original = fs::read(&index).unwrap();
+    for (i, reason) in ["No space left on device", "Permiso denegado"]
+        .iter()
+        .enumerate()
+    {
+        let message = format!("fatal: .git/index: {reason}");
+        let fake = script(
+            tools.path(),
+            &format!("git-{i}"),
+            &format!("#!/bin/sh\ncat >/dev/null\necho '{message}' >&2\nexit 1\n"),
+            &format!("@echo off\necho {message} >&2\nexit /b 1\n"),
+        );
+        gitok_core::set_git_program(Some(fake));
+        let result = gitok_core::stage(repo.path(), &preview);
+        gitok_core::set_git_program(None);
+        let error = result.unwrap_err().to_string();
+        assert_eq!(error, message);
+        assert_eq!(fs::read(&index).unwrap(), original);
+        assert_eq!(fs::read(repo.path().join("a.txt")).unwrap(), b"edited\n");
+        assert!(common::status(repo.path()).staged.is_empty());
+    }
 }

@@ -1,22 +1,32 @@
 //! Keadaan aplikasi. Setiap modul di bawahnya mengurus satu bagian darinya, dan
 //! hanya mereka yang bisa menyentuh isi [`Gitok`].
 
+mod activity;
+mod agent_worktree;
 mod auto_commit;
 mod branches;
 mod changes;
 mod chooser;
 mod closing;
+mod code_review;
+mod compare;
 mod compose_all;
+mod context_menu;
 mod dialog;
 mod diff;
 mod discard;
+mod discovery;
 mod drafts;
 mod fetching;
 mod file_history;
 #[cfg(not(feature = "production"))]
 pub(crate) mod flows;
+mod git_check;
+mod grouping;
 mod history;
+mod hosting;
 mod listing;
+mod message_options;
 mod navigation;
 mod notice;
 mod operations;
@@ -27,12 +37,16 @@ mod preferences;
 mod project;
 mod queue;
 mod remotes;
+mod replay;
 mod repositories;
+mod resolver;
 mod revision;
 mod rules;
 mod setup;
+mod skeleton;
 mod stashes;
 mod submodule_sync;
+mod targets;
 mod updates;
 mod watching;
 mod workspaces;
@@ -96,6 +110,8 @@ pub(crate) struct Gitok {
     remote_editing: Option<gitok_core::RemoteEntry>,
     drafts: Drafts,
     operations: Operations,
+    git_check: git_check::GitCheck,
+    activity: activity::Activity,
     /// Berjalan selama ada tindakan yang belum selesai.
     clock: Option<Task<()>>,
     /// Dialog tentang tindakan yang masih berjalan, saat pengguna mau keluar.
@@ -115,14 +131,26 @@ pub(crate) struct Gitok {
     review: Option<gpui_kit::WeakEntity<revision::Review>>,
     rename: Option<gpui_kit::WeakEntity<branches::Rename>>,
     setup: Option<gpui_kit::WeakEntity<setup::Setup>>,
+    target_dialog: Option<gpui_kit::WeakEntity<targets::Targets>>,
     sync_dialog: Option<gpui_kit::WeakEntity<submodule_sync::SyncDialog>>,
     workspace_editor: Option<gpui_kit::WeakEntity<workspaces::WorkspaceEditor>>,
+    message_dialog: Option<gpui_kit::WeakEntity<message_options::Options>>,
+    comparison_dialog: Option<gpui_kit::WeakEntity<compare::Picker>>,
+    replay_dialog: Option<gpui_kit::WeakEntity<replay::Preview>>,
+    resolver: Option<gpui_kit::WeakEntity<resolver::Resolver>>,
+    group_dialog: Option<gpui_kit::WeakEntity<grouping::Groups>>,
+    assignment: Option<gpui_kit::WeakEntity<agent_worktree::Assignment>>,
+    code_review_dialog: Option<gpui_kit::WeakEntity<code_review::CodeReview>>,
     compose_all_editor: Option<gpui_kit::WeakEntity<compose_all::ComposeAll>>,
     palette: Option<gpui_kit::WeakEntity<palette::Palette>>,
     /// Proyek dibaca ulang sendiri saat berubah dari luar.
     keeps_up: bool,
     update: Option<Version>,
     repositories_place: ListPlace,
+    repo_query: Entity<InputState>,
+    sidebar_filter: repositories::Filter,
+    show_filters: bool,
+    sidebar: repositories::Layout,
     /// Lebar daftar file di sebelah diff, juga setelah diff-nya ditutup.
     file_panels: Entity<ResizableState>,
     panes: Entity<ResizableState>,
@@ -135,17 +163,21 @@ impl Gitok {
     fn panel(&self, panel: Panel) -> gpui_kit::component::resizable::ResizablePanel {
         let (min, max) = panel.limits();
         resizable_panel()
-            .size(px(self.settings.width(panel)))
+            .size(px(self
+                .navigation
+                .width(panel)
+                .unwrap_or_else(|| self.settings.width(panel))))
             .size_range(px(min)..px(max))
     }
 
     /// Hanya simpan saat pembatas dilepas, bukan saat ukuran jendela berubah.
     fn save_width(&mut self, panel: Panel, state: &Entity<ResizableState>, cx: &mut Context<Self>) {
-        if let Some(&width) = state.read(cx).sizes().first()
-            && let Err(error) = self.settings.set_width(panel, width.into())
-        {
-            self.notice = Some(error.into());
-            cx.notify();
+        if let Some(&width) = state.read(cx).sizes().first() {
+            self.navigation.resized(panel, width.into());
+            if let Err(error) = self.settings.set_width(panel, width.into()) {
+                self.notice = Some(error.into());
+                cx.notify();
+            }
         }
     }
 
@@ -159,6 +191,7 @@ impl Gitok {
         theme::apply(settings.appearance(), window, cx);
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let repo_query = cx.new(|cx| InputState::new(window, cx).placeholder("Find repository"));
         let branch_name = cx
             .new(|cx| InputState::new(window, cx).placeholder("Find a branch, or name a new one"));
         let worktree_name =
@@ -173,6 +206,18 @@ impl Gitok {
         let panes = cx.new(|_| ResizableState::default());
         let file_panels = cx.new(|_| ResizableState::default());
         let subscriptions = vec![
+            cx.subscribe_in(
+                &repo_query,
+                window,
+                |app, _, event, window, cx| match event {
+                    InputEvent::Change => {
+                        app.repositories_place = Default::default();
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => app.select_first_result(window, cx),
+                    _ => {}
+                },
+            ),
             cx.subscribe(&panes, |this, state, _, cx| {
                 this.save_width(Panel::Sidebar, &state, cx)
             }),
@@ -259,6 +304,8 @@ impl Gitok {
             let last = projects.last().filter(|_| settings.reopens_last());
             last.map(Path::to_owned)
         });
+        let sidebar = repositories::Layout::load();
+        let sidebar_error = sidebar.as_ref().err().cloned();
         let mut this = Self {
             project: Project::default(),
             navigation: Navigation::default(),
@@ -270,6 +317,8 @@ impl Gitok {
             remote_editing: None,
             drafts: Drafts::default(),
             operations: Operations::default(),
+            git_check: Default::default(),
+            activity: activity::Activity::default(),
             clock: None,
             closing_dialog: None,
             notice: None,
@@ -284,12 +333,24 @@ impl Gitok {
             review: None,
             rename: None,
             setup: None,
+            target_dialog: None,
             sync_dialog: None,
             workspace_editor: None,
+            message_dialog: None,
+            comparison_dialog: None,
+            replay_dialog: None,
+            resolver: None,
+            group_dialog: None,
+            assignment: None,
+            code_review_dialog: None,
             compose_all_editor: None,
             keeps_up: true,
             update: None,
             repositories_place: ListPlace::default(),
+            repo_query,
+            sidebar_filter: Default::default(),
+            show_filters: false,
+            sidebar: sidebar.unwrap_or_default(),
             file_panels,
             panes,
             focus,
@@ -301,9 +362,10 @@ impl Gitok {
         } else if let Some(folder) = folder {
             this.open(folder, None, window, cx);
         }
-        let problems = [problem, unread].into_iter().flatten();
+        let problems = [problem, unread, sidebar_error].into_iter().flatten();
         let problems = problems.collect::<Vec<_>>().join("\n");
         this.notice = (!problems.is_empty()).then(|| problems.into());
+        this.probe_git(false, window, cx);
         this.look_for_projects(cx);
         this.look_for_programs(cx);
         this
@@ -364,14 +426,36 @@ impl Render for Gitok {
             .on_action(cx.listener(|this, _: &Refresh, window, cx| this.reload(window, cx)))
             // Di tab lain kotak pesannya tidak terlihat.
             .when(
-                self.navigation.page() == Page::Changes && !self.is_covered(),
+                self.navigation.page() == Page::Changes
+                    && !self.is_covered()
+                    && !self.full_screen(),
                 |this| {
                     this.on_action(
                         cx.listener(|this, _: &Commit, window, cx| this.commit(window, cx)),
                     )
                 },
             )
-            .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
+            .on_action(
+                cx.listener(|this, _: &shortcuts::PreviousVisit, window, cx| {
+                    this.revisit(false, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &shortcuts::NextVisit, window, cx| {
+                this.revisit(true, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &shortcuts::FindDiff, window, cx| this.find_diff(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &Back, window, cx| {
+                if !this.is_covered() && this.close_find(window, cx) {
+                    return;
+                }
+                if !cx.stop_active_drag(window) {
+                    this.back(cx);
+                } else {
+                    cx.notify();
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &SelectNext, window, cx| this.step_row(true, window, cx)),
             )
@@ -379,12 +463,15 @@ impl Render for Gitok {
                 this.step_row(false, window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings(cx)))
-            .child(
+            .child(if self.full_screen() {
+                self.render_full_screen(cx)
+            } else {
                 h_resizable("panes")
                     .with_state(&self.panes)
                     .child(self.panel(Panel::Sidebar).child(self.render_sidebar(cx)))
-                    .child(resizable_panel().child(self.render_page(window, cx))),
-            )
+                    .child(resizable_panel().child(self.render_page(window, cx)))
+                    .into_any_element()
+            })
             .on_drag_move(outside::notice_drag)
             .on_drop(cx.listener(|this, dropped, window, cx| {
                 this.open_dropped(dropped, window, cx);

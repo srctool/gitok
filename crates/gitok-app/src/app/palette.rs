@@ -40,9 +40,12 @@ enum Choice {
     Find(Mode),
     Open,
     Projects,
+    Dashboard,
+    Activity,
     Settings,
     Refresh,
     Page(Page),
+    Visit(bool),
     Git(Box<Action>),
     ToggleAll(Area),
     Review(Edit),
@@ -57,7 +60,7 @@ enum Choice {
 struct Entry {
     label: String,
     detail: String,
-    key: Option<&'static str>,
+    key: Option<&'static dyn gpui_kit::Action>,
     blocked: Option<&'static str>,
     choice: Choice,
 }
@@ -73,7 +76,7 @@ impl Entry {
         }
     }
 
-    fn key(mut self, key: &'static str) -> Self {
+    fn key(mut self, key: &'static dyn gpui_kit::Action) -> Self {
         self.key = Some(key);
         self
     }
@@ -88,13 +91,13 @@ impl Entry {
         self
     }
 
-    fn item(&self) -> CommandItem {
+    fn item(&self, cx: &App) -> CommandItem {
         let label = self.label.clone();
         let detail = self
             .blocked
             .map(str::to_owned)
             .unwrap_or_else(|| self.detail.clone());
-        let key = self.key.map(shortcuts::label);
+        let key = self.key.and_then(|action| shortcuts::label(action, cx));
         CommandItem::new()
             .label(label.clone())
             .disabled(self.blocked.is_some())
@@ -210,11 +213,27 @@ impl Gitok {
                     .blocked(status.branch.oid.is_none().then_some("No commits yet")),
             );
         }
-        entries.push(Entry::new("Open folder", Choice::Open).key(shortcuts::OPEN_FOLDER));
+        if !self.is_covered() && self.navigation.repo().is_some() {
+            entries.push(
+                Entry::new("Navigate back", Choice::Visit(false))
+                    .key(&shortcuts::PreviousVisit)
+                    .blocked((!self.navigation.can_visit(false)).then_some("No earlier location")),
+            );
+            entries.push(
+                Entry::new("Navigate forward", Choice::Visit(true))
+                    .key(&shortcuts::NextVisit)
+                    .blocked((!self.navigation.can_visit(true)).then_some("No later location")),
+            );
+        }
+        entries.push(Entry::new("Open folder", Choice::Open).key(&shortcuts::OpenFolder));
         entries.push(Entry::new("Projects", Choice::Projects));
-        entries.push(Entry::new("Settings", Choice::Settings).key(shortcuts::SETTINGS));
+        if self.project.workspace().is_some() {
+            entries.push(Entry::new("Repository Dashboard", Choice::Dashboard));
+            entries.push(Entry::new("Activity and Recovery", Choice::Activity));
+        }
+        entries.push(Entry::new("Settings", Choice::Settings).key(&shortcuts::OpenSettings));
         if self.project.folder().is_some() {
-            entries.push(Entry::new("Refresh", Choice::Refresh).key(shortcuts::REFRESH));
+            entries.push(Entry::new("Refresh", Choice::Refresh).key(&shortcuts::Refresh));
         }
         if let Some(all) = self.project.workspace()
             && all.repos.len() > 1
@@ -226,18 +245,16 @@ impl Gitok {
                 );
             }
             let push = self.push_all_targets();
-            let blocked = self.push_all_refusal(&push);
             entries.push(
                 Entry::new("Push all", Choice::Batch(notice::Batch::Push))
                     .detail(format!("{} repositories", push.len()))
-                    .blocked(blocked.map(|(_, reason)| reason)),
+                    .blocked(push.is_empty().then_some("No eligible repositories")),
             );
             let fetch = self.fetch_all_targets();
-            let blocked = self.fetch_all_refusal(&fetch);
             entries.push(
                 Entry::new("Fetch all", Choice::Batch(notice::Batch::Fetch))
                     .detail(format!("{} repositories", fetch.len()))
-                    .blocked(blocked.map(|(_, reason)| reason)),
+                    .blocked(fetch.is_empty().then_some("No eligible repositories")),
             );
             let ready = all
                 .repos
@@ -274,7 +291,7 @@ impl Gitok {
         match self.navigation.page() {
             Page::Changes => {
                 if let Some(action) = self.new_commit(cx) {
-                    entries.push(git("Commit", action).key(shortcuts::COMMIT));
+                    entries.push(git("Commit", action).key(&shortcuts::Commit));
                 }
                 let agent = self.settings.agent();
                 if let Some(action) = self.new_auto_commit(&repo.path, agent, cx) {
@@ -347,8 +364,15 @@ impl Palette {
             match choice {
                 Choice::Open => app.choose_folder(None, window, owner),
                 Choice::Projects => app.open_chooser(window, owner),
+                Choice::Activity => {
+                    app.show_activity(window, owner);
+                }
+                Choice::Dashboard => {
+                    app.dashboard(window, owner);
+                }
                 Choice::Settings => app.open_settings(owner),
                 Choice::Refresh => app.reload(window, owner),
+                Choice::Visit(forward) => app.revisit(forward, window, owner),
                 Choice::Page(page) => app.show_page(page, owner),
                 Choice::SmartSync(root) => app.review_sync(&root, window, owner),
                 Choice::Review(edit) => app.review(edit, window, owner),
@@ -367,13 +391,13 @@ impl Palette {
                 Choice::Batch(notice::Batch::Push) => {
                     if let Some(root) = app.project.root() {
                         let root = root.to_owned();
-                        app.push_all(&root, window, owner);
+                        app.review_targets(&root, super::notice::Batch::Push, window, owner);
                     }
                 }
                 Choice::Batch(notice::Batch::Fetch) => {
                     if let Some(root) = app.project.root() {
                         let root = root.to_owned();
-                        app.fetch_all(&root, window, owner);
+                        app.review_targets(&root, super::notice::Batch::Fetch, window, owner);
                     }
                 }
                 Choice::Batch(notice::Batch::Compose) => {
@@ -417,23 +441,41 @@ impl Render for Palette {
             entries.truncate(search::LIMIT);
         }
         let (title, placeholder, empty) = match self.mode {
-            Mode::Actions => ("Command Palette", "Find a command…", "No matching commands"),
+            Mode::Actions => (
+                "Command Palette",
+                "Find a command…",
+                "No matching commands. Try a shorter name or press Esc to clear the search.",
+            ),
             Mode::FileHistory => (
                 "File history",
                 "Search committed files…",
-                "No matching files",
+                "No matching committed files. Try another path or clear the search.",
             ),
-            Mode::Files => ("Files", "Search by file name or path…", "No matching files"),
+            Mode::Files => (
+                "Files",
+                "Search by file name or path…",
+                "No matching files. Try part of a path or clear the search.",
+            ),
             Mode::Commits => (
                 "Commits",
                 "Search by message or commit hash…",
-                "No matching commits",
+                "No matching commits. Try a message or at least four characters of a commit ID.",
             ),
         };
         let empty = if self.loading.is_some() {
             "Searching…".to_owned()
         } else {
-            self.problem.clone().unwrap_or_else(|| empty.into())
+            self.problem
+                .clone()
+                .unwrap_or_else(|| match (self.mode, query.trim().is_empty()) {
+                    (Mode::Files, true) => {
+                        "No files yet. Add a file in the repository folder.".into()
+                    }
+                    (Mode::FileHistory, true) => {
+                        "No files at this commit. Select another commit in History.".into()
+                    }
+                    _ => empty.into(),
+                })
         };
         let mode = self.mode;
         let this = cx.entity().downgrade();
@@ -456,7 +498,7 @@ impl Render for Palette {
             .placeholder(placeholder)
             .max_h(px(268.))
             .filterable(mode == Mode::Actions)
-            .items(entries.iter().map(Entry::item))
+            .items(entries.iter().map(|entry| entry.item(cx)))
             .empty(move |_, _, cx| {
                 div()
                     .p_3()

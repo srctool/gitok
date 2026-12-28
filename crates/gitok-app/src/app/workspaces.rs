@@ -41,7 +41,9 @@ pub(super) struct WorkspaceEditor {
     owner: WeakEntity<Gitok>,
     dialog: Option<DialogId>,
     previous: Option<SavedWorkspace>,
+    adding: bool,
     pub(super) name: Entity<InputState>,
+    suggested: Option<(Vec<PathBuf>, String)>,
     choices: Vec<PathBuf>,
     selected: HashSet<PathBuf>,
     place: ListPlace,
@@ -84,11 +86,28 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.workspace_dialog(previous, false, window, cx);
+    }
+
+    pub(super) fn add_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.workspace_dialog(self.project.saved.clone(), true, window, cx);
+    }
+
+    fn workspace_dialog(
+        &mut self,
+        previous: Option<SavedWorkspace>,
+        adding: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.operations.is_closing() || window.has_active_dialog(cx) {
             return;
         }
         let owner = cx.entity().downgrade();
-        let title = if previous.is_some() {
+        let current = self.project.root().map(ToOwned::to_owned);
+        let title = if adding {
+            "Add Repository"
+        } else if previous.is_some() {
             "Edit workspace"
         } else {
             "New workspace"
@@ -101,6 +120,11 @@ impl Gitok {
                     input.set_value(saved.name.clone(), window, cx)
                 });
                 choices.clone_from(&saved.roots);
+            } else if adding && let Some(root) = current {
+                name.update(cx, |input, cx| {
+                    input.set_value(project_name(&root), window, cx)
+                });
+                choices.push(root);
             }
             cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
                 InputEvent::PressEnter { .. } => this.submit(window, cx),
@@ -115,7 +139,9 @@ impl Gitok {
                 owner,
                 dialog: None,
                 previous,
+                adding,
                 name,
+                suggested: None,
                 selected: choices.iter().cloned().collect(),
                 choices,
                 place: ListPlace::default(),
@@ -142,6 +168,25 @@ impl Gitok {
 }
 
 impl WorkspaceEditor {
+    pub(super) fn suggest(
+        &mut self,
+        found: Vec<PathBuf>,
+        group: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.message = Some(format!(
+            "Select new repositories to add to {}.",
+            group.as_deref().unwrap_or("this workspace")
+        ));
+        for path in &found {
+            if !self.choices.contains(path) {
+                self.choices.push(path.clone());
+            }
+        }
+        self.suggested = group.map(|name| (found, name));
+        cx.notify();
+    }
+
     pub(super) fn is_reading(&self) -> bool {
         self.reading.is_some()
     }
@@ -259,11 +304,33 @@ impl WorkspaceEditor {
             .cloned()
             .collect::<Vec<_>>();
         let result = self.owner.update(cx, |app, cx| {
+            if self.adding
+                && app.project.workspace().is_none_or(|ws| {
+                    ws.repos
+                        .iter()
+                        .any(|r| r.depth == 0 && !roots.contains(&r.path))
+                })
+            {
+                return Err(
+                    "Keep the current repositories selected when adding a repository.".into(),
+                );
+            }
             let saved =
                 app.chooser
                     .projects
                     .save_workspace(self.previous.as_ref(), &name, &roots)?;
-            app.open_workspace(saved, window, cx);
+            if self.adding {
+                if let Some((found, group)) = &self.suggested {
+                    for path in found.iter().filter(|p| roots.contains(p)) {
+                        app.group_repo(path, group, cx);
+                    }
+                }
+                app.project.saved = Some(saved);
+                app.clear_repo_filters(window, cx);
+                app.reload(window, cx);
+            } else {
+                app.open_workspace(saved, window, cx);
+            }
             Ok::<_, String>(())
         });
         match result {

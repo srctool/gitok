@@ -243,3 +243,69 @@ pub(crate) fn parse_change<'a>(
         snapshot: Snapshot::default(),
     })
 }
+
+/// Solo dan Hide memilih titik awal penelusuran, bukan membuang baris
+/// sesudah dibaca. Leluhur bersama tetap terlihat dari cabang yang tersisa.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GraphFilter {
+    Solo(Ref),
+    Hide(Ref),
+}
+
+impl Ref {
+    fn full_name(&self) -> String {
+        match self.kind {
+            RefKind::Head if self.name == "HEAD" => "HEAD".to_owned(),
+            RefKind::Head | RefKind::Branch => format!("refs/heads/{}", self.name),
+            RefKind::Remote => format!("refs/remotes/{}", self.name),
+            RefKind::Tag => format!("refs/tags/{}", self.name),
+        }
+    }
+}
+
+impl GraphFilter {
+    pub fn log(&self, repo: &Path, limit: usize) -> Result<Log, GitError> {
+        let wanted = match self {
+            Self::Solo(item) | Self::Hide(item) => item.full_name(),
+        };
+        let keep = |name: &str| (name == wanted) == matches!(self, Self::Solo(_));
+        let refs = git::read(
+            repo,
+            [
+                "for-each-ref",
+                "--format=%(objectname) %(refname)",
+                "refs/heads",
+                "refs/remotes",
+                "refs/tags",
+            ],
+        )?;
+        let mut tips = Vec::new();
+        for line in String::from_utf8_lossy(&refs).lines() {
+            let Some((oid, name)) = line.split_once(' ') else {
+                continue;
+            };
+            if name.starts_with("refs/remotes/") && name.ends_with("/HEAD") {
+                continue;
+            }
+            if keep(name) {
+                tips.extend_from_slice(oid.as_bytes());
+                tips.push(b'\n');
+            }
+        }
+        if keep("HEAD") && git::read(repo, ["symbolic-ref", "-q", "HEAD"]).is_err() {
+            tips.extend_from_slice(b"HEAD\n");
+        }
+        if tips.is_empty() {
+            return Ok(Log::default());
+        }
+        let count = format!("--max-count={}", limit.saturating_add(1));
+        let args = ["--topo-order", &count, "--stdin", "--"];
+        let mut commits = parse_log(&git::ask(repo, LOG_OPTIONS.iter().chain(&args), &tips)?)?;
+        let has_more = commits.len() > limit;
+        commits.truncate(limit);
+        for commit in &mut commits {
+            commit.refs.retain(|item| keep(&item.full_name()));
+        }
+        Ok(Log { commits, has_more })
+    }
+}

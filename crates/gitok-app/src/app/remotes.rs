@@ -180,6 +180,12 @@ impl Gitok {
             ),
         };
         let owner = cx.entity().downgrade();
+        let path = repo.path.clone();
+        let selected = self.settings.github_source(&path).cloned();
+        let has_source = selected.as_ref().is_some_and(|(name, slug)| {
+            all.iter()
+                .any(|r| r.name == *name && r.github_repository().as_ref() == Some(slug))
+        });
         let list = if all.is_empty() {
             blank("No remotes yet. Add one to publish, pull, or push.", cx).into_any_element()
         } else {
@@ -187,11 +193,28 @@ impl Gitok {
                 "remotes",
                 all.len(),
                 &tab.listing_place.scroll,
-                move |ix, cx| render_row(ix, &all[ix], blocked.is_some(), &owner, cx),
+                move |ix, cx| {
+                    render_row(
+                        ix,
+                        &all[ix],
+                        blocked.is_some(),
+                        &owner,
+                        &path,
+                        selected.as_ref(),
+                        cx,
+                    )
+                },
             )
         };
         v_flex()
             .size_full()
+            .when(has_source, |panel| {
+                panel.child(h_flex().px_6().pb_1().child(
+                    button("open-hosting", "GitHub · Issues & PRs…", true, cx).on_click(
+                        cx.listener(|app, _, window, cx| app.open_hosting(false, window, cx)),
+                    ),
+                ))
+            })
             .child(
                 v_flex()
                     .flex_none()
@@ -235,6 +258,8 @@ fn render_row(
     remote: &RemoteEntry,
     busy: bool,
     owner: &WeakEntity<Gitok>,
+    repo: &std::path::Path,
+    selected: Option<&(String, String)>,
     cx: &App,
 ) -> AnyElement {
     let mut row = components::row(ix, cx)
@@ -263,6 +288,28 @@ fn render_row(
     }
     if busy {
         return row.into_any_element();
+    }
+    if let Some(slug) = remote.github_repository() {
+        let active = selected.is_some_and(|(name, path)| name == &remote.name && path == &slug);
+        let owner = owner.clone();
+        let target = remote.clone();
+        let path = repo.to_owned();
+        let label = if active {
+            "✓ Issues & PRs"
+        } else {
+            "Use for Issues & PRs"
+        };
+        let source=components::choice(label,active,cx).on_click(move|_,_,cx|{
+            let _=owner.update(cx,|app,cx|{
+                if app.navigation.repo()!=Some(&path) || !matches!(&app.navigation.tab().listing,Some(Ok(Listing::Remotes(rows))) if rows.contains(&target)){return}
+                if let Err(error)=app.settings.set_github_source(&path,&target){app.notice=Some(error.into());}
+                cx.notify();
+            });
+        });
+        row = row.child(components::hint(
+            source,
+            format!("GitHub source for Issues and PRs: {slug}"),
+        ));
     }
     let (changer, changed) = (owner.clone(), remote.clone());
     let (remover, removed) = (owner.clone(), remote.clone());

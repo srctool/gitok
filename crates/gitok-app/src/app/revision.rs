@@ -111,6 +111,20 @@ impl Gitok {
     }
 
     pub(super) fn review(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
+        self.review_commit(edit, false, window, cx);
+    }
+
+    pub(super) fn review_local_undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.review_commit(Edit::Undo, true, window, cx);
+    }
+
+    fn review_commit(
+        &mut self,
+        edit: Edit,
+        local_only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(selected) = self.selected_repo() else {
             return;
         };
@@ -138,6 +152,11 @@ impl Gitok {
                     .await;
                 let _ = view.update_in(cx, |view, window, cx| {
                     match result {
+                        Ok(revision) if local_only && revision.published() => {
+                            view.problem = Some(
+                                "This commit is already published. Activity cannot undo it.".into(),
+                            );
+                        }
                         Ok(revision) => {
                             if edit == Edit::Amend {
                                 view.message.update(cx, |input, cx| {

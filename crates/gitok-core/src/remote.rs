@@ -16,6 +16,38 @@ use crate::{
 pub struct PushTarget {
     pub branch: String,
     pub commit: String,
+    pub push_config: PushConfig,
+}
+
+/// Penanda perubahan konfigurasi, hanya berlaku selama proses ini.
+/// Jangan simpan alamat berkredensial di antrean atau keluaran Debug.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PushConfig(Option<u64>);
+
+impl PushConfig {
+    pub(crate) fn read(repo: &Path, branch: &str) -> Result<Self, GitError> {
+        use std::hash::{BuildHasher, RandomState};
+        use std::sync::LazyLock;
+        static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        let mut entries = Vec::new();
+        let prefix = format!("branch.{branch}.");
+        let config = git::read(repo, ["config", "--null", "--list"])?;
+        for entry in config.split(|&b| b == 0) {
+            let key = entry.split(|&b| b == b'\n').next().unwrap_or_default();
+            if key.starts_with(b"remote.")
+                || key.starts_with(b"push.")
+                || key.starts_with(b"url.")
+                || key
+                    .strip_prefix(prefix.as_bytes())
+                    .is_some_and(|k| matches!(k, b"remote" | b"merge" | b"pushremote"))
+            {
+                entries.push((key, entry));
+            }
+        }
+        // Urutan nilai untuk kunci yang sama tetap penting (misalnya pushurl).
+        entries.sort_by_key(|(key, _)| *key);
+        Ok(Self(Some(STATE.hash_one(entries))))
+    }
 }
 
 /// Akhir dari pull yang tidak gagal.
@@ -203,6 +235,7 @@ pub fn pull(
     let commit = git::read(repo, ["rev-parse", "--verify", &tip])?;
     Ok(Pulled::Done(PushTarget {
         branch: branch.to_owned(),
+        push_config: now.push_config,
         commit: String::from_utf8_lossy(&commit).trim().to_owned(),
     }))
 }
@@ -287,6 +320,11 @@ pub fn push(repo: &Path, target: &PushTarget, cancel: &Cancel) -> Result<(), Git
              commits, then push again."
         )));
     }
+    if branch.push_config != target.push_config {
+        return Err(GitError::Failed(format!(
+            "The push configuration for {name} changed. Review the destination again. Nothing was pushed."
+        )));
+    }
     if branch.upstream.is_some() && branch.ahead == 0 {
         return Ok(());
     }
@@ -308,13 +346,13 @@ pub fn push(repo: &Path, target: &PushTarget, cancel: &Cancel) -> Result<(), Git
         ]);
     }
     match git::write_until(repo, arguments, Vec::new(), cancel, PUSH_CANCELLED) {
-        Err(error @ GitError::Failed(_)) => Err(explain(repo, error, cancel)),
+        Err(error @ GitError::Failed(_)) => Err(explain(repo, target, error, cancel)),
         result => result,
     }
 }
 
 /// Ganti dua penolakan yang paling sering dengan langkah berikutnya.
-fn explain(repo: &Path, error: GitError, cancel: &Cancel) -> GitError {
+fn explain(repo: &Path, target: &PushTarget, error: GitError, cancel: &Cancel) -> GitError {
     let submodules = unpushed_submodules(repo);
     if !submodules.is_empty() {
         return GitError::Failed(format!(
@@ -332,8 +370,10 @@ fn explain(repo: &Path, error: GitError, cancel: &Cancel) -> GitError {
     // Remote sudah menjawab, jadi mengambil isinya aman dan sekaligus
     // memperbarui hitungan yang dilihat pengguna.
     if matches!(&error, GitError::Failed(message) if refused(message))
+        && pushes_to_upstream(repo, &target.branch)
         && fetch(repo, cancel).is_ok()
         && let Ok(branch) = Branch::read(repo)
+        && branch.push_target().as_ref() == Some(target)
         && branch.behind > 0
     {
         let commits = match branch.behind {
@@ -345,6 +385,42 @@ fn explain(repo: &Path, error: GitError, cancel: &Cancel) -> GitError {
         ));
     }
     error
+}
+
+/// Jangan menjelaskan penolakan fork dengan hitungan dari repo tim.
+/// Ref yang sama pun dapat memakai alamat push dan fetch berbeda.
+fn pushes_to_upstream(repo: &Path, branch: &str) -> bool {
+    let Ok(remote) = publish_remote(repo, branch) else {
+        return false;
+    };
+    if setting(repo, &format!("branch.{branch}.remote")).as_ref() != Some(&remote)
+        || setting(repo, &format!("remote.{remote}.push")).is_some()
+    {
+        return false;
+    }
+    let Ok(refs) = git::read(
+        repo,
+        [
+            "rev-parse",
+            "--symbolic-full-name",
+            "@{push}",
+            "@{upstream}",
+        ],
+    ) else {
+        return false;
+    };
+    let mut lines = refs.trim_ascii_end().split(|&b| b == b'\n');
+    if lines.next() != lines.next() || lines.next().is_some() {
+        return false;
+    }
+    let Ok(push) = git::read(
+        repo,
+        ["remote", "get-url", "--push", "--all", "--", &remote],
+    ) else {
+        return false;
+    };
+    !push.trim_ascii_end().contains(&b'\n')
+        && git::read(repo, ["remote", "get-url", "--", &remote]).is_ok_and(|fetch| fetch == push)
 }
 
 pub(crate) fn setting(repo: &Path, key: &str) -> Option<String> {

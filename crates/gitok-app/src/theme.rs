@@ -42,6 +42,11 @@ pub(crate) const MEDIUM: Rems = text(12.);
 /// Judul halaman.
 pub(crate) const TITLE: Rems = text(18.);
 
+/// Ikon untuk satu baris daftar atau tindakan di ujungnya.
+pub(crate) const ROW_ICON: Pixels = px(14.);
+/// Hash, nomor baris, dan angka yang dibandingkan antarbaris.
+pub(crate) const IDENTIFIER: Rems = MEDIUM;
+
 /// Tebal cincin fokus.
 pub(crate) const RING: Pixels = px(2.);
 
@@ -58,20 +63,35 @@ pub(crate) fn init(cx: &mut App) {
     registry
         .load_themes_from_str(THEMES)
         .expect("themes/gitok.json must be valid");
+    install_palette(Scheme::System, cx);
+    slim_scrollbar(cx);
+}
+
+fn install_palette(scheme: Scheme, cx: &mut App) {
+    let registry = ThemeRegistry::global(cx);
     let theme = |name: &str| Rc::clone(&registry.themes()[name]);
-    let (light, dark) = (theme("Gitok Light"), theme("Gitok Dark"));
+    let light = theme(if scheme == Scheme::Paper {
+        "Gitok Paper"
+    } else {
+        "Gitok Light"
+    });
+    let dark = theme(if scheme == Scheme::Midnight {
+        "Gitok Midnight"
+    } else {
+        "Gitok Dark"
+    });
     Theme::update(cx, |theme| {
         theme.light_theme = light;
         theme.dark_theme = dark;
     });
-    slim_scrollbar(cx);
 }
 
 pub(crate) fn apply(appearance: Appearance, window: &mut Window, cx: &mut App) {
+    install_palette(appearance.theme, cx);
     match appearance.theme {
         Scheme::System => Theme::sync_system_appearance(Some(window), cx),
-        Scheme::Light => Theme::change(ThemeMode::Light, Some(window), cx),
-        Scheme::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
+        Scheme::Light | Scheme::Paper => Theme::change(ThemeMode::Light, Some(window), cx),
+        Scheme::Dark | Scheme::Midnight => Theme::change(ThemeMode::Dark, Some(window), cx),
     }
     // Memuat palet juga mengembalikan ukuran font ke bawaan tema.
     Theme::update(cx, |theme| {
@@ -145,9 +165,9 @@ mod tests {
     }
 
     #[test]
-    fn every_state_can_be_read_in_both_themes() {
+    fn every_state_can_be_read_in_all_themes() {
         let file: File = serde_json::from_str(THEMES).unwrap();
-        assert_eq!(file.themes.len(), 2);
+        assert_eq!(file.themes.len(), 4);
         for Colors { name, colors } in file.themes {
             let color = |key: &str| colors[key].as_str();
             for fill in [

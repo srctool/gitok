@@ -1,5 +1,4 @@
-//! Agent AI yang terpasang di komputer pengguna, dipakai hanya untuk menulis
-//! pesan commit.
+//! Agent AI yang terpasang di komputer pengguna, untuk pesan commit dan review diff.
 //!
 //! Agent menerima teks dan mengembalikan teks. Ia berjalan di folder kosong dan
 //! tanpa alat, sehingga tidak bisa membaca repo, mengubah file, atau
@@ -35,8 +34,8 @@ const OPENCODE: &str = r#"{
   "agents": {
     "gitok": {
       "mode": "primary",
-      "description": "Writes commit messages",
-      "system": "You write Git commit messages. Answer with plain text only.",
+      "description": "Git assistant",
+      "system": "{{ROLE}}",
       "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }]
     }
   }
@@ -124,6 +123,23 @@ impl Agent {
         cancel: &Cancel,
         timeout: Duration,
     ) -> Result<String, AgentError> {
+        self.ask(
+            program,
+            ROLE,
+            &format!("{REQUEST}\n{changes}"),
+            cancel,
+            timeout,
+        )
+    }
+
+    pub(crate) fn ask(
+        self,
+        program: &Path,
+        role: &str,
+        request: &str,
+        cancel: &Cancel,
+        timeout: Duration,
+    ) -> Result<String, AgentError> {
         let failed = |error: io::Error| match error.kind() {
             io::ErrorKind::NotFound => AgentError::NotInstalled(self),
             _ => AgentError::Failed(self, error.to_string()),
@@ -133,12 +149,15 @@ impl Agent {
         }
         let folder = tempfile::TempDir::new().map_err(failed)?;
         if self == Self::OpenCode {
-            fs::write(folder.path().join("opencode.json"), OPENCODE).map_err(failed)?;
+            fs::write(
+                folder.path().join("opencode.json"),
+                OPENCODE.replace("{{ROLE}}", role),
+            )
+            .map_err(failed)?;
         }
         // Lewat stdin: diff tidak muat sebagai argumen, dan argumen terlihat
         // oleh pengguna lain di komputer yang sama.
-        let request = format!("{REQUEST}\n{changes}");
-        let command = self.command(program, folder.path());
+        let command = self.command(program, folder.path(), role);
         let ran = process::run(command, request.as_bytes(), Some(cancel), Some(timeout));
         let ran = ran.map_err(failed)?;
         if cancel.is_requested() {
@@ -160,7 +179,7 @@ impl Agent {
         }
     }
 
-    fn command(self, program: &Path, folder: &Path) -> Command {
+    fn command(self, program: &Path, folder: &Path, role: &str) -> Command {
         let mut command = crate::environment::program_command(program);
         match self {
             Self::Claude => command.args([
@@ -174,7 +193,7 @@ impl Agent {
                 "--output-format",
                 "text",
                 "--system-prompt",
-                ROLE,
+                role,
             ]),
             // Server bersama sudah berjalan dengan konfigurasi folder lain.
             Self::OpenCode => command.args([
@@ -182,7 +201,11 @@ impl Agent {
                 "--standalone",
                 "--archived",
                 "--title",
-                "Commit message",
+                if role == ROLE {
+                    "Commit message"
+                } else {
+                    "Code review"
+                },
             ]),
             // `no_mcp` adalah kelompok tanpa alat. Pilihan kosong berarti
             // sebaliknya: semua alat, dan tanpa meminta izin.

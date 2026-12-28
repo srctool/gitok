@@ -310,7 +310,7 @@ fn submodule_node(parent: &Path, entry: &submodule::Entry, depth: usize) -> Repo
 }
 
 /// `None` bila commit yang dicatat induk belum ada di clone lokal.
-fn drift(repo: &Path, recorded: &str, head: &str) -> Option<Drift> {
+pub(crate) fn drift(repo: &Path, recorded: &str, head: &str) -> Option<Drift> {
     let range = format!("{recorded}...{head}");
     let output = git::read(repo, ["rev-list", "--left-right", "--count", &range, "--"]).ok()?;
     let text = String::from_utf8(output).ok()?;

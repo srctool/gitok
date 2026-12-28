@@ -30,7 +30,7 @@ pub struct BlameLine {
     pub text: String,
 }
 
-fn check_oid(oid: &str) -> Result<(), GitError> {
+pub(crate) fn check_oid(oid: &str) -> Result<(), GitError> {
     if matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())
     } else {

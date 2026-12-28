@@ -1,0 +1,667 @@
+//! Pembaca GitHub hanya hidup selama dialog terbuka. Tidak ada fetch Git,
+//! checkout, atau penyimpanan data akun di disk.
+#[cfg(not(feature = "production"))]
+pub(super) mod fixture;
+use super::{Gitok, listing::Listing};
+use crate::{
+    components::{button, choice},
+    theme,
+};
+use gitok_core::{
+    Cancel, RemoteEntry,
+    hosting::{
+        ChangeDiff, ChangeRequest, Discussion, Error, GitHubProvider, HostingProvider, Issue, Page,
+        QueueEntry,
+    },
+};
+use gpui_kit::{
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    component::{
+        ActiveTheme as _, WindowExt as _, h_flex,
+        input::{Input, InputEvent, InputState},
+        v_flex,
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px,
+};
+use std::{path::Path, sync::Arc};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Issues,
+    Changes,
+    Queue,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Filter {
+    All,
+    Mine,
+    Awaiting,
+    Requested,
+    Changes,
+    Pending,
+}
+
+enum Item {
+    Issue(Issue),
+    Change(ChangeRequest),
+    Queue(QueueEntry),
+}
+impl Item {
+    fn number(&self) -> u64 {
+        match self {
+            Self::Issue(i) => i.number,
+            Self::Change(p) => p.number,
+            Self::Queue(q) => q.number,
+        }
+    }
+    fn title(&self) -> &str {
+        match self {
+            Self::Issue(i) => &i.title,
+            Self::Change(p) => &p.title,
+            Self::Queue(q) => &q.title,
+        }
+    }
+    fn matches(&self, filter: Filter, login: &str, query: &str) -> bool {
+        if !query.is_empty()
+            && !self.title().to_lowercase().contains(query)
+            && !self
+                .number()
+                .to_string()
+                .contains(query.trim_start_matches('#'))
+        {
+            return false;
+        }
+        let mine = |s: &String| s.eq_ignore_ascii_case(login);
+        match (self, filter) {
+            (_, Filter::All) => true,
+            (Self::Issue(i), Filter::Mine) => i.assignees.iter().any(mine),
+            (Self::Change(p), Filter::Awaiting) => {
+                p.review.as_deref() == Some("REVIEW_REQUIRED") || !p.requested.is_empty()
+            }
+            (Self::Change(p), Filter::Requested) => p.requested.iter().any(mine),
+            (Self::Change(p), Filter::Changes) => p.review.as_deref() == Some("CHANGES_REQUESTED"),
+            (Self::Change(p), Filter::Pending) => {
+                matches!(p.checks.as_deref(), Some("PENDING" | "EXPECTED"))
+            }
+            _ => false,
+        }
+    }
+    fn facts(&self) -> String {
+        match self {
+            Self::Issue(i) => [
+                i.labels.join(", "),
+                i.assignees
+                    .iter()
+                    .map(|name| format!("@{name}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                i.updated.clone(),
+            ]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+            Self::Change(p) => format!(
+                "@{} · {} → {} · {}{} · CI {}",
+                p.author,
+                p.source,
+                p.target,
+                if p.draft { "Draft · " } else { "" },
+                p.review.as_deref().unwrap_or("No decision"),
+                p.checks.as_deref().unwrap_or("unknown")
+            ),
+            Self::Queue(q) => format!(
+                "{} · position {} · {}",
+                q.branch,
+                q.position
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "unknown".into()),
+                q.state
+            ),
+        }
+    }
+}
+fn map<T>(page: Page<T>, f: fn(T) -> Item) -> Page<Item> {
+    Page {
+        items: page.items.into_iter().map(f).collect(),
+        next: page.next,
+        account: page.account,
+    }
+}
+
+enum Data {
+    List(Page<Item>),
+    Thread(Discussion),
+    Diff(ChangeDiff),
+}
+enum Request {
+    List(Tab, bool, String),
+    Thread(u64),
+    Diff(u64),
+}
+
+pub(super) struct Panel {
+    slug: String,
+    provider: Arc<dyn HostingProvider>,
+    cancel: Cancel,
+    task: Option<Task<()>>,
+    tab: Tab,
+    closed: bool,
+    filter: Filter,
+    search: Entity<InputState>,
+    branch: Entity<InputState>,
+    rows: Vec<Item>,
+    next: Option<String>,
+    account: Option<String>,
+    updated: String,
+    detail: Option<(u64, String, bool)>,
+    thread: Option<Discussion>,
+    diff: Option<String>,
+    error: Option<Error>,
+    owner: gpui_kit::WeakEntity<Gitok>,
+    remote: RemoteEntry,
+    generation: usize,
+    list_epoch: usize,
+    stale: bool,
+}
+impl Drop for Panel {
+    fn drop(&mut self) {
+        self.cancel.request();
+    }
+}
+
+impl Gitok {
+    pub(super) fn open_hosting(&self, changes: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(repo) = self.navigation.repo().cloned() else {
+            return;
+        };
+        let Some(source) = self.settings.github_source(&repo).cloned() else {
+            return;
+        };
+        let path = repo.clone();
+        // Pastikan alamat masih menunjuk ke sumber yang dipilih meski
+        // remote diganti dari terminal sejak daftar terakhir digambar.
+        cx.spawn_in(window, async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { gitok_core::remotes(&path) })
+                .await;
+            let _ = owner.update_in(cx, |app, window, cx| {
+                if app.navigation.repo() != Some(&repo)
+                    || app.settings.github_source(&repo) != Some(&source)
+                {
+                    return;
+                }
+                let remote = result
+                    .ok()
+                    .and_then(|all| all.into_iter().find(|r| matches_source(r, &source)));
+                let Some(remote) = remote else {
+                    app.notice = Some(
+                        "GitHub source unavailable. Select a source in Remotes."
+                            .to_string()
+                            .into(),
+                    );
+                    cx.notify();
+                    return;
+                };
+                let cancel = Cancel::default();
+                if let Some(provider) = GitHubProvider::new(&remote, cancel.clone()) {
+                    let provider = provider.with_program(app.settings.github_cli());
+                    app.hosting_panel(&remote, Arc::new(provider), cancel, changes, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn hosting_panel(
+        &self,
+        remote: &RemoteEntry,
+        provider: Arc<dyn HostingProvider>,
+        cancel: Cancel,
+        changes: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Panel>> {
+        if window.has_active_dialog(cx) {
+            return None;
+        }
+        let repo = self.navigation.repo()?.clone();
+        let slug = remote.github_repository()?;
+        let source = (remote.name.clone(), slug.clone());
+        let owner = cx.entity();
+        let view = cx.new(|cx: &mut Context<Panel>| {
+            let search = cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Search loaded titles or #number")
+            });
+            let branch = cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Target branch (default if empty)")
+            });
+            cx.observe(&search, |_, _, cx| cx.notify()).detach();
+            cx.subscribe(&branch, |view, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    view.refresh(cx);
+                }
+                if matches!(event, InputEvent::Change) {
+                    view.clear();
+                    cx.notify();
+                }
+            })
+            .detach();
+            cx.observe(&owner, move |view, app, cx| {
+                if !view.stale && !current(app.read(cx), &repo, &source) {
+                    view.stale = true;
+                    view.cancel.request();
+                    view.clear();
+                    view.error = Some(Error::SourceChanged);
+                    cx.notify();
+                }
+            })
+            .detach();
+            Panel {
+                slug: slug.clone(),
+                provider,
+                cancel,
+                task: None,
+                tab: if changes { Tab::Changes } else { Tab::Issues },
+                closed: false,
+                filter: Filter::All,
+                search,
+                branch,
+                rows: vec![],
+                next: None,
+                account: None,
+                updated: String::new(),
+                detail: None,
+                thread: None,
+                diff: None,
+                owner: owner.downgrade(),
+                remote: remote.clone(),
+                error: None,
+                generation: 0,
+                list_epoch: 0,
+                stale: false,
+            }
+        });
+        let content = view.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .title(format!("GitHub · {slug}"))
+                .centered()
+                .width(px(710.))
+                .child(content.clone())
+        });
+        view.update(cx, |panel, cx| panel.refresh(cx));
+        Some(view)
+    }
+}
+fn matches_source(remote: &RemoteEntry, source: &(String, String)) -> bool {
+    remote.name == source.0 && remote.github_repository().as_ref() == Some(&source.1)
+}
+fn current(app: &Gitok, repo: &Path, source: &(String, String)) -> bool {
+    app.navigation.repo().is_some_and(|path| path == repo)
+        && app.settings.github_source(repo) == Some(source)
+        && match &app.navigation.tab().listing {
+            Some(Ok(Listing::Remotes(rows))) => rows.iter().any(|r| matches_source(r, source)),
+            _ => true,
+        }
+}
+
+impl Panel {
+    fn clear(&mut self) {
+        self.generation += 1;
+        self.list_epoch += 1;
+        self.task = None;
+        self.rows.clear();
+        self.next = None;
+        self.account = None;
+        self.updated.clear();
+        self.detail = None;
+        self.thread = None;
+        self.diff = None;
+        self.error = None;
+    }
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.stale {
+            return;
+        }
+        self.clear();
+        self.load(false, cx)
+    }
+    fn load(&mut self, more: bool, cx: &mut Context<Self>) {
+        if self.stale || self.task.is_some() {
+            return;
+        }
+        let cursor = if !more {
+            None
+        } else if let Some(d) = &self.thread {
+            d.comments.next.clone()
+        } else {
+            self.next.clone()
+        };
+        let request = match &self.detail {
+            Some((n, _, true)) => Request::Diff(*n),
+            Some((n, _, false)) => Request::Thread(*n),
+            None => Request::List(
+                self.tab,
+                self.closed,
+                self.branch.read(cx).value().trim().to_owned(),
+            ),
+        };
+        let provider = self.provider.clone();
+        self.generation += 1;
+        let generation = self.generation;
+        self.error = None;
+        let task = cx.background_spawn(async move {
+            let cursor = cursor.as_deref();
+            match request {
+                Request::List(Tab::Issues, closed, _) => provider
+                    .issues(closed, cursor)
+                    .map(|page| Data::List(map(page, Item::Issue))),
+                Request::List(Tab::Changes, ..) => provider
+                    .changes(cursor)
+                    .map(|page| Data::List(map(page, Item::Change))),
+                Request::List(Tab::Queue, _, branch) => provider
+                    .queue((!branch.is_empty()).then_some(branch.as_str()), cursor)
+                    .map(|page| Data::List(map(page, Item::Queue))),
+                Request::Thread(n) => provider.discussion(n, cursor).map(Data::Thread),
+                Request::Diff(n) => provider.diff(n).map(Data::Diff),
+            }
+        });
+        self.task = Some(cx.spawn(async move |view, cx| {
+            let result = task.await;
+            let _ = view.update(cx, |view, cx| {
+                if view.generation == generation {
+                    view.task = None;
+                    view.accept(result);
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+    fn accept(&mut self, result: Result<Data, Error>) {
+        let data = match result {
+            Ok(data) => data,
+            Err(error) => {
+                if matches!(
+                    error,
+                    Error::Authentication
+                        | Error::Access
+                        | Error::AccessAs(_)
+                        | Error::AccountChanged
+                ) {
+                    self.clear()
+                }
+                self.error = Some(error);
+                return;
+            }
+        };
+        let account = match &data {
+            Data::List(page) => Some(&page.account),
+            Data::Thread(d) => Some(&d.comments.account),
+            Data::Diff(d) => Some(&d.account),
+        };
+        if let Some(login) = account {
+            if self.account.as_ref().is_some_and(|a| a != login) {
+                self.clear();
+                self.error = Some(Error::AccountChanged);
+                return;
+            }
+            self.account = Some(login.clone());
+        }
+        match data {
+            Data::List(page) => {
+                for row in page.items {
+                    if !self.rows.iter().any(|r| r.number() == row.number()) {
+                        self.rows.push(row)
+                    }
+                }
+                self.next = page.next;
+                self.updated = jiff::Timestamp::now().strftime("%H:%M:%S UTC").to_string();
+            }
+            Data::Thread(d) => {
+                if let Some(old) = &mut self.thread {
+                    old.comments.items.extend(d.comments.items);
+                    old.comments.next = d.comments.next;
+                } else {
+                    self.thread = Some(d)
+                }
+            }
+            Data::Diff(diff) => self.diff = Some(diff.patch),
+        }
+    }
+}
+
+impl Render for Panel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.task.is_some();
+        let mut body = v_flex().gap_2().text_sm();
+        let mut list = div()
+            .id((
+                if self.detail.is_some() {
+                    "hosting-detail"
+                } else {
+                    "hosting-list"
+                },
+                self.list_epoch,
+            ))
+            .h(px(190.))
+            .overflow_y_scroll();
+        let dim = cx.theme().muted_foreground;
+        let more;
+        if let Some((n, title, is_diff)) = &self.detail {
+            let kind = if self.tab == Tab::Issues {
+                "issues"
+            } else {
+                "pull"
+            };
+            let url = format!("https://github.com/{}/{kind}/{n}", self.slug);
+            body = body.child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        button("back-hosting", "Back", true, cx).on_click(cx.listener(
+                            |view, _, _, cx| {
+                                view.generation += 1;
+                                view.task = None;
+                                view.detail = None;
+                                view.thread = None;
+                                view.diff = None;
+                                view.error = None;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(format!("#{n} {title}")),
+                    )
+                    .child(
+                        button("open-on-github", "Open on GitHub", true, cx)
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                    ),
+            );
+            if *is_diff {
+                if let Some(diff) = &self.diff {
+                    list = list
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(theme::SMALL)
+                        .child(diff.clone());
+                }
+            } else if let Some(d) = &self.thread {
+                list = list
+                    .child(div().pb_2().child(if d.body.is_empty() {
+                        "No description.".to_owned()
+                    } else {
+                        d.body.clone()
+                    }))
+                    .children(d.comments.items.iter().map(|c| {
+                        v_flex()
+                            .py_2()
+                            .border_t_1()
+                            .border_color(cx.theme().border)
+                            .child(div().text_color(dim).child(format!("@{}", c.author)))
+                            .child(c.body.clone())
+                    }));
+            }
+            more = self
+                .thread
+                .as_ref()
+                .is_some_and(|d| d.comments.next.is_some());
+        } else {
+            let features = self.provider.capabilities();
+            let tabs = [
+                (Tab::Issues, "Issues"),
+                (Tab::Changes, features.changes),
+                (Tab::Queue, "Merge Queue"),
+            ];
+            let mut header = h_flex().gap_1();
+            for (tab, label) in tabs {
+                if tab == Tab::Queue && !features.merge_queue {
+                    continue;
+                }
+                header = header.child(choice(label, self.tab == tab, cx).on_click(cx.listener(
+                    move |view, _, window, cx| {
+                        view.tab = tab;
+                        view.filter = Filter::All;
+                        view.search
+                            .update(cx, |input, cx| input.set_value("", window, cx));
+                        view.refresh(cx);
+                    },
+                )));
+            }
+            body = body.child(
+                header.child(
+                    button("refresh-hosting", "Refresh", !busy && !self.stale, cx)
+                        .when(!busy && !self.stale, |btn| {
+                            btn.on_click(cx.listener(|view, _, _, cx| view.refresh(cx)))
+                        }),
+                ),
+            );
+            let mut filters = h_flex().flex_wrap().gap_1();
+            if self.tab == Tab::Queue {
+                body = body.child(
+                    h_flex()
+                        .gap_2()
+                        .child(div().flex_1().child(Input::new(&self.branch)))
+                        .child(
+                            button("queue-branch", "Show branch", true, cx)
+                                .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
+                        ),
+                );
+            } else {
+                if self.tab == Tab::Issues {
+                    for (closed, label) in [(false, "Open"), (true, "Closed")] {
+                        filters = filters.child(choice(label, self.closed == closed, cx).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.closed = closed;
+                                view.refresh(cx);
+                            }),
+                        ));
+                    }
+                }
+                let options: &[(Filter, &str)] = if self.tab == Tab::Issues {
+                    &[(Filter::All, "All"), (Filter::Mine, "Assigned to me")]
+                } else {
+                    &[
+                        (Filter::All, "All"),
+                        (Filter::Awaiting, "Awaiting review"),
+                        (Filter::Requested, "Review requested from me"),
+                        (Filter::Changes, "Changes requested"),
+                        (Filter::Pending, "Checks pending"),
+                    ]
+                };
+                for &(filter, label) in options {
+                    filters = filters.child(choice(label, self.filter == filter, cx).on_click(
+                        cx.listener(move |view, _, _, cx| {
+                            view.filter = filter;
+                            cx.notify();
+                        }),
+                    ));
+                }
+                body = body.child(filters).child(Input::new(&self.search));
+            }
+            let query = self.search.read(cx).value().trim().to_lowercase();
+            let account = self.account.as_deref().unwrap_or_default();
+            let mut count = 0;
+            for (i, row) in self.rows.iter().enumerate() {
+                if !row.matches(self.filter, account, &query) {
+                    continue;
+                }
+                count += 1;
+                let n = row.number();
+                let title = row.title().to_owned();
+                let open = |diff| {
+                    let title = title.clone();
+                    cx.listener(move |view, _, _, cx| {
+                        if view.task.is_none() {
+                            view.detail = Some((n, title.clone(), diff));
+                            view.load(false, cx);
+                        }
+                    })
+                };
+                list = list.child(
+                    h_flex()
+                        .gap_2()
+                        .py_1()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().truncate().child(format!("#{n} {title}")))
+                                .child(
+                                    div()
+                                        .text_size(theme::SMALL)
+                                        .text_color(dim)
+                                        .child(row.facts()),
+                                ),
+                        )
+                        .child(button(("host-view", i), "Details", !busy, cx).on_click(open(false)))
+                        .when(self.tab != Tab::Issues, |line| {
+                            line.child(
+                                button(("host-diff", i), "Diff", !busy, cx).on_click(open(true)),
+                            )
+                        }),
+                );
+            }
+            if count == 0 && !busy && self.error.is_none() {
+                list = list.child(if self.account.is_none() {
+                    "Choose a branch and select Show branch."
+                } else if self.tab == Tab::Queue {
+                    "This merge queue is empty."
+                } else {
+                    "No matches in the loaded items."
+                });
+            }
+            more = self.next.is_some();
+        }
+        let mut footer = h_flex().gap_2().text_size(theme::SMALL).text_color(dim);
+        if let Some(login) = &self.account {
+            footer = footer.child(format!(
+                "@{login} · {} loaded · Updated {}",
+                self.rows.len(),
+                self.updated
+            ));
+        }
+        if busy {
+            footer = footer.child("Loading…");
+        } else if more {
+            footer = footer.child(
+                button("host-more", "Load more", true, cx)
+                    .on_click(cx.listener(|view, _, _, cx| view.load(true, cx))),
+            );
+        }
+        if let Some(error) = &self.error {
+            list = list.child(self.recovery(error, cx));
+        }
+        body.child(list).child(footer)
+    }
+}
+
+mod recovery;

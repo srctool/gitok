@@ -19,6 +19,19 @@ untuk nama file dan [environment.rs](../crates/gitok-core/src/environment.rs)
 untuk menjalankan proses. Di aplikasi, semuanya ada di
 [platform](../crates/gitok-app/src/platform).
 
+## Ketersediaan Git
+
+[GitCheck](../crates/gitok-app/src/app/git_check.rs) menyimpan hasil
+pemeriksaan program per jendela. Saat Git belum tersedia, jendela tetap
+menyimpan pilihan repo dan draf. Pembacaan repo dan Auto Fetch menunggu
+program terverifikasi. Saat pemeriksaan berhasil, aplikasi membaca ulang
+proyek aktif tanpa memasukkan kembali operasi tulis ke antrean.
+
+Saat proses Git gagal, [diagnostics](../crates/gitok-core/src/git/diagnostics.rs)
+menyamarkan pola kredensial dan direktori pengguna sebelum membentuk
+`GitError::Failed`. Keluaran yang berhasil tetap berupa byte asli agar nama
+file dan isi blob tidak berubah. Riwayat Activity hanya menyimpan ringkasan.
+
 ## Pemilik keadaan
 
 `Gitok` di [app.rs](../crates/gitok-app/src/app.rs) menyatukan bagian-bagian ini.
@@ -44,6 +57,23 @@ di dalam `Tab`, termasuk task yang membacanya. GPUI tidak melanjutkan task yang
 sudah dibuang, jadi hasil yang terlambat tidak pernah muncul di tempat lain.
 Jangan memakai `detach` untuk pembacaan yang hasilnya ditampilkan di tab.
 
+Selama proyek terbuka, `Navigation` menyimpan posisi daftar, tab, cakupan
+History, lebar panel serta path dan area diff Changes per repo. Saat kembali,
+`restore_layout` membuat ulang panel memakai lebar pilihan pengguna dan
+memeriksa file terhadap status repo. Hasil Git, task, dan fokus dari tab
+lama tidak disimpan. Membuka proyek lain mengganti seluruh `Navigation`.
+
+[Trail](../crates/gitok-app/src/app/navigation/trail.rs) menyimpan hingga
+100 kunjungan. Navigasi kembali membaca ulang target. Stash dibuka pada
+daftarnya karena nomor stash dapat digunakan ulang.
+[Comparison](../crates/gitok-core/src/compare.rs) menerjemahkan kedua revisi
+menjadi hash commit sekali saat perbandingan dibuat. Daftar, diff teks,
+dan gambar memakai pasangan yang sama walaupun branch berpindah.
+Untuk submodule, `git ls-tree` membaca gitlink di masing-masing revisi
+induk. Pasangan hash itu menjadi rentang baru di repo anak. Tombol
+perbandingan di pratinjau Sync memakai hash yang direkam rencana dan
+tidak tersedia untuk commit yang masih harus dibuat.
+
 ## Tampilan dan diff
 
 [Settings](../crates/gitok-app/src/settings.rs) menyimpan tema, ukuran teks,
@@ -53,6 +83,23 @@ menerapkan ukuran dasar setelah palet dimuat, termasuk saat sistem berganti tema
 
 [OpenedFile](../crates/gitok-app/src/app/diff.rs) memiliki satu `DiffState`.
 Beralih antara satu dan dua kolom memakai patch dan hunk yang sama.
+Full Screen memakai kembali state ini dan memulihkan baris teratas setelah
+lebar tampilan stabil. Perbandingan kata dibatasi hingga 4096 byte per baris.
+GPUI Kit memakai fitur `syntect` untuk pewarnaan. `DiffOptions` hanya mengubah
+pembacaan pratinjau. Selama filter aktif atau patch asli masih dimuat ulang,
+tindakan stage, unstage dan discard terhadap file itu diblokir.
+[Pencarian](../crates/gitok-app/src/app/diff/find.rs) mengikuti urutan baris
+patch, dengan paling banyak 1.000 sorotan dan 80 bagian peta mini.
+
+[Review](../crates/gitok-app/src/app/diff/review.rs) menyimpan sampai 1.000
+penanda di pengaturan lokal. Kuncinya memuat repo, path, jenis tampilan,
+dan hash acuan. Untuk Changes, penanda mengikuti snapshot status Git,
+termasuk hash index, waktu modifikasi dan ukuran file. Mengubah waktu
+modifikasi saja bisa meminta review ulang. Penanda tidak menyimpan isi file.
+
+Filter grafik memilih titik awal dari daftar ref sebelum paginasi
+`git log --stdin`. Hanya hash dari Git dan HEAD terlepas yang dikirim.
+Ref yang disembunyikan tidak menghapus riwayat bersama dari cabang lain.
 Untuk gambar, [versions.rs](../crates/gitok-core/src/versions.rs) membaca kedua
 versi dari Git atau folder kerja sesuai sumber diff, termasuk parent ketiga
 untuk file baru di stash. [Dekoder](../crates/gitok-app/src/app/diff/images.rs)
@@ -77,7 +124,20 @@ menyimpan pilihan revisi selama Blame dan detail commit terbuka. Blame
 membaca blob teks sampai 4 MiB dan membatasi keluaran Git sampai 16 MiB.
 Baris dengan commit yang sama berbagi hash dan nama penulis.
 
+[Activity](../crates/gitok-app/src/app/activity.rs) menyimpan 200 hasil
+pekerjaan terakhir dalam memori jendela. Setiap langkah Smart Sync dicatat
+terpisah. Sebelum menghapus branch lokal, Gitok membaca commit ujungnya
+karena Git dapat menghapus reflog branch itu. [Pemulihan](../crates/gitok-core/src/recovery.rs)
+memakai hash lengkap dan membuat branch baru tanpa checkout. Pesan mentah
+reflog tidak ditampilkan karena bisa berisi URL berkredensial.
+
 ## Berpindah proyek
+
+[Susunan sidebar](../crates/gitok-app/src/app/repositories/layout.rs) disimpan
+di `sidebar.json`. Grup mengikuti root dan pin merujuk ke path repo.
+[Dialog target](../crates/gitok-app/src/app/targets.rs) memakai urutan operasi
+workspace, sehingga pin tidak menambah pekerjaan kedua. Saat dikonfirmasi,
+daftar target harus masih sama dan pemeriksaan antrean berlaku pada pilihan.
 
 Memilih proyek dari sidebar, membuka folder, atau menyeret folder ke jendela
 mengganti proyek aktif dan mencatatnya di **Projects** setelah berhasil dibaca.
@@ -141,6 +201,15 @@ dan isi tindakannya.
 
 ## Aturan antrean
 
+[Kunci operasi](../crates/gitok-app/src/app/queue/locks.rs) memakai file
+di folder `locks` profil pengaturan. Kunci sistem operasi berlaku untuk
+worktree yang sama di semua jendela dan proses Gitok dengan profil itu.
+Stage tetap dapat berjalan selama push. Smart Sync memegang semua kunci
+hingga langkah terakhir. Jika satu kunci tidak tersedia, lepaskan yang
+sudah didapat dan batalkan sebelum menulis. File kosong sengaja dipertahankan
+agar jendela lain memakai file yang sama. Git dari terminal atau profil lain
+tetap memerlukan pemeriksaan ulang oleh core.
+
 Setiap repo punya empat jalur. Dalam satu jalur, tindakan berjalan satu per satu
 sesuai urutan klik. Jalur dan repo yang berbeda tidak saling menunggu.
 
@@ -160,6 +229,11 @@ sesuai urutan klik. Jalur dan repo yang berbeda tidak saling menunggu.
   disebutkan. Commit tidak boleh berjalan setelah stage yang gagal.
 - Push All mencatat branch dan commit setiap repo saat ditekan, mengirim
   submodule terdalam lebih dulu, dan berhenti bila ada yang gagal atau berubah.
+- [PushTarget](../crates/gitok-core/src/remote.rs) juga menyimpan penanda
+  konfigurasi push yang dibuat saat membaca status. Gitok membandingkannya
+  lagi sebelum menjalankan Push. Penanda hanya berlaku dalam proses aktif.
+  Perubahan remote lain juga dapat memerlukan tinjauan ulang. Resolusi ref
+  tujuan Push biasa masih dilakukan Git saat menjalankan perintah.
 - Hanya tindakan yang aman dihentikan yang bisa dibatalkan: fetch, push, pull
   sebelum file berubah, clone, dan commit di macOS dan Linux.
 - `Kind::Create` (clone dan init) menunggu semua jalur path tujuannya kosong
@@ -197,6 +271,23 @@ Saat gagal atau dihentikan, antrean tidak menjadwalkan langkah berikutnya.
 Commit yang sedang ditulis dibiarkan selesai. Dialog mempertahankan laporan
 sampai pengguna menutupnya atau meminta pratinjau baru. Persetujuan sebelumnya
 tidak berlaku untuk rencana baru.
+
+## GitHub
+
+[HostingProvider](../crates/gitok-core/src/hosting.rs) mengembalikan halaman
+berisi data, akun dan kursor lanjutan. [GitHubProvider](../crates/gitok-core/src/hosting/github.rs)
+menjalankan `gh api` untuk github.com dengan batas waktu 30 detik.
+GraphQL memisahkan Issues dan pull request. Koneksi mergeQueue menyatakan
+antrean per branch. Nilai null berarti data tidak tersedia. Diff memakai
+REST dengan header versi 2026-03-10. Karena diff tidak membawa identitas
+akun, adapter membandingkan viewer sebelum dan sesudah membacanya.
+
+[Dialog](../crates/gitok-app/src/app/hosting.rs) mengikat hasil pada path
+repo, remote, nama proyek GitHub, akun dan urutan permintaan. Memilih
+halaman lain membatalkan penerapan hasil lama. Menutup dialog membatalkan
+proses yang masih berjalan. Hanya nama remote dan owner/repo disimpan
+di pengaturan. Token tetap dikelola oleh GitHub CLI. Pesan kesalahan
+berasal dari kategori tetap agar keluaran mentah tidak tampil.
 
 ## Remote dan pilihan Git
 
@@ -270,6 +361,50 @@ bisa dipakai. Hanya commit di repo yang sama yang menunggu.
 
 Agent yang gagal menghasilkan pemberitahuan dengan dua pilihan: mencoba lagi atau
 memakai pesan tanpa AI. Alasannya ada di [keputusan 8 dan 9](keputusan.md).
+
+## Review dan pengelompokan commit
+
+[Review](../crates/gitok-core/src/review.rs) membaca dua versi tetap dari
+`Proposal`. Setiap baris yang ditambah atau dihapus mendapat nomor sementara.
+Agent mengembalikan nomor dan penjelasan. Gitok mengambil path serta nomor
+baris asli dari patch dan memeriksa ulang proposal sebelum menampilkan hasil.
+Permintaan dibatalkan ketika dialog ditutup.
+
+[CommitPlan](../crates/gitok-core/src/grouping.rs) mengelompokkan perubahan
+staged berdasarkan folder dan jenis file. [Dialog](../crates/gitok-app/src/app/grouping.rs)
+menyimpan pilihan file dan pesan per kelompok. Setelah disetujui, satu
+`Action::Grouped` di antrean commit menyiapkan urutan tree dengan index
+sementara. Gitok memeriksa semua kelompok sebelum commit pertama dan
+memeriksa kembali HEAD, branch, serta isi staging sebelum setiap commit.
+Git menjalankan hook seperti biasa. Setelah commit, Gitok memeriksa tree
+dan induknya. Pembatalan berlaku di antara commit. Commit yang sudah berhasil
+tetap berada di riwayat.
+
+## Konflik dan operasi riwayat
+
+[Conflict](../crates/gitok-core/src/conflict.rs) membaca tahap 2 dan 3
+dari index serta file kerja. [Editor](../crates/gitok-app/src/app/resolver.rs)
+mengikat pratinjau ke hasil suntingan. Sebelum menulis, core memeriksa ulang
+isi, tahap konflik, ukuran penanda dan izin file. Penggantian memakai file
+sementara di folder yang sama. Staging hanya menyentuh path yang ditinjau.
+
+[Replay](../crates/gitok-core/src/replay.rs) memeriksa ulang status repo,
+commit sasaran dan referensi publikasi saat pekerjaan keluar dari antrean.
+Rebase menerjemahkan urutan indeks yang valid menjadi perintah pick dan drop
+dengan ID commit dari Git. Untuk Continue dan Abort, pratinjau juga mengikat
+index, isi file konflik dan metadata operasi Git. [Dialog History](../crates/gitok-app/src/app/replay.rs)
+meminta persetujuan tambahan jika referensi remote memuat riwayat tersebut.
+
+## Tugas agent di worktree
+
+[Dialog tugas](../crates/gitok-app/src/app/agent_worktree.rs) memakai
+worktree tambahan yang dibuat di tab Worktrees. Persetujuan berlaku untuk
+satu file di branch dan commit yang ditampilkan. [Core](../crates/gitok-core/src/agent_worktree.rs)
+memeriksa daftar worktree, mode file dan isi blob terhadap file kerja sebelum
+memanggil agent tanpa alat di folder sementara. Jawaban berupa isi lengkap
+file, tanpa path tujuan dari agent. Setelah memeriksa ulang worktree dan isi
+file, Gitok mengganti file melalui file sementara. Hasil tetap di luar staging.
+Peninjauan, commit, merge dan penghapusan memakai alur Gitok yang sudah ada.
 
 ## Kelancaran
 

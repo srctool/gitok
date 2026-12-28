@@ -99,9 +99,9 @@ impl Gitok {
         if let Some(draft) = self.drafts.0.get(repo) {
             return draft.input.clone();
         }
-        let placeholder = format!(
-            "Commit message ({} to commit)",
-            shortcuts::label(shortcuts::COMMIT)
+        let placeholder = shortcuts::label(&shortcuts::Commit, cx).map_or_else(
+            || "Commit message".into(),
+            |key| format!("Commit message ({key} to commit)"),
         );
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)

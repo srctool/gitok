@@ -111,7 +111,11 @@ impl Gitok {
     }
 
     /// Hanya kegagalannya yang disebut: programnya sendiri tampil di layar.
-    fn report_opening(&mut self, opening: Task<Result<(), String>>, cx: &mut Context<Self>) {
+    pub(super) fn report_opening(
+        &mut self,
+        opening: Task<Result<(), String>>,
+        cx: &mut Context<Self>,
+    ) {
         self.clear_news();
         cx.notify();
         let report = cx.spawn(async move |this, cx| {

@@ -11,6 +11,7 @@ license = "Apache-2.0"
 repository = "https://github.com/srctool/gitok"
 
 [workspace.dependencies]
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 gitok-core = { path = "crates/gitok-core" }
 # GPUI belum 1.0 dan gpui-kit sering rilis: kunci versi persis, naikkan secara sadar.
 gpui-kit = "=1.1.0"
@@ -29,6 +30,7 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 # Sudah dipakai GPUI; di sini untuk terminal, izin folder, dan Trash di Linux.
 rustix = { version = "1", default-features = false, features = ["fs", "process", "std"] }
 # Sudah dipakai GPUI; di sini untuk file pengaturan.
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

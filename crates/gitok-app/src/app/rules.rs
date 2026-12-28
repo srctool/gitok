@@ -111,7 +111,7 @@ pub(super) fn incomplete(
             status.branch.upstream.is_some() && status.branch.ahead == 0,
             NOTHING_TO_PUSH,
         )]),
-        Action::CreateBranch(name) => {
+        Action::RecoverBranch { name, .. } | Action::CreateBranch(name) => {
             let exists = match listing {
                 Some(Listing::Branches(all)) => all.iter().any(|other| other.local_name() == name),
                 _ => false,

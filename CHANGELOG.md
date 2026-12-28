@@ -10,6 +10,58 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- Periksa lokasi dan versi Git saat membuka aplikasi. Jika Git hilang,
+  pilih program atau periksa lagi tanpa menutup Gitok. Panel GitHub
+  memandu instalasi dan login GitHub CLI ketika diperlukan.
+
+- Pilih remote GitHub untuk sumber Issues dan PR di **Remotes** tanpa
+  mengubah konfigurasi Git. Baca issue, komentar, keputusan review,
+  status CI, diff PR, dan antrean merge melalui GitHub CLI.
+- Buka **Activity and Recovery** untuk memeriksa tindakan per repo dan
+  reflog lokal. Tinjau commit sebelum membuat branch pemulihan.
+- Pantau folder pilihan, beri ikon dan warna untuk repo, dan lihat ringkasan
+  seluruh workspace di **Repository Dashboard**.
+- Atur grup dan favorit di sidebar, cari repo, dan saring berdasarkan status.
+  Tinjau target **Fetch all** atau **Push all** dan lihat hasil tiap repo.
+- Pilih tema **Paper** atau **Midnight** di **Settings → Appearance**.
+- Di **Changes**, tombol **Push** atau **Publish** kini bersebelahan dengan **Commit**.
+- Bandingkan dua revisi di **History** dan saring daftar file berdasarkan
+  path, ekstensi, atau jenis perubahan.
+- Telusuri perubahan hingga ke submodule bertingkat dari **History** atau
+  tinjau pasangan commit dari pratinjau **Smart Submodule Sync**.
+- Buka pratinjau dengan **Space**, baca diff per kata dalam **Full Screen**,
+  lalu tekan **Esc** untuk kembali ke tata letak semula.
+- Geser pembatas diff, atur pelipatan baris dan warna sintaks, atau cari teks.
+  Di layar penuh, tinjau seluruh file, perluas konteks, sembunyikan perubahan
+  spasi atau gunakan peta mini untuk berpindah bagian.
+- Telusuri kembali repo, commit dan diff dengan **Alt+Left** dan **Alt+Right**.
+- Tandai file yang sudah ditinjau, buka kembali posisi baca, atau buka
+  baris yang sama di editor pilihan.
+- Saring Commit Graph dengan **Solo** dan **Hide** di menu commit.
+- Setiap repo mengingat tab, lebar panel, posisi daftar dan diff Changes
+  selama proyek tetap terbuka.
+- Petunjuk berbeda untuk repo bersih, repo tanpa commit, submodule yang
+  belum diinisialisasi, dan pencarian yang tidak menemukan hasil.
+- Seret file untuk memasukkan atau mengeluarkannya dari staging. Tekan Esc untuk membatalkan.
+- Klik kanan atau tekan **Shift+F10** untuk membuka menu tindakan pada repo,
+  branch, commit, file dan bagian diff.
+- Kerangka tampilan muncul bila pemuatan awal lambat. Saat refresh, daftar
+  sebelumnya tetap terlihat sampai data baru siap.
+- **Agent task…** di Worktrees meminta persetujuan untuk mengirim satu
+  file dan instruksi ke agent. Hentikan proses atau tinjau hasil di worktree
+  terpisah sebelum membuat commit dan menggabungkannya.
+- **Resolve…** menampilkan kedua sisi konflik teks. Sunting hasilnya,
+  bandingkan dengan tiap sisi, lalu tandai file selesai.
+- **Edit history…** menyediakan cherry-pick, revert, dan rebase interaktif
+  dengan pratinjau. Jika Git berhenti karena konflik, buka **Changes**
+  untuk melanjutkan atau membatalkan operasi.
+- **Code review** di Changes menampilkan temuan agent per file dan baris
+  setelah Anda menyetujui pengiriman diff. Isi file, staging, dan draft
+  commit tetap utuh.
+- **Group staged…** membagi perubahan di staging menjadi beberapa commit.
+  Ubah pesan, pindahkan file, atau lewati file sebelum menyetujui rencana.
+- **Commit message preferences** menyimpan bahasa dan format pesan,
+  instruksi untuk Auto Commit, serta lokasi program tiap agent.
 - **Smart Submodule Sync** di sidebar dan Command Palette. Tinjau branch,
   tujuan push, dan perubahan pointer dari submodule terdalam sampai repo
   induk. Jika proses terhenti, lihat hasil tiap langkah dan tinjau ulang
@@ -19,6 +71,15 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 - **File history** mengikuti perubahan nama file dan membuka diff tiap
   revisi. Di **Blame**, pilih baris untuk melihat commit yang terakhir
   mengubahnya.
+
+### Diperbaiki
+
+- Penolakan Push ke fork tetap menampilkan alasan dari fork saat repo
+  tim punya commit baru. Gitok memeriksa kesesuaian tujuan sebelum
+  menyarankan Pull.
+- Detail kegagalan Git menyamarkan pola kredensial umum. Gunakan
+  **Show details** dan **Copy details** untuk meninjau dan menyalin
+  laporan, atau **Check again** untuk membaca ulang repo lokal.
 
 ## [0.2.1] - 2026-12-27
 

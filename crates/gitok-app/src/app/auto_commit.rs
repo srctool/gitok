@@ -35,6 +35,7 @@ pub(super) fn compose(
     repo: &Path,
     scope: Scope,
     agent: Option<Agent>,
+    style: &crate::settings::MessageStyle,
     cancel: &Cancel,
 ) -> Result<Outcome, GitError> {
     let proposal = Proposal::new(repo)?;
@@ -43,8 +44,8 @@ pub(super) fn compose(
         return Err(GitError::Failed(CHANGED.into()));
     }
     let message = match agent {
-        None => Ok(proposal.plain_message()),
-        Some(agent) => ask(agent, &proposal.details(repo)?, cancel),
+        None => Ok(style.local(proposal.changes(), proposal.plain_message())),
+        Some(agent) => ask(agent, style, &proposal.details(repo)?, cancel),
     };
     if cancel.is_requested() {
         return Err(GitError::Cancelled(CANCELLED));
@@ -56,9 +57,17 @@ pub(super) fn compose(
     })
 }
 
-fn ask(agent: Agent, changes: &str, cancel: &Cancel) -> Result<String, AgentError> {
-    let program = agent.find().ok_or(AgentError::NotInstalled(agent))?;
-    agent.write_message(&program, changes, cancel, Agent::TIMEOUT)
+fn ask(
+    agent: Agent,
+    style: &crate::settings::MessageStyle,
+    changes: &str,
+    cancel: &Cancel,
+) -> Result<String, AgentError> {
+    let program = style
+        .program(agent)
+        .or_else(|| agent.find())
+        .ok_or(AgentError::NotInstalled(agent))?;
+    agent.write_message(&program, &style.prompt(changes), cancel, Agent::TIMEOUT)
 }
 
 /// Yang disebut di pesannya, atau alasan belum bisa.
@@ -83,6 +92,7 @@ impl Gitok {
             // Bila tidak ada cakupannya, `rules` yang menolak dan menjelaskannya.
             scope: Scope::of(status).unwrap_or(Scope::Staged),
             agent,
+            style: self.settings.messages().clone().into(),
             replaces: self.drafts.message(repo, cx).to_string(),
         })
     }
@@ -195,6 +205,19 @@ impl Gitok {
         h_flex()
             .pt_1()
             .gap_2()
+            .children((Scope::of(status) == Ok(Scope::Staged)).then(|| {
+                link("group-staged", "Group staged…", cx)
+                    .on_click(cx.listener(|this, _, window, cx| this.group_staged(window, cx)))
+            }))
+            .children(Scope::of(status).ok().map(|_| {
+                let label = if self.settings.agent().is_some() {
+                    "Code review…"
+                } else {
+                    "Set up code review…"
+                };
+                link("code-review", label, cx)
+                    .on_click(cx.listener(|this, _, window, cx| this.code_review(window, cx)))
+            }))
             .text_size(theme::SMALL)
             .text_color(cx.theme().muted_foreground)
             .child(div().min_w_0().truncate().child(text))

@@ -89,7 +89,7 @@ cargo test -p gitok-core --test agents -- --ignored --nocapture
 | `crates/gitok-app/tests/flows.rs` | Alur kerja di aplikasi sungguhan; skenarionya di `src/app/flows.rs` |
 | `crates/gitok-app/src/platform` | Yang berbeda di setiap OS: jendela, pintasan, folder pengaturan, konsol, keluar, dan Trash |
 | `crates/gitok-app/src/components.rs` | Bagian tampilan yang tidak mengenal keadaan aplikasi |
-| `crates/gitok-app/src/theme.rs` | Ukuran teks, jarak, dan arti setiap warna. Tesnya memeriksa kontras di kedua tema |
+| `crates/gitok-app/src/theme.rs` | Ukuran teks, jarak, dan arti setiap warna. Tesnya memeriksa kontras di keempat palet |
 | `crates/gitok-app/src/motion.rs` | Durasi gerak, dan latar untuk yang ditunjuk, ditekan, atau dipilih |
 | `scripts` | Pembuatan paket rilis untuk macOS, Windows, dan Linux |
 | `packaging/linux` | Berkas Flatpak dan metadata desktop Linux |

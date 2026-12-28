@@ -43,10 +43,10 @@ impl Gitok {
 
     /// Petunjuk tombol Refresh, yang masih diperlukan bila sebagian perubahan
     /// tidak terdengar.
-    pub(super) fn refresh_hint(&self) -> String {
+    pub(super) fn refresh_hint(&self, cx: &gpui_kit::App) -> String {
         let watching = self.project.watching.as_ref();
         match watching.and_then(|watching| watching.problem.as_ref()) {
-            None => shortcuts::with_key("Read every repository again", shortcuts::REFRESH),
+            None => shortcuts::with_key("Read every repository again", &shortcuts::Refresh, cx),
             Some(problem) => format!(
                 "{problem} Changes from other programs may only show after you refresh, or \
                  return to this window."

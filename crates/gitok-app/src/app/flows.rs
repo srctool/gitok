@@ -110,6 +110,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         code_review(&mut flow, &repos).await;
         worktree(&mut flow, &repos).await;
         sync(&mut flow, &repos).await;
+        check_failed_push(&mut flow, &repos).await;
         sync_with_conflicts(&mut flow, &repos).await;
         push_all(&mut flow, &repos).await;
         smart_sync(&mut flow, &repos).await;
@@ -121,6 +122,8 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         from_outside(&mut flow, &repos.root).await;
         auto_fetch(&mut flow, &repos).await;
         pages(&mut flow, &repos).await;
+        identity_warning(&mut flow, &repos).await;
+        manual_push(&mut flow, &repos).await;
         remotes(&mut flow, &repos).await;
         projects(&mut flow, &repos).await;
         dropping(&mut flow, &repos).await;
@@ -140,8 +143,8 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
     .detach();
 }
 
-// Pusat kontrol repo, file, stage, Commit dan Push saat mengukur UX-18.
-type Centers = [Option<(f32, f32)>; 5];
+// Pusat kontrol repo, file, stage, Commit, Push dan indikator masalah dan Minimize.
+type Centers = [Option<(f32, f32)>; 7];
 
 thread_local! {
     static CENTERS: std::cell::RefCell<Option<Centers>> = const { std::cell::RefCell::new(None) };
@@ -177,28 +180,11 @@ async fn measure_path(flow: &mut Flow<'_>, repos: &Repos) {
             if ix == 3 {
                 flow.write(repo, "Measure commit");
             }
-            CENTERS.with(|c| *c.borrow_mut() = Some([None; 5]));
+            CENTERS.with(|c| *c.borrow_mut() = Some([None; 7]));
             flow.draw();
             *slot = CENTERS.with(|c| c.borrow_mut().take().unwrap()[ix]);
             let Some((x, y)) = *slot else { break };
-            let position = point(px(x), px(y));
-            flow.send(PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
-                position,
-                ..Default::default()
-            }));
-            flow.draw();
-            flow.send(PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
-                position,
-                button: MouseButton::Left,
-                click_count: 1,
-                ..Default::default()
-            }));
-            flow.send(PlatformInput::MouseUp(MouseUpEvent {
-                position,
-                button: MouseButton::Left,
-                click_count: 1,
-                ..Default::default()
-            }));
+            flow.left_click(x, y);
             flow.idle().await;
             flow.pause(Duration::from_millis(300)).await;
             let ok = match ix {
@@ -221,7 +207,7 @@ async fn measure_path(flow: &mut Flow<'_>, repos: &Repos) {
             flow.check(
                 "pointer click reaches its target",
                 ok,
-                format_args!("step {}, {position:?}", ix + 1),
+                format_args!("step {}, ({x}, {y})", ix + 1),
             );
             if !ok {
                 break;
@@ -869,8 +855,130 @@ async fn locked(flow: &mut Flow<'_>, repos: &Repos) {
     flow.stage(core_repo).await;
     let (error, staged) = (flow.error(), flow.status(core_repo).staged.len());
     let is_reported = error.contains("index.lock") && staged == 0;
+    let auth = &repos.auth;
+    let other_lock = git_dir(auth).join("index.lock");
+    let edit = auth.join("locked-test.txt");
+    fs::write(&edit, "keep this change").unwrap();
+    flow.select(auth);
+    flow.reload().await;
+    flow.write(auth, "Draft with a locked index");
+    fs::write(&other_lock, "").unwrap();
+    flow.stage(auth).await;
+    let appearance = flow.with(|app, _, _| app.settings.appearance());
+    for theme in [Scheme::Light, Scheme::Dark] {
+        flow.with(|app, window, cx| {
+            app.choose_appearance(
+                Appearance {
+                    theme,
+                    ..appearance
+                },
+                window,
+                cx,
+            );
+            app.select(core_repo.clone(), window, cx);
+            app.show_page(Page::History, cx);
+            app.clear_news();
+        });
+        CENTERS.with(|c| *c.borrow_mut() = Some([None; 7]));
+        flow.draw();
+        let point = CENTERS.with(|c| c.borrow_mut().take().unwrap()[5]);
+        if let Some((x, y)) = point {
+            flow.left_click(x, y);
+        }
+        flow.draw();
+        let mouse = flow.error().contains("index.lock");
+        flow.with(|app, window, cx| {
+            app.clear_news();
+            let ix = app.sidebar_index(core_repo, cx).unwrap();
+            app.repositories_place.rows.of(ix, cx).focus(window, cx);
+        });
+        flow.press("tab");
+        let trigger = flow.with(|_, window, cx| window.focused(cx));
+        flow.press("enter");
+        let keyboard = flow.error().contains("index.lock");
+        CENTERS.with(|c| *c.borrow_mut() = Some([None; 7]));
+        flow.draw();
+        let minimize = CENTERS.with(|c| c.borrow_mut().take().unwrap()[6]);
+        if let Some((x, y)) = minimize {
+            flow.left_click(x, y);
+        }
+        flow.draw();
+        let refocused = flow.with(|app, window, _| {
+            app.notice.is_none() && trigger.is_some_and(|handle| handle.is_focused(window))
+        });
+        flow.check(
+            "Minimize returns keyboard focus to the repository indicator",
+            refocused,
+            format_args!("{theme:?}, minimize {minimize:?}"),
+        );
+        flow.check(
+            "mouse and keyboard reopen a minimized repository problem",
+            mouse && keyboard,
+            format_args!("{theme:?}, point {point:?}, mouse {mouse}, keyboard {keyboard}"),
+        );
+    }
+    let restored = flow.with(|app, window, cx| {
+        app.choose_appearance(appearance, window, cx);
+        app.navigation.repo() == Some(core_repo) && app.project.problems.for_repo(auth).count() == 1
+    });
+    flow.select(auth);
+    flow.with(|app, _, cx| app.show_page(Page::Changes, cx));
+    let old = std::time::SystemTime::now() - Duration::from_secs(30);
+    fs::File::options()
+        .write(true)
+        .open(&other_lock)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    flow.reload().await;
+    flow.open_file(Path::new("locked-test.txt"));
+    flow.draw();
+    let blocked = flow.with(|app, _, _| {
+        app.refusal(auth, super::queue::Kind::Edit)
+            .is_some_and(|why| why.contains("index lock"))
+    });
+    flow.with(|app, window, cx| {
+        app.draft(auth, window, cx)
+            .focus_handle(cx)
+            .focus(window, cx);
+    });
     fs::remove_file(&lock).expect("test lock");
     flow.reload().await;
+    let independent = flow.with(|app, window, cx| {
+        app.project.problems.for_repo(core_repo).next().is_none()
+            && app.project.problems.for_repo(auth).count() == 1
+            && app
+                .draft(auth, window, cx)
+                .focus_handle(cx)
+                .is_focused(window)
+    });
+    let selected = flow.with(|app, _, _| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.change.path == Path::new("locked-test.txt"))
+    });
+    flow.check(
+        "a locked index leaves the selected diff readable across refresh",
+        selected && blocked && other_lock.exists(),
+        format_args!("selected {selected}, blocked {blocked}"),
+    );
+    let draft = flow.message(auth);
+    fs::remove_file(other_lock).unwrap();
+    fs::remove_file(edit).unwrap();
+    flow.reload().await;
+    let cleared = flow.with(|app, _, _| app.project.problems.for_repo(auth).next().is_none());
+    flow.check(
+        "two locked repositories keep independent notices, draft and focus across tabs",
+        restored && independent && cleared && draft == "Draft with a locked index",
+        format_args!("restored {restored}, independent {independent}, cleared {cleared}"),
+    );
+    flow.write(auth, "");
+    flow.select(core_repo);
+    // Tab History tetap diingat per repo. Kembali ke editor sebelum
+    // skenario berikutnya mengirim pintasan Undo ke kotak pesan.
+    flow.with(|app, _, cx| app.show_page(Page::Changes, cx));
     flow.stage(core_repo).await;
     flow.write(core_repo, "Add four");
     flow.commit().await;
@@ -2359,6 +2467,114 @@ async fn sync(flow: &mut Flow<'_>, repos: &Repos) {
     );
 }
 
+async fn check_failed_push(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = &repos.auth;
+    let remote = repos.beside("auth.git");
+    let hook = remote.join("hooks/pre-receive");
+    let old = head(&remote);
+    flow.select(repo);
+    fs::write(repo.join("receipt.txt"), "verify\n").unwrap();
+    flow.reload().await;
+    flow.stage(repo).await;
+    flow.write(repo, "Verify receipt");
+    let before = head(repo);
+    gitok_core::set_git_program(Some(repos.beside("git-moved")));
+    flow.commit().await;
+    let paused = flow.with(|app, window, cx| {
+        let paused = !app.git_ready() && app.activity.last_failed(repo, "commit");
+        app.probe_git(true, window, cx);
+        paused
+    });
+    flow.idle().await;
+    let staged = flow.status(repo).staged.len();
+    let draft = flow.message(repo);
+    flow.check(
+        "Git recovery after interrupted Commit keeps HEAD, staging, draft and Activity",
+        paused && staged == 1 && head(repo) == before && draft == "Verify receipt",
+        format_args!("paused {paused}, staged {staged}"),
+    );
+    flow.commit().await;
+    flow.reload().await;
+    let target = flow.status(repo).branch.push_target().unwrap();
+    gitok_core::set_git_program(Some(repos.beside("git-moved")));
+    flow.with(|app, window, cx| app.act(repo.clone(), Action::Push(target.clone()), window, cx));
+    flow.idle().await;
+    let paused = flow.with(|app, window, cx| {
+        let paused = !app.git_ready() && app.activity.last_failed(repo, "push");
+        app.open_settings(cx);
+        app.reset_git_program(window, cx);
+        paused
+    });
+    flow.idle().await;
+    let recovered = flow.with(|app, _, cx| {
+        app.close_settings(cx);
+        app.git_ready()
+            && matches!(
+                app.notice.as_ref().map(|n| &n.kind),
+                Some(notice::Kind::Operation { push: Some(_), .. })
+            )
+    });
+    flow.check(
+        "Use PATH after interrupted Push keeps Check remote without repeating Push",
+        paused && recovered && head(&remote) == old,
+        format_args!("paused {paused}, recovered {recovered}"),
+    );
+    write_hook(&hook, "echo refused >&2; exit 1");
+    flow.with(|app, window, cx| app.act(repo.clone(), Action::Push(target.clone()), window, cx));
+    flow.idle().await;
+    fs::remove_file(hook).unwrap();
+    let summary = |app: &Gitok| {
+        let notice::Kind::Operation {
+            push: Some(check), ..
+        } = &app.notice.as_ref()?.kind
+        else {
+            return None;
+        };
+        (!check.checking()).then(|| check.summary())
+    };
+    let failed = flow.with(|app, window, cx| {
+        let failed = app.notice.clone();
+        app.check_remote(window, cx);
+        app.notice = Some("Newer message".to_owned().into());
+        failed
+    });
+    flow.pause(Duration::from_millis(400)).await;
+    let kept = flow.error() == "Newer message";
+    flow.with(|app, window, cx| {
+        app.notice = failed;
+        app.check_remote(window, cx);
+    });
+    flow.until("the missing remote commit", |app| summary(app).is_some())
+        .await;
+    let missing = flow.with(|app, _, _| summary(app).unwrap());
+    flow.check(
+        "Check remote reads the server without replaying Push or replacing newer notices",
+        kept && missing.contains("not found") && head(&remote) == old,
+        format_args!("{missing}"),
+    );
+    // Server menerima commit tetapi tracking ref lokal masih lama.
+    git(
+        repo,
+        &["push", "--quiet", remote.to_str().unwrap(), &target.branch],
+    );
+    flow.with(|app, window, cx| app.check_remote(window, cx));
+    flow.until("confirmed push", |app| summary(app).is_some())
+        .await;
+    let (found, blocked) = flow.with(|app, _, _| {
+        (
+            summary(app).unwrap(),
+            app.refusal_of(repo, &Action::Push(target.clone())),
+        )
+    });
+    flow.check(
+        "confirmed Push is not offered twice",
+        found.contains("Commit found") && blocked == Some("Commit already confirmed on the remote"),
+        format_args!("{found}, {blocked:?}"),
+    );
+    git(repo, &["fetch", "--quiet", "origin"]);
+    flow.reload().await;
+}
+
 async fn sync_with_conflicts(flow: &mut Flow<'_>, repos: &Repos) {
     let (auth, friend) = (&repos.auth, repos.beside("friend"));
     git(&friend, &["pull", "--quiet"]);
@@ -2474,7 +2690,10 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
     save(&other, "own.txt", "not pushed\n");
     let before = remotes.each_ref().map(|remote| head(remote));
     let refuse = remotes[0].join("hooks/pre-receive");
-    write_hook(&refuse, "sleep 1; echo rejected by remote >&2; exit 1");
+    write_hook(
+        &refuse,
+        "sleep 1; echo rejected by remote ghp_batchSecret >&2; exit 1",
+    );
     flow.with(|this, window, cx| this.run_all(&repos.root, super::notice::Batch::Push, window, cx));
     flow.select(&repos.root);
     let progress = flow.progress(&repos.auth).await;
@@ -2527,6 +2746,36 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
             && error.contains("(1 of 3)")
             && done.is_none(),
         format_args!("{progress:?}, turn {turn:?}, error {error:?}, done {done:?}"),
+    );
+
+    flow.with(|app, window, cx| {
+        app.batch_failure.as_mut().unwrap().expanded = true;
+        app.check_batch_remote(window, cx);
+    });
+    flow.draw();
+    flow.until("Push all receipt", |app| {
+        app.batch_failure
+            .as_ref()
+            .and_then(|f| f.push.as_ref())
+            .is_some_and(|check| !check.checking())
+    })
+    .await;
+    let summary = flow.with(|app, _, _| {
+        app.batch_failure
+            .as_ref()
+            .unwrap()
+            .push
+            .as_ref()
+            .unwrap()
+            .summary()
+    });
+    flow.check(
+        "Push all checks the failed destination without resending or leaking hook tokens",
+        summary.contains("not found")
+            && !error.contains("batchSecret")
+            && error.contains("[hidden]")
+            && before == remotes.each_ref().map(|remote| head(remote)),
+        format_args!("{summary}"),
     );
 
     fs::remove_file(refuse).expect("test hook");
@@ -3248,6 +3497,16 @@ async fn auto_fetch(flow: &mut Flow<'_>, repos: &Repos) {
     fs::rename(&remote, &away).expect("test remote");
     flow.fetch_again();
     flow.fetched_everything().await;
+    flow.fetch_again();
+    flow.fetched_everything().await;
+    let reports = flow.with(|app, _, _| {
+        app.project
+            .fetching
+            .problems()
+            .iter()
+            .filter(|(path, _)| path == auth)
+            .count()
+    });
     let (error, problem) = (flow.error(), flow.auto_fetch_problem(auth));
     flow.with(|this, _, cx| this.open_settings(cx));
     flow.draw();
@@ -3257,8 +3516,8 @@ async fn auto_fetch(flow: &mut Flow<'_>, repos: &Repos) {
     flow.idle().await;
     let (still, now) = (flow.auto_fetch_problem(auth), flow.error());
     flow.check(
-        "an unreachable remote is only mentioned at its button, until it answers",
-        error.is_empty() && problem.is_some() && still.is_none() && now.is_empty(),
+        "repeated Auto Fetch failures share one indicator until Fetch succeeds",
+        reports == 1 && error.is_empty() && problem.is_some() && still.is_none() && now.is_empty(),
         format_args!("error {error:?}, {problem:?}, then {still:?}, {now:?}"),
     );
     flow.choose_auto_fetch(None);
@@ -3310,6 +3569,112 @@ async fn pages(flow: &mut Flow<'_>, repos: &Repos) {
     );
 }
 
+async fn identity_warning(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = &repos.auth;
+    flow.select(repo);
+    let status = flow.status(repo);
+    let config = git(repo, &["config", "--local", "--list"]);
+    let result = flow.with(|app, _, _| {
+        let key = app.identity_scope().unwrap();
+        let current = status.identity.as_deref().unwrap().clone();
+        app.settings
+            .set_expected_identity(key.clone(), Some(current))
+            .unwrap();
+        let matched = app.identity_warning(&status).is_none();
+        app.settings
+            .set_expected_identity(key.clone(), Some("Other <other@example.invalid>".into()))
+            .unwrap();
+        (key, matched && app.identity_warning(&status).is_some())
+    });
+    flow.draw();
+    flow.with(|app, _, _| app.settings.set_expected_identity(result.0, None).unwrap());
+    flow.check(
+        "identity warnings only appear on mismatch and leave Git config alone",
+        result.1 && git(repo, &["config", "--local", "--list"]) == config,
+        format_args!("warning {}", result.1),
+    );
+}
+
+async fn manual_push(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = &repos.auth;
+    let fork = repos.beside("review.git");
+    let url = fork.to_str().unwrap();
+    git(repo, &["init", "--bare", "--quiet", url]);
+    git(repo, &["remote", "add", "personal", url]);
+    flow.select(repo);
+    flow.reload().await;
+    flow.with(|app, _, cx| app.show_page(Page::Remotes, cx));
+    flow.listed().await;
+    let before = git(repo, &["config", "--local", "--list"]);
+    let dialog = flow
+        .with(|app, window, cx| {
+            let Some(Ok(Listing::Remotes(items))) = &app.navigation.tab().listing else {
+                return None;
+            };
+            let remote = items.iter().find(|r| r.name == "personal")?.clone();
+            app.push_to(repo.clone(), remote, window, cx)
+        })
+        .expect("manual push dialog");
+    flow.with_window(|window, cx| {
+        dialog.update(cx, |view, cx| {
+            view.name
+                .update(cx, |field, cx| field.set_value("review/ui", window, cx));
+            view.review(cx);
+        })
+    });
+    let start = Instant::now();
+    while flow.with(|_, _, cx| dialog.read(cx).pending) {
+        if start.elapsed() > PATIENCE {
+            check::fail("push preview timed out")
+        }
+        flow.pause(PAUSE).await;
+    }
+    flow.with_window(|_, cx| dialog.update(cx, |view, cx| view.check_branch(cx)));
+    while flow.with(|_, _, cx| dialog.read(cx).pending) {
+        if start.elapsed() > PATIENCE {
+            check::fail("push target check timed out")
+        }
+        flow.pause(PAUSE).await;
+    }
+    let checked = flow.with(|_, _, cx| dialog.read(cx).checked.clone());
+    flow.check(
+        "checking a new branch does not publish it",
+        checked
+            .as_deref()
+            .is_some_and(|s| s.starts_with("New branch"))
+            && git(&fork, &["for-each-ref"]).is_empty(),
+        format_args!("{checked:?}"),
+    );
+    flow.draw();
+    let error = flow.with_window(|window, cx| {
+        dialog.update(cx, |view, cx| {
+            if let Some(error) = view.error.as_ref() {
+                return Some(error.clone());
+            }
+            view.send(window, cx);
+            None
+        })
+    });
+    flow.idle().await;
+    let refs = git(&fork, &["for-each-ref", "--format=%(refname)"]);
+    let notice = flow.error();
+    flow.check(
+        "Push once sends a different branch to a fork and leaves Pull unchanged",
+        error.is_none()
+            && refs == "refs/heads/review/ui"
+            && git(repo, &["config", "--local", "--list"]) == before,
+        format_args!("{error:?} {refs} {notice}"),
+    );
+    git(repo, &["remote", "remove", "personal"]);
+    flow.reload().await;
+    // Status repo selesai lebih dulu daripada pembacaan ulang tab Remotes.
+    flow.until("the removed fork to leave the list", |app| {
+        matches!(&app.navigation.tab().listing, Some(Ok(Listing::Remotes(all)))
+            if !all.iter().any(|remote| remote.name == "personal"))
+    })
+    .await;
+}
+
 /// Remote bisa ditambah, diubah alamatnya, lalu dihapus dari tab Remotes.
 async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
     let repo = &repos.auth;
@@ -3328,7 +3693,7 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
     });
     flow.idle().await;
     flow.until("the new remote", |this| {
-        matches!(&this.navigation.tab().listing, Some(Ok(Listing::Remotes(all))) if all.len() == 2)
+        matches!(&this.navigation.tab().listing, Some(Ok(Listing::Remotes(all))) if all.len() == 2 && all.iter().any(|remote| remote.name == "backup"))
     })
     .await;
     let added = git(repo, &["remote"]).lines().any(|name| name == "backup");
@@ -3385,6 +3750,27 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
         "GitHub source, issue comments, PR checks, diff and account switch stay local",
         failed.is_empty() && git(repo, &["config", "--local", "--list"]) == before_config,
         format_args!("failed steps {failed:?}"),
+    );
+    let push = flow.with(|app, _, _| {
+        let node = app.selected_repo()?;
+        app.remote_actions(node, node.status()?)
+            .into_iter()
+            .find_map(|action| {
+                if let Action::Push(target) = action.action {
+                    target.push_config.label()
+                } else {
+                    None
+                }
+            })
+    });
+    flow.check(
+        "choosing a GitHub source keeps the original push remote",
+        push.as_deref()
+            == Some(&format!(
+                "origin/{}",
+                git(repo, &["branch", "--show-current"])
+            )),
+        format_args!("push destination {push:?}"),
     );
     flow.with(|this, window, cx| this.edit_remote(&target, window, cx));
     flow.draw();
@@ -5064,6 +5450,27 @@ impl Flow<'_> {
         })
     }
 
+    fn left_click(&mut self, x: f32, y: f32) {
+        let position = point(px(x), px(y));
+        self.send(PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+            position,
+            ..Default::default()
+        }));
+        self.draw();
+        self.send(PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        }));
+        self.send(PlatformInput::MouseUp(MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        }));
+    }
+
     /// Tekan dan lepas sebuah tombol, seperti dari keyboard.
     fn press(&mut self, key: &'static str) {
         self.draw();
@@ -5171,7 +5578,8 @@ impl Flow<'_> {
         let strategy = self.with(|this, _, _| this.settings.pull().strategy());
         let action = Action::Pull {
             branch: "main".into(),
-            then_push: true,
+            then_push: self
+                .with(|app, _, _| Some(app.selected_repo()?.status()?.branch.push_config.clone())),
             strategy,
         };
         self.with(|this, window, cx| this.act_here(Some(action), window, cx));

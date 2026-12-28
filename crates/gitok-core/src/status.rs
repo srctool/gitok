@@ -26,6 +26,8 @@ pub struct Branch {
     pub upstream: Option<String>,
     pub has_remote: bool,
     pub push_config: PushConfig,
+    /// Jumlah terhadap tujuan push, bila ref lokalnya tersedia.
+    pub outgoing: Option<u32>,
     /// Jumlah commit yang belum di-push. Selalu 0 bila tidak ada tujuannya,
     /// yaitu saat HEAD terlepas atau repo tidak punya remote.
     pub ahead: u32,
@@ -60,6 +62,9 @@ impl Branch {
             && let Head::Branch(branch) = &self.head
         {
             self.push_config = PushConfig::read(repo, branch)?;
+            self.outgoing = self
+                .push_config
+                .outgoing(repo, self.upstream.as_deref(), self.ahead);
             if self.upstream.is_none() {
                 self.ahead = git::count(repo, ["HEAD", "--not", "--remotes"])?;
             }
@@ -78,7 +83,7 @@ impl Branch {
             (Head::Branch(branch), Some(commit)) => Some(PushTarget {
                 branch: branch.clone(),
                 commit: commit.clone(),
-                push_config: self.push_config,
+                push_config: self.push_config.clone(),
             }),
             _ => None,
         }
@@ -201,11 +206,30 @@ pub enum Area {
     Unstaged,
 }
 
+/// Git memperhitungkan includeIf, konfigurasi worktree dan environment.
+/// Hilangkan waktu yang berubah setiap detik sebelum membandingkan identitas.
+pub fn effective_identity(repo: &Path) -> Option<String> {
+    let read = |name: &str| {
+        let output = git::read(repo, ["var", name]).ok()?;
+        let text = std::str::from_utf8(&output).ok()?.trim_end();
+        let identity = text.rsplitn(3, ' ').nth(2)?;
+        (identity.ends_with('>') && !identity.contains(['\n', '\r'])).then(|| identity.to_owned())
+    };
+    let author = read("GIT_AUTHOR_IDENT")?;
+    let committer = read("GIT_COMMITTER_IDENT")?;
+    Some(if author == committer {
+        author
+    } else {
+        format!("{author} · committed by {committer}")
+    })
+}
+
 /// Isi `git status`, dikelompokkan seperti area stage di UI. File yang
 /// di-stage lalu diubah lagi muncul di `staged` dan `unstaged`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepoStatus {
     pub branch: Branch,
+    pub identity: Option<std::sync::Arc<String>>,
     pub conflicts: Vec<Change>,
     pub staged: Vec<Change>,
     pub unstaged: Vec<Change>,
@@ -215,6 +239,15 @@ pub struct RepoStatus {
     /// Kunci area stage yang tertinggal, biasanya karena git atau komputer
     /// berhenti mendadak. Selama ada, git menolak semua perubahan.
     pub lock: Option<PathBuf>,
+}
+
+/// Berbeda dari peringatan lock lama, pemulihan harus memastikan kunci
+/// sudah hilang, termasuk kunci yang baru dibuat.
+pub fn index_is_unlocked(repo: &Path) -> bool {
+    matches!(
+        git::directory(repo).join("index.lock").try_exists(),
+        Ok(false)
+    )
 }
 
 impl RepoStatus {
@@ -266,6 +299,7 @@ impl RepoStatus {
             change.snapshot.look(&repo.join(&change.path));
         }
         status.branch.complete(repo)?;
+        status.identity = effective_identity(repo).map(std::sync::Arc::new);
         status.ongoing = Ongoing::read(repo);
         status.lock = leftover_lock(repo);
         Ok(status)
@@ -283,12 +317,14 @@ fn leftover_lock(repo: &Path) -> Option<PathBuf> {
 
 fn parse(output: &[u8]) -> Result<RepoStatus, GitError> {
     let mut status = RepoStatus {
+        identity: None,
         branch: Branch {
             head: Head::Detached,
             oid: None,
             upstream: None,
             has_remote: false,
             push_config: PushConfig::default(),
+            outgoing: None,
             ahead: 0,
             behind: 0,
         },

@@ -71,8 +71,9 @@ pub use index::{commit, commit_with_oid, stage, unstage};
 pub use ongoing::Ongoing;
 pub use proposal::{Proposal, Scope};
 pub use remote::{
-    PullStrategy, Pulled, PushConfig, PushTarget, RemoteEntry, add_remote, fetch, fetch_unasked,
-    pull, push, remotes, remove_remote, set_remote_url,
+    PullRequestLink, PullStrategy, Pulled, PushConfig, PushReceipt, PushTarget, RemoteEntry,
+    add_remote, check_push, fetch, fetch_unasked, pull, push, remotes, remove_remote,
+    set_push_choice, set_remote_url,
 };
 pub use replay::{Operation, Replay};
 pub use review::{Finding, Review, review};
@@ -81,7 +82,10 @@ pub use search::{files, find_commits};
 pub use stash::{
     Restored, Stash, apply_stash, drop_stash, pop_stash, stash, stash_details, stashes,
 };
-pub use status::{Area, Branch, Change, ChangeKind, Head, RepoStatus, Snapshot};
+pub use status::{
+    Area, Branch, Change, ChangeKind, Head, RepoStatus, Snapshot, effective_identity,
+    index_is_unlocked,
+};
 pub use submodule::update as update_submodule;
 pub use submodule_sync::{
     PointerUpdate, SyncPlan, SyncReview, SyncStep, plan as plan_submodule_sync,

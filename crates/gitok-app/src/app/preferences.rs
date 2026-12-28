@@ -29,6 +29,7 @@ use crate::{
 pub(super) struct Preferences {
     /// Agent yang terpasang; `None` selama masih dicari.
     pub(super) installed: Option<Vec<Agent>>,
+    recovery: Option<Notice>,
     _search: Task<()>,
     checking_git: Option<Task<()>>,
 }
@@ -42,8 +43,14 @@ impl Gitok {
         });
         self.look_for_programs(cx);
         self.close_chooser(cx);
+        // Pilihan program Git dapat mengganti pesan Settings. Simpan operasi
+        // yang terputus agar pengguna tetap dapat memeriksa tujuan Push.
+        let recovery = self.notice.take().filter(|notice| {
+            !self.git_ready() && matches!(notice.kind, super::notice::Kind::Operation { .. })
+        });
         self.clear_news();
         self.preferences = Some(Preferences {
+            recovery,
             installed: None,
             checking_git: None,
 
@@ -62,12 +69,18 @@ impl Gitok {
 
     /// `false` bila memang tidak terbuka.
     pub(super) fn close_settings(&mut self, cx: &mut Context<Self>) -> bool {
-        let was_open = self.preferences.take().is_some();
-        if was_open {
+        let Some(preferences) = self.preferences.take() else {
+            return false;
+        };
+        if !matches!(
+            self.notice.as_ref().map(|n| &n.kind),
+            Some(super::notice::Kind::Operation { .. })
+        ) {
             self.clear_news();
-            cx.notify();
+            self.notice = preferences.recovery;
         }
-        was_open
+        cx.notify();
+        true
     }
 
     pub(super) fn choose_agent(&mut self, agent: Option<Agent>, cx: &mut Context<Self>) {

@@ -54,6 +54,15 @@ pub(super) struct Picker {
 
 impl Gitok {
     pub(super) fn compare_revisions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.compare_with(None, window, cx);
+    }
+
+    pub(super) fn compare_with(
+        &mut self,
+        destination: Option<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if window.has_active_dialog(cx) || self.operations.is_closing() {
             return;
         }
@@ -67,20 +76,24 @@ impl Gitok {
             .commit
             .as_ref()
             .and_then(|v| v.comparison.clone());
-        let (values, kind) = match previous {
-            Some(range) => (
-                [
-                    range.pair.before().oid.clone(),
-                    range.pair.after().oid.clone(),
-                    range.filter.path,
-                    range.filter.extension,
-                ],
-                range.filter.kind,
-            ),
-            None => (
-                ["HEAD^".into(), "HEAD".into(), String::new(), String::new()],
-                None,
-            ),
+        let (values, kind) = if let Some((before, after)) = destination {
+            ([before, after, String::new(), String::new()], None)
+        } else {
+            match previous {
+                Some(range) => (
+                    [
+                        range.pair.before().oid.clone(),
+                        range.pair.after().oid.clone(),
+                        range.filter.path,
+                        range.filter.extension,
+                    ],
+                    range.filter.kind,
+                ),
+                None => (
+                    ["HEAD^".into(), "HEAD".into(), String::new(), String::new()],
+                    None,
+                ),
+            }
         };
         let picker = cx.new(|cx: &mut Context<Picker>| {
             let fields = values.map(|value| {

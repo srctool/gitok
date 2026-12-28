@@ -232,8 +232,23 @@ sesuai urutan klik. Jalur dan repo yang berbeda tidak saling menunggu.
 - [PushTarget](../crates/gitok-core/src/remote.rs) juga menyimpan penanda
   konfigurasi push yang dibuat saat membaca status. Gitok membandingkannya
   lagi sebelum menjalankan Push. Penanda hanya berlaku dalam proses aktif.
-  Perubahan remote lain juga dapat memerlukan tinjauan ulang. Resolusi ref
-  tujuan Push biasa masih dilakukan Git saat menjalankan perintah.
+  Perubahan remote lain juga dapat memerlukan tinjauan ulang.
+  [Resolusi tujuan](../crates/gitok-core/src/remote/destination.rs) menentukan
+  remote, ref branch, alamat yang disamarkan dan penanda alamat efektif.
+  Push memakai satu refspec eksplisit dari hash yang ditinjau. Pilihan
+  sekali kirim hanya ada di target. Pilihan tersimpan menggunakan kunci
+  lokal `branch.<nama>.gitokPushTo` berisi nama remote dan branch.
+  `Branch::ahead` tetap terhadap upstream dan `Branch::outgoing` terhadap
+  tujuan Push. Nilai `None` menunjukkan hitungan belum tersedia.
+- [Check remote](../crates/gitok-app/src/app/push_check.rs) memakai
+  `ls-remote` dengan batas waktu 30 detik dan memeriksa hubungan commit
+  secara lokal. Hasil lama diabaikan jika pesan sudah berganti.
+- [Identitas efektif](../crates/gitok-core/src/status.rs) dibaca dari
+  `GIT_AUTHOR_IDENT` dan `GIT_COMMITTER_IDENT` melalui `git var`.
+  Waktu dan zona waktu dibuang sebelum membandingkan hasil. Acuan disimpan
+  di Settings berdasarkan nama workspace atau akar proyek. Pekerjaan commit
+  membawa identitas yang ditinjau agar dapat diperiksa lagi setelah
+  memperoleh kunci repo.
 - Hanya tindakan yang aman dihentikan yang bisa dibatalkan: fetch, push, pull
   sebelum file berubah, clone, dan commit di macOS dan Linux.
 - `Kind::Create` (clone dan init) menunggu semua jalur path tujuannya kosong
@@ -339,6 +354,14 @@ Pengawas dan Auto Fetch tidak diminta pengguna, jadi keduanya tidak boleh terasa
   yang lambat tidak membuat komputer terus sibuk.
 - Auto Fetch berada di luar antrean, supaya tombol tidak ikut redup. Tindakan yang
   memerlukan akses ke ref remote (`Action::blocks_auto_fetch`) menghentikannya lebih dulu di `make_way`.
+  Kegagalan berulang memperbarui satu laporan per repo. Push ke fork tidak
+  membuktikan bahwa remote Fetch sudah dapat dijangkau.
+- [Problems](../crates/gitok-app/src/app/notice_problems.rs) menyimpan galat
+  operasi terakhir per repo dan jenis langkah selama proyek terbuka. Menutup
+  pesan hanya mengubah tampilan. Operasi yang berhasil membersihkan langkah
+  terkait. Untuk Push, tujuannya juga harus cocok. Saat membaca ulang repo,
+  Gitok memeriksa keberadaan `index.lock` di latar belakang tanpa menghapusnya.
+  Hasil pembacaan lama tidak menghapus masalah yang baru muncul.
 
 Skenario alur mematikan pengawas, supaya urutannya pasti. Yang mengujinya
 menyalakannya sendiri.

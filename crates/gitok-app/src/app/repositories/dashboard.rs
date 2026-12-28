@@ -133,7 +133,7 @@ impl Render for Dashboard {
                                 repo.counts.changes,
                                 repo.counts.conflicts,
                                 repo.counts.behind,
-                                repo.counts.ahead
+                                repo.counts.outgoing_label()
                             ),
                             SummaryState::Failed => "Unavailable".into(),
                             SummaryState::Uninitialized => "Not initialized".into(),

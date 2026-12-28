@@ -29,6 +29,12 @@ Jika Git hilang di tengah operasi, periksa **History**, file yang
 di-stage, dan status remote setelah terhubung kembali. Gitok membaca
 ulang repo tanpa menjalankan ulang operasi tulis. Periksa hasilnya
 sebelum memutuskan untuk mencoba lagi.
+Setelah memilih **Use PATH** atau **Choose Git…**, tutup Settings untuk
+kembali ke pesan operasi. **Check remote** membaca branch tujuan Push
+yang digunakan saat pengiriman. Untuk Push All, buka kembali proyek asal
+dan periksa repo yang gagal. Jika Git terlalu lama untuk membaca alamat Push terpisah
+atau server belum dapat dihubungi, periksa branch secara manual.
+Lihat [Push ke fork atau branch lain](../README.md#push-ke-fork-atau-branch-lain).
 
 ## GitHub CLI opsional
 

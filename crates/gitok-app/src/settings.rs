@@ -153,6 +153,7 @@ impl MessageStyle {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Content {
+    expected_identities: std::collections::BTreeMap<String, String>,
     github_cli: Option<PathBuf>,
     github_sources: std::collections::BTreeMap<PathBuf, (String, String)>,
     appearance: Appearance,
@@ -297,6 +298,30 @@ impl Settings {
             ..self.content.clone()
         })
     }
+    pub(crate) fn expected_identity(&self, scope: &str) -> Option<&str> {
+        self.content
+            .expected_identities
+            .get(scope)
+            .map(String::as_str)
+    }
+
+    pub(crate) fn set_expected_identity(
+        &mut self,
+        scope: String,
+        identity: Option<String>,
+    ) -> Result<(), String> {
+        let mut next = self.content.clone();
+        match identity {
+            Some(value) => {
+                next.expected_identities.insert(scope, value);
+            }
+            None => {
+                next.expected_identities.remove(&scope);
+            }
+        }
+        self.save(next)
+    }
+
     pub(crate) fn github_source(&self, path: &Path) -> Option<&(String, String)> {
         self.content.github_sources.get(path)
     }
@@ -504,6 +529,25 @@ mod tests {
 
     fn load(folder: &Path) -> (Settings, Option<String>) {
         Settings::load(Some(folder.to_owned()))
+    }
+
+    #[test]
+    fn expected_identities_are_scoped_and_can_be_cleared() {
+        let temp = tempfile::tempdir().unwrap();
+        let read = || load(temp.path()).0;
+        let mut settings = read();
+        let scope = "workspace:Work";
+        settings
+            .set_expected_identity(scope.into(), Some("Dev <test@example.invalid>".into()))
+            .unwrap();
+        assert_eq!(
+            read().expected_identity(scope),
+            Some("Dev <test@example.invalid>")
+        );
+        assert_eq!(read().expected_identity("workspace:Personal"), None);
+        assert_eq!(read().expected_identity("project:Work"), None);
+        settings.set_expected_identity(scope.into(), None).unwrap();
+        assert_eq!(read().expected_identity(scope), None);
     }
 
     #[test]

@@ -523,6 +523,72 @@ pub(crate) fn replay(dir: &Path, args: &[&str], sequence: Option<&str>) -> Resul
     finish(run(command, &[], None)?).map(drop)
 }
 
+/// Tidak menulis FETCH_HEAD atau memindahkan tracking ref. Alamat push
+/// terpisah diserahkan lewat environment agar tidak muncul di argv.
+pub(crate) fn remote_head(
+    dir: &Path,
+    remote: &str,
+    separate: Option<&str>,
+    reference: &str,
+) -> Result<Option<Vec<u8>>, GitError> {
+    let mut command = reader(dir);
+    let name = if let Some(address) = separate {
+        let alias = format!("gitok-check-{}", std::process::id());
+        command
+            .env("GITOK_CHECK_URL", address)
+            .arg(format!("--config-env=remote.{alias}.url=GITOK_CHECK_URL"));
+        let mut verify = reader(dir);
+        let url = verify
+            .env("GITOK_CHECK_URL", address)
+            .arg(format!("--config-env=remote.{alias}.url=GITOK_CHECK_URL"))
+            .args(["ls-remote", "--get-url", "--", &alias])
+            .output()
+            .map_err(unavailable)?;
+        if !url.status.success() || url.stdout.strip_suffix(b"\n") != Some(address.as_bytes()) {
+            return Ok(None);
+        }
+        alias
+    } else {
+        remote.to_owned()
+    };
+    command.args([
+        "-c",
+        "credential.interactive=false",
+        "ls-remote",
+        "--heads",
+        "--",
+        &name,
+        reference,
+    ]);
+    environment::refuse_every_question(&mut command);
+    environment::own_group(&mut command);
+    let ran =
+        process::run(command, &[], None, Some(Duration::from_secs(30))).map_err(unavailable)?;
+    Ok((!ran.timed_out && ran.output.status.success()).then_some(ran.output.stdout))
+}
+
+pub(crate) fn includes_commit(
+    dir: &Path,
+    tip: &str,
+    commit: &str,
+) -> Result<crate::PushReceipt, GitError> {
+    use crate::PushReceipt;
+    let output = reader(dir)
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .args(["merge-base", "--is-ancestor", commit, tip])
+        .output()
+        .map_err(unavailable)?;
+    Ok(match output.status.code() {
+        Some(0) => PushReceipt::Found,
+        Some(1)
+            if read(dir, ["rev-parse", "--is-shallow-repository"])?.trim_ascii() == b"false" =>
+        {
+            PushReceipt::Missing
+        }
+        _ => PushReceipt::Unknown,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

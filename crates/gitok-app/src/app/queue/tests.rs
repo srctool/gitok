@@ -33,7 +33,7 @@ fn commit() -> Action {
 fn pull(then_push: bool) -> Action {
     Action::Pull {
         branch: "main".into(),
-        then_push,
+        then_push: then_push.then(Default::default),
         strategy: None,
     }
 }
@@ -725,7 +725,16 @@ fn sync_stops_before_pushing_when_the_pull_does_not_finish() {
     let (first, second) = pair(&temp, "app");
     let sync = |dir: &Path, between: &dyn Fn(&Job)| {
         let mut all = Operations::default();
-        let lane = all.add(dir.into(), pull(true)).unwrap();
+        let lane = all
+            .add(
+                dir.into(),
+                Action::Pull {
+                    branch: "main".into(),
+                    then_push: Some(status(dir).branch.push_config),
+                    strategy: None,
+                },
+            )
+            .unwrap();
         work(&mut all, lane, between)
     };
     let remote = || git(&first, &["ls-remote", "origin", "main"])[..40].to_owned();
@@ -814,4 +823,70 @@ fn push_all_stops_when_a_waiting_repository_changes() {
         let branches = git(&repos[1], &["ls-remote", "--heads", "origin"]);
         assert!(!branches.contains("secret"), "{branches}");
     }
+}
+
+#[test]
+fn sync_and_push_all_keep_the_reviewed_fork_even_when_upstream_is_current() {
+    let temp = TempDir::new().unwrap();
+    let (_, repo) = pair(&temp, "upstream");
+    let fork = temp.path().join("fork.git");
+    git(&repo, &["init", "--bare", "-q", fork.to_str().unwrap()]);
+    git(&repo, &["remote", "add", "publish", fork.to_str().unwrap()]);
+    git(&repo, &["push", "publish", "main"]);
+    git(&repo, &["config", "branch.main.pushRemote", "publish"]);
+    let sync = || Action::Pull {
+        branch: "main".into(),
+        then_push: Some(status(&repo).branch.push_config),
+        strategy: None,
+    };
+    let mut all = Operations::default();
+    let lane = all.add(repo.clone(), sync()).unwrap();
+    let problems = work(&mut all, lane, |job| {
+        if job.action.kind() == Kind::Pull {
+            git(&repo, &["config", "branch.main.pushRemote", "origin"]);
+        }
+    });
+    assert!(
+        problems.iter().any(|s| s.contains("destination changed")),
+        "{problems:?}"
+    );
+    git(&repo, &["config", "branch.main.pushRemote", "publish"]);
+    save(&repo, "for fork\n");
+    git(&repo, &["push", "origin", "main"]);
+    assert_eq!(status(&repo).branch.ahead, 0);
+    let lane = all.add(repo.clone(), sync()).unwrap();
+    assert!(work(&mut all, lane, |_| {}).is_empty());
+    let team = git(&repo, &["rev-parse", "origin/main"]);
+    assert_eq!(git(&fork, &["rev-parse", "main"]), team);
+    save(&repo, "for fork only\n");
+    let target = status(&repo).branch.push_target().unwrap();
+    let (path, action) = all.push_all(vec![(repo.clone(), target)]).unwrap();
+    let lane = all.add(path, action).unwrap();
+    assert!(work(&mut all, lane, |_| {}).is_empty());
+    assert_eq!(
+        git(&fork, &["rev-parse", "main"]),
+        git(&repo, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(&repo, &["rev-parse", "origin/main"]), team);
+    assert_eq!(
+        status(&repo).branch.upstream.as_deref(),
+        Some("origin/main")
+    );
+}
+
+#[test]
+fn an_identity_change_between_review_and_commit_keeps_staging_intact() {
+    let temp = TempDir::new().unwrap();
+    let (_, repo) = pair(&temp, "app");
+    fs::write(repo.join("ready.txt"), "new content").unwrap();
+    git(&repo, &["add", "ready.txt"]);
+    let before = git(&repo, &["rev-parse", "HEAD"]);
+    let mut job = Job::new(&repo, repo.clone(), commit());
+    job.reviewed_identity = status(&repo).identity;
+    assert!(job.reviewed_identity.is_some());
+    git(&repo, &["config", "user.email", "other@example.invalid"]);
+    let result = job.run();
+    assert!(matches!(result,Err(GitError::Failed(ref text)) if text.contains("identity changed")));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), before);
+    assert_eq!(status(&repo).staged.len(), 1);
 }

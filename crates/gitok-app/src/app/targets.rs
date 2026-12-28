@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 struct Target {
     repo: PathBuf,
     push: Option<PushTarget>,
+    warning: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -49,11 +50,14 @@ pub(super) struct Targets {
 
 impl Gitok {
     fn batch_targets(&self, batch: Batch) -> Vec<Target> {
+        let warning =
+            |path: &Path| self.identity_warning(self.project.workspace()?.find(path)?.status()?);
         match batch {
             Batch::Push => self
                 .push_all_targets()
                 .into_iter()
                 .map(|(repo, target)| Target {
+                    warning: warning(&repo),
                     repo,
                     push: Some(target),
                 })
@@ -61,7 +65,11 @@ impl Gitok {
             Batch::Fetch => self
                 .fetch_all_targets()
                 .into_iter()
-                .map(|repo| Target { repo, push: None })
+                .map(|repo| Target {
+                    warning: warning(&repo),
+                    repo,
+                    push: None,
+                })
                 .collect(),
             Batch::Compose => vec![],
         }
@@ -350,16 +358,25 @@ impl Render for Targets {
                             )),
                         );
                     }
-                    let details = target
-                        .push
-                        .as_ref()
-                        .map(|p| format!("{} · {}", p.branch, &p.commit[..8]));
+                    let details = target.push.as_ref().map(|p| {
+                        format!(
+                            "{} · {} → {}",
+                            p.branch,
+                            &p.commit[..8],
+                            if p.push_config.sets_upstream() {
+                                format!("{} (also set Pull upstream)", p.push_config.summary())
+                            } else {
+                                p.push_config.summary()
+                            }
+                        )
+                    });
                     line.child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
                             .child(path)
                             .children(details)
+                            .children(target.warning.clone())
                             .when(!review, |row| {
                                 row.child(
                                     div().text_size(theme::SMALL).child(self.results[i].clone()),

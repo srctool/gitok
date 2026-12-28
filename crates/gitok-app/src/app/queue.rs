@@ -55,7 +55,7 @@ pub(super) enum Action {
     /// Sync adalah pull yang dilanjutkan dengan push.
     Pull {
         branch: String,
-        then_push: bool,
+        then_push: Option<gitok_core::PushConfig>,
         /// Cara menggabungkan commit remote; `None` berarti pengaturan git.
         strategy: Option<PullStrategy>,
     },
@@ -111,6 +111,7 @@ pub(super) enum Action {
         url: String,
     },
     RemoveRemote(RemoteEntry),
+    PushChoice(PushTarget, bool),
 }
 
 /// Akhir dari tindakan yang tidak gagal.
@@ -322,9 +323,10 @@ impl Action {
             Self::Push(_) => Kind::Push,
             Self::SmartSync(..) => Kind::SmartSync,
             Self::AddWorktree { .. } | Self::RemoveWorktree(_) => Kind::Worktree,
-            Self::AddRemote { .. } | Self::SetRemoteUrl { .. } | Self::RemoveRemote(_) => {
-                Kind::Config
-            }
+            Self::PushChoice(..)
+            | Self::AddRemote { .. }
+            | Self::SetRemoteUrl { .. }
+            | Self::RemoveRemote(_) => Kind::Config,
         }
     }
 
@@ -385,10 +387,13 @@ impl Action {
                 ..
             } => return compose(repo, *scope, *agent, style, cancel),
             Self::Fetch => gitok_core::fetch(repo, cancel),
-            Self::Pull {
-                branch, strategy, ..
-            } => {
-                return gitok_core::pull(repo, branch, *strategy, cancel).map(Outcome::from);
+            Self::Pull {branch,strategy,then_push} => {
+                let result = gitok_core::pull(repo, branch, *strategy, cancel)?;
+                if let (Some(reviewed), Pulled::Done(target)) = (then_push,&result)
+                    && *reviewed != target.push_config {
+                    return Err(GitError::Failed("Pull finished, but the push destination changed. Review the remote before pushing.".into()));
+                }
+                return Ok(Outcome::from(result));
             }
             Self::Push(target) => gitok_core::push(repo, target, cancel),
             Self::SmartSync(plan, index) => {
@@ -418,6 +423,9 @@ impl Action {
             Self::DropStash(stash) => gitok_core::drop_stash(repo, stash),
             Self::AddRemote { name, url } => gitok_core::add_remote(repo, name, url),
             Self::SetRemoteUrl { remote, url } => gitok_core::set_remote_url(repo, remote, url),
+            Self::PushChoice(target, remember) => {
+                gitok_core::set_push_choice(repo, target, *remember)
+            }
             Self::RemoveRemote(remote) => gitok_core::remove_remote(repo, remote),
         }
         .map(|()| Outcome::Done)
@@ -466,6 +474,7 @@ impl Action {
             Self::DropStash(_) => "Deleting stash",
             Self::AddRemote { .. } => "Adding remote",
             Self::SetRemoteUrl { .. } => "Changing remote",
+            Self::PushChoice(..) => "Updating push destination",
             Self::RemoveRemote(_) => "Removing remote",
         }
     }
@@ -506,6 +515,7 @@ impl Action {
             Self::DropStash(_) => "delete stash",
             Self::AddRemote { .. } => "add remote",
             Self::SetRemoteUrl { .. } => "change remote",
+            Self::PushChoice(..) => "update push destination",
             Self::RemoveRemote(_) => "remove remote",
         }
     }
@@ -527,6 +537,7 @@ pub(super) struct Job {
     started: OnceLock<Instant>,
     locks: OnceLock<Arc<locks::Locks>>,
     pub(super) deleted: OnceLock<gitok_core::Commit>,
+    pub(super) reviewed_identity: Option<Arc<String>>,
 }
 
 /// Yang selesai sebelum ini tidak menampilkan keterangan proses, karena hanya
@@ -548,6 +559,7 @@ impl Job {
             started: OnceLock::new(),
             locks: OnceLock::new(),
             deleted: OnceLock::new(),
+            reviewed_identity: None,
         }
     }
 
@@ -568,7 +580,7 @@ impl Job {
                 self.action,
                 Action::SmartSync(..)
                     | Action::Pull {
-                        then_push: true,
+                        then_push: Some(_),
                         ..
                     }
             ) {
@@ -648,6 +660,8 @@ impl Job {
             (Action::SetRemoteUrl { remote, .. }, Outcome::Done) => {
                 format!("Changed remote {}", remote.name)
             }
+            (Action::PushChoice(_, true), Outcome::Done) => "Saved push destination".into(),
+            (Action::PushChoice(_, false), Outcome::Done) => "Restored Git push defaults".into(),
             (Action::RemoveRemote(remote), Outcome::Done) => {
                 format!("Removed remote {}", remote.name)
             }
@@ -657,7 +671,7 @@ impl Job {
                     branch, then_push, ..
                 },
                 Outcome::Pulled(_),
-            ) if !then_push => {
+            ) if then_push.is_none() => {
                 format!("Pulled {branch} from the remote")
             }
             (Action::Push(target), _) if self.is_sync => {
@@ -673,6 +687,11 @@ impl Job {
         if self.locks.get().is_none() {
             let locks = locks::reserve(self)?;
             let _ = self.locks.set(Arc::new(locks));
+        }
+        if let Some(reviewed) = &self.reviewed_identity
+            && gitok_core::effective_identity(&self.repo).as_ref() != Some(reviewed.as_ref())
+        {
+            return Err(GitError::Failed("Git identity changed. Refresh and review the author and committer before continuing.".into()));
         }
         if let Action::DeleteBranch(branch) = &self.action {
             let tip = gitok_core::branch_tip(&self.repo, &branch.name)?;
@@ -950,7 +969,7 @@ impl Operations {
             }
             (
                 Action::Pull {
-                    then_push: true, ..
+                    then_push: Some(_), ..
                 },
                 Ending::Pulled(target),
             ) => {

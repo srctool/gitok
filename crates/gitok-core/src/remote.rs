@@ -19,36 +19,8 @@ pub struct PushTarget {
     pub push_config: PushConfig,
 }
 
-/// Penanda perubahan konfigurasi, hanya berlaku selama proses ini.
-/// Jangan simpan alamat berkredensial di antrean atau keluaran Debug.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PushConfig(Option<u64>);
-
-impl PushConfig {
-    pub(crate) fn read(repo: &Path, branch: &str) -> Result<Self, GitError> {
-        use std::hash::{BuildHasher, RandomState};
-        use std::sync::LazyLock;
-        static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
-        let mut entries = Vec::new();
-        let prefix = format!("branch.{branch}.");
-        let config = git::read(repo, ["config", "--null", "--list"])?;
-        for entry in config.split(|&b| b == 0) {
-            let key = entry.split(|&b| b == b'\n').next().unwrap_or_default();
-            if key.starts_with(b"remote.")
-                || key.starts_with(b"push.")
-                || key.starts_with(b"url.")
-                || key
-                    .strip_prefix(prefix.as_bytes())
-                    .is_some_and(|k| matches!(k, b"remote" | b"merge" | b"pushremote"))
-            {
-                entries.push((key, entry));
-            }
-        }
-        // Urutan nilai untuk kunci yang sama tetap penting (misalnya pushurl).
-        entries.sort_by_key(|(key, _)| *key);
-        Ok(Self(Some(STATE.hash_one(entries))))
-    }
-}
+mod destination;
+pub use destination::{PullRequestLink, PushConfig, PushReceipt, check_push, set_push_choice};
 
 /// Akhir dari pull yang tidak gagal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -320,34 +292,66 @@ pub fn push(repo: &Path, target: &PushTarget, cancel: &Cancel) -> Result<(), Git
              commits, then push again."
         )));
     }
-    if branch.push_config != target.push_config {
+    let config = if target.push_config.is_manual() {
+        target.push_config.reread(repo, name)?
+    } else {
+        branch.push_config.clone()
+    };
+    if config != target.push_config {
         return Err(GitError::Failed(format!(
             "The push configuration for {name} changed. Review the destination again. Nothing was pushed."
         )));
     }
-    if branch.upstream.is_some() && branch.ahead == 0 {
+    let destination = target.push_config.destination()?;
+    let outgoing = if config.is_manual() {
+        config.outgoing(repo, branch.upstream.as_deref(), branch.ahead)
+    } else {
+        branch.outgoing
+    };
+    if outgoing == Some(0) {
         return Ok(());
     }
-    let mut arguments = vec!["push".to_owned(), "--quiet".into()];
-    // Induk yang menunjuk commit yang hanya ada di komputer ini tidak bisa
-    // dibuka orang lain, dan git tidak memeriksanya secara bawaan.
-    if !["push.recurseSubmodules", "submodule.recurse"]
-        .iter()
-        .any(|key| is_set(repo, key))
-    {
-        arguments.push("--recurse-submodules=check".into());
-    }
-    if branch.upstream.is_none() {
-        arguments.extend([
-            "--set-upstream".into(),
-            "--".into(),
-            publish_remote(repo, name)?,
-            format!("refs/heads/{name}"),
-        ]);
-    }
-    match git::write_until(repo, arguments, Vec::new(), cancel, PUSH_CANCELLED) {
-        Err(error @ GitError::Failed(_)) => Err(explain(repo, target, error, cancel)),
-        result => result,
+    let mut arguments = vec![
+        "push".to_owned(),
+        "--quiet".into(),
+        "--no-follow-tags".into(),
+    ];
+    // Jangan izinkan on-demand atau only mengirim repo lain tanpa pratinjau.
+    arguments.push("--recurse-submodules=check".into());
+    let upstream = config
+        .tracking_ref()
+        .filter(|_| branch.upstream.is_none() && destination.track);
+    arguments.extend([
+        "--".into(),
+        destination.remote.clone(),
+        format!("{}:refs/heads/{}", target.commit, destination.branch),
+    ]);
+    match (
+        git::write_until(repo, arguments, Vec::new(), cancel, PUSH_CANCELLED),
+        upstream,
+    ) {
+        (Err(error @ GitError::Failed(_)), _) => Err(explain(repo, target, error, cancel)),
+        (Ok(()), Some(reference)) => {
+            // Kirim hash yang ditinjau. Git tidak menetapkan upstream bila sumbernya hash.
+
+            git::write(
+                repo,
+                [
+                    "branch",
+                    &format!("--set-upstream-to={reference}"),
+                    "--",
+                    name,
+                ],
+                Vec::new(),
+            )
+            .map_err(|_| {
+                GitError::Failed(format!(
+                    "Pushed to {}/{} but could not set the upstream. Check branch settings.",
+                    destination.remote, destination.branch
+                ))
+            })
+        }
+        (result, _) => result,
     }
 }
 
@@ -370,6 +374,7 @@ fn explain(repo: &Path, target: &PushTarget, error: GitError, cancel: &Cancel) -
     // Remote sudah menjawab, jadi mengambil isinya aman dan sekaligus
     // memperbarui hitungan yang dilihat pengguna.
     if matches!(&error, GitError::Failed(message) if refused(message))
+        && !target.push_config.is_manual()
         && pushes_to_upstream(repo, &target.branch)
         && fetch(repo, cancel).is_ok()
         && let Ok(branch) = Branch::read(repo)

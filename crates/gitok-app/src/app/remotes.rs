@@ -208,6 +208,9 @@ impl Gitok {
         };
         v_flex()
             .size_full()
+            .when_some(repo.status(), |panel, status| {
+                panel.child(div().px_6().child(self.identity_row(status, cx)))
+            })
             .when(has_source, |panel| {
                 panel.child(h_flex().px_6().pb_1().child(
                     button("open-hosting", "GitHub · Issues & PRs…", true, cx).on_click(
@@ -311,6 +314,16 @@ fn render_row(
             format!("GitHub source for Issues and PRs: {slug}"),
         ));
     }
+    let sender = owner.clone();
+    let destination = remote.clone();
+    let path = repo.to_owned();
+    row = row.child(
+        button("push-to", "Push to…", true, cx).on_click(move |_, window, cx| {
+            let _ = sender.update(cx, |app, cx| {
+                app.push_to(path.clone(), destination.clone(), window, cx);
+            });
+        }),
+    );
     let (changer, changed) = (owner.clone(), remote.clone());
     let (remover, removed) = (owner.clone(), remote.clone());
     row.child(

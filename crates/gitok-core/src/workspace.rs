@@ -197,7 +197,9 @@ impl Workspace {
             .iter()
             .filter_map(|repo| {
                 let branch = &repo.status()?.branch;
-                let target = branch.push_target().filter(|_| branch.ahead > 0)?;
+                let target = branch
+                    .push_target()
+                    .filter(|_| branch.outgoing.unwrap_or(branch.ahead) > 0)?;
                 Some((repo, target))
             })
             .collect::<Vec<_>>();

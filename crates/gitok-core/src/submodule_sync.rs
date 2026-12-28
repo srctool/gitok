@@ -31,8 +31,17 @@ struct Destination {
 }
 
 impl Destination {
-    fn read(repo: &Path, branch: &str) -> Result<Self, GitError> {
-        let name = remote::publish_remote(repo, branch)?;
+    fn read(repo: &Path, branch: &str, config: &crate::PushConfig) -> Result<Self, GitError> {
+        let resolved = config.resolved_branch();
+        let name = if let Some((remote, _)) = resolved {
+            remote.to_owned()
+        } else if config.remembered() {
+            return Err(GitError::Failed(
+                "Review the saved push destination first.".into(),
+            ));
+        } else {
+            remote::publish_remote(repo, branch)?
+        };
         let remote = remote::remotes(repo)?
             .into_iter()
             .find(|entry| entry.name == name)
@@ -46,7 +55,9 @@ impl Destination {
         }
         let tracking = remote::setting(repo, &format!("branch.{branch}.remote"));
         let upstream = remote::setting(repo, &format!("branch.{branch}.merge"));
-        let destination = if tracking.as_deref() == Some(&name)
+        let destination = if let Some((_, dst)) = resolved {
+            dst
+        } else if tracking.as_deref() == Some(&name)
             && let Some(merge) = &upstream
         {
             merge.strip_prefix("refs/heads/").ok_or_else(|| {
@@ -70,6 +81,7 @@ impl Destination {
 #[derive(Debug, PartialEq, Eq)]
 pub struct SyncReview {
     before: PushTarget,
+    identity: Option<Arc<String>>,
     destination: Destination,
     outgoing: Vec<String>,
     ahead: u32,
@@ -94,6 +106,10 @@ impl SyncReview {
         &self.outgoing
     }
 
+    pub fn identity(&self) -> Option<&str> {
+        self.identity.as_deref().map(String::as_str)
+    }
+
     pub fn ahead(&self) -> u32 {
         self.ahead
     }
@@ -116,6 +132,13 @@ impl SyncReview {
         if repository_root(repo)? != repo {
             return Err(changed(repo));
         }
+        if self.identity().is_some()
+            && crate::effective_identity(repo).as_deref() != self.identity()
+        {
+            return Err(GitError::Failed(
+                "Git identity changed. Review the sync plan again.".into(),
+            ));
+        }
         let now = Branch::read(repo)?;
         if now.head != Head::Branch(self.before.branch.clone()) {
             return Err(GitError::Failed(format!(
@@ -130,9 +153,10 @@ impl SyncReview {
             .is_some_and(|result| result.get().is_some());
         let created = u32::from(self.created().is_some());
         if now.oid.as_deref() != Some(expected)
-            || (!sent && now.ahead != self.ahead.saturating_add(created))
+            || now.push_config != self.before.push_config
+            || (!sent && now.outgoing.unwrap_or(now.ahead) != self.ahead.saturating_add(created))
             || now.behind > 0
-            || Destination::read(repo, self.branch())? != self.destination
+            || Destination::read(repo, self.branch(), &now.push_config)? != self.destination
         {
             return Err(changed(repo));
         }
@@ -261,7 +285,7 @@ pub fn plan(workspace: &Workspace) -> Result<SyncPlan, GitError> {
         let pointers = pending.remove(&repo.path).unwrap_or_default();
         let will_commit = !pointers.is_empty();
         let update = needs_update(repo, will_commit)?;
-        let will_push = status.branch.ahead > 0 || will_commit;
+        let will_push = status.branch.outgoing.unwrap_or(status.branch.ahead) > 0 || will_commit;
         if !will_push && !update {
             continue;
         }
@@ -337,9 +361,10 @@ fn review(
             "Pull the remote changes in {name} first."
         )));
     }
-    let destination = Destination::read(&repo.path, &before.branch)?;
+    let destination = Destination::read(&repo.path, &before.branch, &before.push_config)?;
     let mut outgoing = Vec::new();
-    if branch.ahead > 0 {
+    let ahead = branch.outgoing.unwrap_or(branch.ahead);
+    if ahead > 0 {
         let mut args = vec![
             "log",
             "--no-show-signature",
@@ -349,11 +374,17 @@ fn review(
             &before.commit,
             "--not",
         ];
-        args.push(if branch.upstream.is_some() {
-            "@{upstream}"
-        } else {
-            "--remotes"
-        });
+        args.push(
+            if let Some(reference) = branch.push_config.tracking_ref()
+                && branch.outgoing.is_some()
+            {
+                reference
+            } else if branch.upstream.is_some() {
+                "@{upstream}"
+            } else {
+                "--remotes"
+            },
+        );
         args.push("--");
         let output = git::read(&repo.path, args)?;
         outgoing = String::from_utf8_lossy(&output)
@@ -362,10 +393,11 @@ fn review(
             .collect();
     }
     Ok(SyncReview {
+        identity: repo.status().and_then(|s| s.identity.clone()),
         before,
         destination,
         outgoing,
-        ahead: branch.ahead,
+        ahead,
         created: commit.then(OnceLock::new),
         pushed: push.then(OnceLock::new),
     })

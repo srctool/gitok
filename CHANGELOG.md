@@ -10,6 +10,21 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- Lihat kembali kegagalan Git dari ikon per repo di sidebar setelah
+  berpindah tab. **Minimize** menyembunyikan pesan tanpa menghapusnya.
+- Lihat author dan committer efektif di dekat draf atau di Remotes.
+  Simpan acuan per workspace agar Gitok menandai identitas yang berbeda.
+
+- **Remotes → Push to…** meninjau tujuan dan mengirim satu branch ke
+  fork. Simpan tujuan per branch atau gunakan **Push once**. Jumlah
+  commit keluar mengikuti tujuan Push, termasuk saat Pull dari repo lain.
+- **Check remote** memeriksa hasil Push yang terputus tanpa mengirim
+  ulang commit, termasuk repo yang menghentikan Push All. Push All dan
+  Fetch All menyediakan **Show details** dan **Copy details**.
+- Setelah Push, tinjau sumber dan tujuan **Open pull request…** sebelum
+  membuka GitHub. Jika Push ditolak, lihat **Show details** untuk memilih
+  remote lain atau membandingkan hasil Fetch terakhir.
+
 - Periksa lokasi dan versi Git saat membuka aplikasi. Jika Git hilang,
   pilih program atau periksa lagi tanpa menutup Gitok. Panel GitHub
   memandu instalasi dan login GitHub CLI ketika diperlukan.

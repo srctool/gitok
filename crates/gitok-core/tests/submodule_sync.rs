@@ -380,3 +380,44 @@ fn only_the_reviewed_remote_branch_receives_commits() {
         git(&sub, &["rev-parse", "HEAD"])
     );
 }
+
+#[test]
+fn smart_sync_uses_the_reviewed_parent_fork_and_stops_after_a_change() {
+    let (remotes, app, sub) = nested();
+    let original = git(&app, &["rev-parse", "origin/main"]);
+    let fork = remotes.path().join("personal.git");
+    git(&app, &["init", "--bare", "-q", fork.to_str().unwrap()]);
+    git(&app, &["remote", "add", "team", fork.to_str().unwrap()]);
+    git(&app, &["push", "team", "main:review"]);
+    let remote = gitok_core::remotes(&app)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.name == "team")
+        .unwrap();
+    let source = common::status(&app).branch.push_target().unwrap();
+    let (target, _) = source.for_remote(&app, &remote, "review").unwrap();
+    gitok_core::set_push_choice(&app, &target, true).unwrap();
+    save(&sub, "b.txt", "pointer update\n");
+    let plan = preview(&app);
+    let parent = plan.steps.last().unwrap().review();
+    assert_eq!(parent.remote().name, "team");
+    assert_eq!(parent.remote_branch(), "review");
+    git(
+        &app,
+        &["config", "remote.team.pushurl", &remotes.url("app")],
+    );
+    assert!(plan.verify(&Cancel::default()).is_err());
+    assert_eq!(git(&fork, &["rev-parse", "review"]), original);
+    git(&app, &["config", "--unset", "remote.team.pushurl"]);
+    run_all(&preview(&app));
+    assert_eq!(
+        git(&fork, &["rev-parse", "review"]),
+        git(&app, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(&app, &["rev-parse", "origin/main"]), original);
+    assert_eq!(
+        common::status(&app).branch.upstream.as_deref(),
+        Some("origin/main")
+    );
+    assert!(preview(&app).is_empty());
+}

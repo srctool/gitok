@@ -11,7 +11,7 @@ use gpui_kit::{
     div, px,
 };
 
-use super::{Gitok, chooser::project_name, repositories::short_path};
+use super::{Gitok, chooser::project_name};
 use crate::{
     components::{button, hint, icon_button, message_with, outlined},
     motion::{Appear, Since},
@@ -24,6 +24,7 @@ pub(super) enum Kind {
         repo: PathBuf,
         step: &'static str,
         expanded: bool,
+        push: Option<Box<super::push_check::PushCheck>>,
     },
     /// Agent tidak memberi pesan untuk Auto Commit di repo ini. Pengguna yang
     /// memilih kelanjutannya.
@@ -56,6 +57,8 @@ pub(super) struct BatchFailure {
     pub(super) repo: PathBuf,
     pub(super) text: SharedString,
     pub(super) batch: Batch,
+    pub(super) expanded: bool,
+    pub(super) push: Option<Box<super::push_check::PushCheck>>,
 }
 
 /// Aksi massal yang berhenti karena kegagalan.
@@ -111,6 +114,7 @@ impl Done {
 impl Gitok {
     /// Dipanggil saat pengguna melakukan hal lain.
     pub(super) fn clear_news(&mut self) {
+        self.project.problem_trigger = None;
         self.notice = None;
         self.done = None;
     }
@@ -129,10 +133,21 @@ impl Gitok {
                 repo,
                 step,
                 expanded,
+                push,
             } => {
                 let name = repo.file_name().unwrap_or_default().to_string_lossy();
                 let details = operation_details(&name, step, &text);
-                let shown = if expanded {
+                let shown = if let Some(check) = push.as_ref() {
+                    let summary = check.summary();
+                    if expanded {
+                        format!("{summary}\n{details}")
+                    } else {
+                        format!(
+                            "{name} · {summary}\n{}",
+                            text.lines().next().unwrap_or_default()
+                        )
+                    }
+                } else if expanded {
                     details.clone()
                 } else {
                     format!(
@@ -159,6 +174,19 @@ impl Gitok {
                         },
                     )),
                 );
+                if self.project.problems.for_repo(&repo).next().is_some() {
+                    let minimize = outlined(button("minimize-error", "Minimize", true, cx), cx)
+                        .on_click(cx.listener(|app, _, window, cx| {
+                            app.notice = None;
+                            if let Some(trigger) = app.project.problem_trigger.take() {
+                                trigger.focus(window, cx);
+                            }
+                            cx.notify();
+                        }));
+                    #[cfg(not(feature = "production"))]
+                    let minimize = super::flows::measure(minimize, 6);
+                    actions = actions.child(minimize);
+                }
                 if expanded {
                     actions = actions.child(
                         outlined(button("copy-error", "Copy details", true, cx), cx).on_click(
@@ -171,10 +199,78 @@ impl Gitok {
                     );
                 }
                 if self.git_ready() && self.project.contains(&repo) {
-                    actions = actions.child(
-                        outlined(button("check-error", "Check again", true, cx), cx)
-                            .on_click(cx.listener(|app, _, window, cx| app.refresh(window, cx))),
-                    );
+                    if let Some(check) = push {
+                        let mut button = outlined(
+                            button("check-remote", "Check remote", !check.checking(), cx),
+                            cx,
+                        );
+                        if !check.checking() {
+                            button = button.on_click(
+                                cx.listener(|app, _, window, cx| app.check_remote(window, cx)),
+                            );
+                        }
+                        actions = actions.child(button);
+                        if expanded && self.navigation.repo() == Some(&repo) {
+                            let choose = outlined(
+                                crate::components::button(
+                                    "choose-remote",
+                                    "Choose another remote",
+                                    true,
+                                    cx,
+                                ),
+                                cx,
+                            )
+                            .on_click(cx.listener(|app, _, _, cx| {
+                                app.show_page(super::navigation::Page::Remotes, cx)
+                            }));
+                            actions = actions.child(choose);
+                            if let Some(reference) = check.target.push_config.tracking_ref() {
+                                let before = reference.to_owned();
+                                let after = check.target.commit.clone();
+                                actions = actions.child(
+                                    outlined(
+                                        crate::components::button(
+                                            "compare-push",
+                                            "Compare last fetch",
+                                            true,
+                                            cx,
+                                        ),
+                                        cx,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |app, _, window, cx| {
+                                            app.compare_with(
+                                                Some((before.clone(), after.clone())),
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    )),
+                                );
+                            }
+                            if let Some(slug) = check.target.push_config.github() {
+                                let url = format!("https://github.com/{slug}/fork");
+                                actions = actions.child(
+                                    outlined(
+                                        crate::components::button(
+                                            "fork-repo",
+                                            "Create fork on GitHub…",
+                                            true,
+                                            cx,
+                                        ),
+                                        cx,
+                                    )
+                                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                                );
+                            }
+                        }
+                    } else {
+                        actions = actions.child(
+                            outlined(button("check-error", "Check again", true, cx), cx).on_click(
+                                cx.listener(|app, _, window, cx| app.refresh(window, cx)),
+                            ),
+                        );
+                    }
                 }
                 return Some(problem(
                     "error",
@@ -260,19 +356,71 @@ impl Gitok {
                 cx.notify();
             },
         ));
-        let choices = h_flex()
-            .flex_none()
-            .gap(px(6.))
-            .children(show)
-            .children(again.flatten())
-            .child(close);
+        let mut choices = gpui_kit::component::v_flex().flex_none().gap_1().child(
+            h_flex()
+                .gap(px(6.))
+                .children(show)
+                .children(again.flatten())
+                .child(close),
+        );
+        let toggle = if failure.expanded {
+            "Hide details"
+        } else {
+            "Show details"
+        };
+        choices = choices.child(
+            outlined(button("batch-details", toggle, true, cx), cx).on_click(cx.listener(
+                |app, _, _, cx| {
+                    if let Some(failure) = &mut app.batch_failure {
+                        failure.expanded = !failure.expanded;
+                        cx.notify();
+                    }
+                },
+            )),
+        );
+        let mut shown = if failure.expanded {
+            let details = failure.text.clone();
+            choices = choices.child(
+                outlined(button("copy-batch", "Copy details", true, cx), cx).on_click(
+                    move |_, _, cx| {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                            details.to_string(),
+                        ))
+                    },
+                ),
+            );
+            failure.text.to_string()
+        } else {
+            failure.text.lines().next().unwrap_or_default().to_owned()
+        };
+        if let Some(check) = &failure.push {
+            shown.push_str(&format!("\n{}", check.summary()));
+        }
+        if here && self.git_ready() && self.project.contains(repo) {
+            if let Some(check) = &failure.push {
+                let mut remote = outlined(
+                    button("batch-remote", "Check remote", !check.checking(), cx),
+                    cx,
+                );
+                if !check.checking() {
+                    remote = remote.on_click(
+                        cx.listener(|app, _, window, cx| app.check_batch_remote(window, cx)),
+                    );
+                }
+                choices = choices.child(remote);
+            } else {
+                choices = choices.child(
+                    outlined(button("batch-check", "Check again", true, cx), cx)
+                        .on_click(cx.listener(|app, _, window, cx| app.refresh(window, cx))),
+                );
+            }
+        }
+        if !here {
+            shown = format!("{} · {shown}", project_name(&failure.project));
+        }
         problem(
             "batch-failure",
-            if here {
-                failure.text.clone()
-            } else {
-                format!("{} · {}", short_path(&failure.project), failure.text).into()
-            },
+            gitok_core::redact_diagnostic(&shown).into(),
             Some(choices.into_any_element()),
             cx,
         )

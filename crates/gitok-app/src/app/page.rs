@@ -58,9 +58,9 @@ impl Gitok {
             );
         }
         if let Some(target) = branch.push_target() {
-            let pull = |then_push| Action::Pull {
+            let pull = |then_push: bool| Action::Pull {
                 branch: target.branch.clone(),
-                then_push,
+                then_push: then_push.then(|| branch.push_config.clone()),
                 strategy: self.settings.pull().strategy(),
             };
             if branch.upstream.is_some() {
@@ -74,17 +74,25 @@ impl Gitok {
                 add(
                     "push",
                     "Push",
-                    Some(('↑', branch.ahead)),
-                    "Send your commits to the remote".into(),
+                    branch.outgoing.map(|n| ('↑', n)),
+                    target.push_config.summary().into(),
                     Action::Push(target.clone()),
                 );
                 add("sync", "Sync", None, "Pull, then push".into(), pull(true));
             } else if branch.has_remote {
                 add(
                     "publish",
-                    "Publish",
-                    Some(('↑', branch.ahead)),
-                    "Create this branch on the remote and push its commits".into(),
+                    if target.push_config.sets_upstream() {
+                        "Publish & track"
+                    } else {
+                        "Publish"
+                    },
+                    branch.outgoing.map(|n| ('↑', n)),
+                    if target.push_config.sets_upstream() {
+                        format!("{} · Set this destination as the Pull upstream. For a one-time push, use Remotes → Push to…",target.push_config.summary()).into()
+                    } else {
+                        target.push_config.summary().into()
+                    },
                     Action::Push(target),
                 );
             }
@@ -274,8 +282,25 @@ impl Gitok {
                 Some((arrow, count)) => label(remote.name, arrow, count),
                 None => fixed(remote.name),
             };
+            let label = match &remote.action {
+                Action::Push(target) => match target.push_config.label() {
+                    Some(destination) if destination.chars().count() <= 24 => {
+                        format!("{label} · {destination}")
+                    }
+                    Some(destination) => format!(
+                        "{label} · {}…",
+                        destination.chars().take(21).collect::<String>()
+                    ),
+                    None => format!("{label} · Review target"),
+                },
+                _ => label,
+            };
             let action = remote.action;
             let blocked = self.refusal_of(&repo.path, &action);
+            let tip = match &action {
+                Action::Push(target) if target.push_config.problem().is_some() => remote.tip,
+                _ => blocked.map_or(remote.tip, SharedString::from),
+            };
             let path = repo.path.clone();
             let button = button(remote.id, label, blocked.is_none(), cx)
                 .child(room_for(widest))
@@ -290,7 +315,36 @@ impl Gitok {
             } else {
                 button
             };
-            buttons.push(hint(button, blocked.map_or(remote.tip, SharedString::from)));
+            buttons.push(hint(button, tip));
+        }
+        if footer == changes
+            && let Some(target) = self.confirmed_pushes.get(&repo.path)
+            && status.branch.oid.as_ref() == Some(&target.commit)
+            && status.branch.label() == target.branch
+            && let Some(link) = target.push_config.pull_request().cloned()
+        {
+            use gpui_kit::component::WindowExt as _;
+            buttons.push(button("open-pr", "Open pull request…", true, cx).on_click(
+                move |_, window, cx| {
+                    let link = link.clone();
+                    window.open_alert_dialog(cx, move |alert, _, _| {
+                        let url = link.url.clone();
+                        alert
+                            .title("Open pull request on GitHub?")
+                            .description(format!(
+                                "From {}\nInto {}\n\nReview the comparison and submit on GitHub.",
+                                link.from, link.to
+                            ))
+                            .confirm()
+                            .ok_text("Open on GitHub")
+                            .centered()
+                            .on_ok(move |_, _, cx| {
+                                cx.open_url(&url);
+                                true
+                            })
+                    });
+                },
+            ));
         }
         let row = h_flex().flex_none().gap(px(6.)).children(buttons);
         if !footer && changes {

@@ -265,8 +265,57 @@ satu, lalu konfirmasi. Setiap repo diproses sekali meski juga disematkan.
 Push mendahulukan submodule. Periksa hasil tiap repo sebelum menutup dialog.
 Jika konfigurasi remote atau Push berubah saat menunggu giliran, Gitok
 menghentikan Push tersebut. Baca ulang status dan tinjau tujuannya.
-Saat mengirim ke fork, periksa juga branch di fork karena hitungan di
-sidebar masih mengacu pada upstream.
+
+## Identitas Git
+
+Periksa nama dan email Git di atas draf commit atau di **Remotes**.
+Jika author dan committer berbeda, Gitok menampilkan keduanya.
+**Expect this identity** menyimpan acuan di pengaturan lokal Gitok untuk
+workspace bernama atau proyek yang sedang dibuka. Gunakan **Clear
+expectation** untuk menghapus acuan. Pilihan ini tidak mengedit konfigurasi
+Git. Jika Anda mengganti nama workspace, periksa kembali acuannya.
+
+Peringatan **Identity mismatch** menunjukkan perbedaan dengan acuan.
+Periksa juga baris repo di pratinjau Push All, Fetch All dan Smart
+Submodule Sync. Jika identitas berubah saat commit menunggu giliran,
+Gitok menghentikan commit. Muat ulang lalu periksa identitas dan staging.
+
+## Push ke fork atau branch lain
+
+Panah ↓ mengikuti sumber Pull. Panah ↑ mengikuti tujuan Push yang
+ditampilkan di tombol. Hitungan memakai ref lokal terakhir. **↑?** berarti
+belum ada hitungan yang dapat dipercaya, misalnya saat alamat Push berbeda
+dari Fetch. Jika fork sudah memuat semua commit lokal, Gitok menonaktifkan
+Push meski branch lokal lebih maju dari repo tim.
+
+1. Buka **Remotes**, cari remote tujuan, lalu klik **Push to…**.
+2. Periksa alamat dan masukkan nama branch tujuan. Pilih **Review push**.
+   Jika jumlah commit keluar belum tersedia, gunakan **Check remote branch**
+   untuk memeriksa branch di server tanpa menerbitkannya.
+3. Pilih **Push once** untuk mengirim commit yang ditinjau satu kali.
+   **Remember for this branch** hanya menyimpan tujuan Gitok di konfigurasi
+   lokal repo. Pilihan ini tidak mengirim commit atau mengubah upstream
+   Pull dan tujuan Push di terminal. Gunakan **Restore Git default** untuk
+   menghapus pilihan.
+
+**Publish & track** menetapkan upstream Pull untuk branch baru setelah
+pengiriman berhasil. **Push once** dapat dipakai untuk menerbitkan branch
+tanpa mengatur upstream. Bila satu remote mengirim ke beberapa alamat,
+buat remote terpisah untuk satu alamat dahulu. Gitok juga menahan Push
+cepat untuk refspec ganda, mode matching dan mirror.
+
+Jika Push gagal, buka **Show details**. **Choose another remote** membuka
+daftar remote untuk memilih **Push to…** atau menambah remote. Gunakan
+**Compare last fetch** untuk membandingkan ref lokal tujuan dengan commit
+yang hendak dikirim. Periksa waktu Fetch terakhir sebelum mengambil keputusan.
+Untuk repo GitHub, **Create fork on GitHub…** membuka halaman pembuatan fork.
+Gitok tidak membuat fork atau memindahkan tujuan secara otomatis.
+
+Sesudah Push terkonfirmasi, **Open pull request…** tersedia bila Gitok
+dapat menentukan pasangan branch GitHub yang berbeda di repo yang sama
+atau fork bernama sama. Tinjau sumber dan tujuan sebelum membuka browser.
+Periksa hasil perbandingan dan kirim PR di GitHub. Memilih sumber Issues
+di tab Remotes tidak mengubah tujuan Push.
 
 ## Smart Submodule Sync
 
@@ -381,13 +430,30 @@ mengosongkan pencarian yang terisi. Saat kotaknya kosong, Esc menutup palet.
 
 ## Riwayat operasi dan pemulihan
 
-Saat operasi tunggal seperti Commit gagal, pilih **Show details** untuk
+Pilih **Minimize** untuk menyembunyikan pesan operasi dan melanjutkan
+pekerjaan. Selama proyek terbuka, pilih ikon tanda seru di samping repo
+untuk membaca kembali pesannya. Pilih lagi untuk melihat kegagalan lain
+di repo yang sama. Dengan keyboard, arahkan fokus ke ikon lewat **Tab**
+lalu tekan **Enter**. Auto Fetch menggabungkan laporan berulang per repo.
+
+Jika Git masih mengunci index, Anda tetap bisa membaca diff, menyunting
+draf, dan bekerja di repo lain. Tunggu Git selesai, lalu pilih **Check
+again** di Changes. Gitok tidak menghapus `index.lock`. Arahkan penunjuk
+ke tombol tersebut untuk melihat lokasi lock yang sudah disamarkan.
+
+Saat Commit, Push, Push All atau Fetch All gagal, pilih **Show details** untuk
 melihat langkah dan keluaran Git. **Copy details** menyalin teks tersebut.
-Gitok menyamarkan pola kredensial umum dan nama pengguna di path standar.
+Gitok menyamarkan pola kredensial umum, direktori pengguna dan pengenal
+folder sementara macOS.
 Periksa lagi sebelum membagikannya karena hook dapat menulis teks apa pun.
 **Check again** membaca ulang repo lokal tanpa mengulang operasi. Jika
-koneksi putus saat Push, periksa commit di branch tujuan yang sebenarnya,
-terutama bila Anda menarik dari repo tim dan mengirim ke fork.
+koneksi putus saat Push, pilih **Check remote**. Untuk Push All, kembali
+ke proyek asal untuk memeriksa repo yang gagal. Gitok mencari commit
+di branch tujuan yang ditinjau tanpa mengirim ulang atau melanjutkan
+antrean. Jika server belum menjawab atau riwayat lokal belum cukup untuk
+membuktikan hasilnya,
+status tetap **Push status unknown**. Periksa riwayat tujuan sebelum
+memutuskan untuk mengirim lagi.
 
 Buka **History → Activity** atau cari **Activity and Recovery** di Command
 Palette. **This window** menampilkan operasi repo aktif dari 200 tindakan

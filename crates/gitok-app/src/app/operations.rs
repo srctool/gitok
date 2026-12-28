@@ -46,6 +46,11 @@ impl Gitok {
     /// Alasan `action` ini belum bisa dilakukan di `repo`. Dipakai oleh tombol,
     /// pintasan keyboard, dan [`Self::act`], supaya ketiganya selalu sama.
     pub(super) fn refusal_of(&self, repo: &Path, action: &Action) -> Option<&'static str> {
+        if let Action::Push(target) = action
+            && self.confirmed_pushes.get(repo) == Some(target)
+        {
+            return Some("Commit already confirmed on the remote");
+        }
         if let Some(reason) = self.git_requirement(action) {
             return Some(reason);
         }
@@ -101,7 +106,23 @@ impl Gitok {
             }
             return;
         }
-        let job = Job::new(project, repo, action);
+        let mut job = Job::new(project, repo, action);
+        if matches!(
+            job.action,
+            Action::Commit { .. }
+                | Action::Amend(..)
+                | Action::Grouped(..)
+                | Action::Merge { .. }
+                | Action::Replay(..)
+                | Action::Pull { .. }
+        ) {
+            job.reviewed_identity = self
+                .project
+                .workspace()
+                .and_then(|all| all.find(&job.repo))
+                .and_then(|node| node.status())
+                .and_then(|status| status.identity.clone());
+        }
         self.clear_news();
         let lane = self.operations.enqueue(job);
         self.work(lane, window, cx);
@@ -189,9 +210,6 @@ impl Gitok {
         }
         if let Action::SmartSync(plan, index) = &job.action {
             let failed = result.is_err();
-            if !failed && matches!(plan.steps[*index], gitok_core::SyncStep::Push { .. }) {
-                self.project.fetching.has_reached(repo);
-            }
             self.sync_progress(plan, *index, result.err(), finished.then.is_some(), cx);
             if let Some(next) = finished.then {
                 let next = self.operations.enqueue(next);
@@ -211,7 +229,15 @@ impl Gitok {
             return;
         }
         if result.is_ok() && job.action.exchanges() {
-            self.project.fetching.has_reached(repo);
+            if let Action::Push(target) = &job.action {
+                self.confirmed_pushes.insert(repo.clone(), target.clone());
+            } else {
+                self.confirmed_pushes.remove(repo);
+            }
+            // Push ke fork tidak membuktikan semua remote Fetch sudah pulih.
+            if matches!(job.action, Action::Fetch) {
+                self.project.fetching.has_reached(repo);
+            }
         }
         // Saat membuka proyek kita belum tahu apakah ia juga memuat repo ini.
         if finished.is_stale
@@ -243,6 +269,7 @@ impl Gitok {
             &result,
             Ok(Outcome::Done | Outcome::Committed(_) | Outcome::Pulled(_) | Outcome::Merge(_))
         ) {
+            self.project.problems.resolved(repo, &job.action);
             self.settle(repo, &job.action, window, cx);
         }
         self.celebrate(job, &result, &finished, cx);
@@ -271,10 +298,21 @@ impl Gitok {
                 Some(MERGE_CONFLICTS.to_owned())
             }
             Ok(Outcome::Merge(_)) => None,
-            Err(error @ gitok_core::GitError::Failed(_)) => {
+            Err(error)
+                if matches!(
+                    error,
+                    GitError::Failed(_) | GitError::NotInstalled | GitError::Unavailable(_)
+                ) || matches!(job.action, Action::Push(_)) =>
+            {
                 kind = notice::Kind::Operation {
                     repo: repo.clone(),
                     step: job.action.name(),
+                    push: match &job.action {
+                        Action::Push(target) if target.push_config.label().is_some() => {
+                            Some(Box::new(super::push_check::PushCheck::new(target.clone())))
+                        }
+                        _ => None,
+                    },
                     expanded: false,
                 };
                 Some(gitok_core::redact_diagnostic(&error.to_string()))
@@ -454,8 +492,15 @@ impl Gitok {
         self.batch_failure = Some(BatchFailure {
             project: job.project.clone(),
             repo: repo.to_owned(),
-            text: format!("{text}\n{error}").into(),
+            text: gitok_core::redact_diagnostic(&format!("{text}\n{error}")).into(),
             batch,
+            expanded: false,
+            push: match &job.action {
+                Action::Push(target) if target.push_config.label().is_some() => {
+                    Some(Box::new(super::push_check::PushCheck::new(target.clone())))
+                }
+                _ => None,
+            },
         });
         true
     }
@@ -526,7 +571,11 @@ impl Gitok {
 
     fn tell(&mut self, repo: &Path, kind: notice::Kind, text: String) {
         let text = self.addressed(repo, text).into();
-        self.notice = Some(Notice { kind, text });
+        let notice = Notice { kind, text };
+        if self.project.contains(repo) {
+            self.project.problems.remember(&notice);
+        }
+        self.notice = Some(notice);
     }
 
     /// Kabar tentang `repo`, dengan namanya bila bukan yang sedang ditampilkan.
@@ -561,6 +610,7 @@ impl Gitok {
         let targets = self.project.workspace().map(|all| all.push_targets());
         let targets = targets.unwrap_or_default().into_iter();
         targets
+            .filter(|(repo, target)| self.confirmed_pushes.get(&repo.path) != Some(target))
             .map(|(repo, target)| (repo.path.clone(), target))
             .collect()
     }

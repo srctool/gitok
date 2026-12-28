@@ -589,3 +589,390 @@ fn a_queued_push_stops_if_its_destination_changes() {
     git(&repo, &["config", "push.default", "simple"]);
     push_chosen(&repo, &chosen, &Cancel::default()).unwrap();
 }
+
+#[test]
+fn push_counts_and_sends_only_the_fork_branch() {
+    let remotes = Remotes::new(&["team", "fork"]);
+    let (_, repo) = remotes.pair("team");
+    git(&repo, &["remote", "add", "personal", &remotes.url("fork")]);
+    git(&repo, &["push", "personal", "main"]);
+    save(&repo, "team.txt", "shared\n");
+    push(&repo).unwrap();
+    git(&repo, &["config", "remote.pushDefault", "origin"]);
+    git(&repo, &["config", "branch.main.pushRemote", "personal"]);
+    let branch = status(&repo).branch;
+    assert_eq!((branch.ahead, branch.outgoing), (0, Some(1)));
+    assert!(branch.push_config.summary().starts_with("personal/main"));
+    assert_eq!(Workspace::open(&repo).unwrap().push_targets().len(), 1);
+    push(&repo).unwrap();
+    assert_eq!(status(&repo).branch.outgoing, Some(0));
+    let team = git(&repo, &["rev-parse", "origin/main"]);
+    save(&repo, "fork.txt", "personal\n");
+    push(&repo).unwrap();
+    let branch = status(&repo).branch;
+    assert_eq!((branch.ahead, branch.outgoing), (1, Some(0)));
+    assert!(Workspace::open(&repo).unwrap().push_targets().is_empty());
+    assert_eq!(git(&repo, &["rev-parse", "origin/main"]), team);
+    assert_eq!(git(&repo, &["rev-parse", "personal/main"]), head(&repo));
+    assert_eq!(branch.upstream.as_deref(), Some("origin/main"));
+}
+
+#[test]
+fn push_refspec_is_pinned_and_never_includes_extra_tags() {
+    let remotes = Remotes::new(&["team"]);
+    let (_, repo) = remotes.pair("team");
+    let original = head(&repo);
+    save(&repo, "review", "candidate");
+    git(&repo, &["tag", "-a", "private", "-m", "private"]);
+    git(&repo, &["config", "push.followTags", "true"]);
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.push",
+            "refs/heads/main:refs/heads/review/one",
+        ],
+    );
+    let branch = status(&repo).branch;
+    assert!(
+        branch
+            .push_config
+            .summary()
+            .starts_with("origin/review/one")
+    );
+    push(&repo).unwrap();
+    let remote = remotes.path().join("team.git");
+    assert_eq!(git(&remote, &["rev-parse", "main"]), original);
+    assert_eq!(git(&remote, &["rev-parse", "review/one"]), head(&repo));
+    assert!(git(&remote, &["tag"]).is_empty());
+    assert_eq!(status(&repo).branch.outgoing, Some(0));
+}
+
+#[test]
+fn quick_push_blocks_multiple_addresses_refs_and_implicit_fanout() {
+    let remotes = Remotes::new(&["team", "copy"]);
+    let (_, repo) = remotes.pair("team");
+    let original = git(&repo, &["ls-remote", "origin"]);
+    save(&repo, "review", "candidate");
+    for (key, values) in [
+        (
+            "remote.origin.pushurl",
+            vec![remotes.url("team"), remotes.url("copy")],
+        ),
+        (
+            "remote.origin.push",
+            vec!["main:review".into(), "main:other".into()],
+        ),
+        ("push.default", vec!["matching".into()]),
+        ("push.default", vec!["nothing".into()]),
+        ("remote.origin.mirror", vec!["true".into()]),
+    ] {
+        for value in &values {
+            git(&repo, &["config", "--add", key, value]);
+        }
+        let branch = status(&repo).branch;
+        let reason = branch.push_config.problem().unwrap();
+        assert!(reason.contains("Quick Push"), "{reason}");
+        if values.len() > 1 {
+            for value in &values {
+                // Alamat lokal boleh menyamarkan direktori pribadi, tetapi
+                // kedua repo dan setiap refspec harus tetap dapat dibedakan.
+                let visible = if key == "remote.origin.pushurl" {
+                    Path::new(value).file_name().unwrap().to_str().unwrap()
+                } else {
+                    value.as_str()
+                };
+                assert!(reason.contains(visible), "{reason}");
+            }
+        }
+        assert!(push(&repo).is_err());
+        git(&repo, &["config", "--unset-all", key]);
+        assert_eq!(git(&repo, &["ls-remote", "origin"]), original);
+        assert!(git(Path::new(&remotes.url("copy")), &["branch", "--list"]).is_empty());
+    }
+}
+
+#[test]
+fn upstream_and_current_modes_resolve_different_branch_names() {
+    let remotes = Remotes::new(&["team"]);
+    let (_, repo) = remotes.pair("team");
+    git(&repo, &["branch", "-m", "local"]);
+    save(&repo, "local.txt", "change");
+    let original = git(&repo, &["rev-parse", "origin/main"]);
+    assert!(push(&repo).is_err(), "simple must refuse different names");
+    git(&repo, &["config", "push.default", "current"]);
+    push(&repo).unwrap();
+    assert_eq!(git(&repo, &["rev-parse", "origin/main"]), original);
+    assert_eq!(git(&repo, &["rev-parse", "origin/local"]), head(&repo));
+    git(&repo, &["config", "push.default", "upstream"]);
+    let branch = status(&repo).branch;
+    assert_eq!(branch.push_config.label().as_deref(), Some("origin/main"));
+    assert_eq!(branch.outgoing, Some(1));
+    push(&repo).unwrap();
+    assert_eq!(git(&repo, &["rev-parse", "origin/main"]), head(&repo));
+}
+
+#[test]
+fn push_preview_hides_credentials_and_rechecks_url_rewrites() {
+    let remotes = Remotes::new(&["team"]);
+    let (_, repo) = remotes.pair("team");
+    save(&repo, "next", "candidate");
+    let key = "url.https://user:dummy_secret@example.invalid/.insteadOf";
+    git(&repo, &["config", key, "alias:"]);
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.pushurl",
+            "alias:project.git?access_token=dummy_key",
+        ],
+    );
+    let target = status(&repo).branch.push_target().unwrap();
+    let preview = format!("{target:?} {}", target.push_config.summary());
+    assert!(preview.contains("example.invalid/project.git"));
+    assert!(!preview.contains("dummy_"));
+    git(&repo, &["config", "--unset", key]);
+    git(
+        &repo,
+        &["config", "remote.origin.pushurl", &remotes.url("team")],
+    );
+    assert!(push_chosen(&repo, &target, &Cancel::default()).is_err());
+    assert_ne!(head(&remotes.path().join("team.git")), head(&repo));
+}
+
+#[test]
+fn checking_push_reads_the_original_push_url_without_changing_local_refs() {
+    use gitok_core::{PushReceipt::*, check_push};
+    let remotes = Remotes::new(&["team", "fork"]);
+    let (_, repo) = remotes.pair("team");
+    let fork = remotes.url("fork");
+    git(&repo, &["config", "remote.origin.pushurl", &fork]);
+    save(&repo, "candidate", "local");
+    let target = status(&repo).branch.push_target().unwrap();
+    let before = git(&repo, &["show-ref"]);
+    let fetch_head = repo.join(".git/FETCH_HEAD");
+    fs::write(&fetch_head, "mine\n").unwrap();
+    let check = || check_push(&repo, &target).unwrap();
+    assert_eq!(check(), BranchMissing);
+    git(&repo, &["push", &fork, "main"]);
+    assert_eq!(check(), Found);
+    assert_eq!(git(&repo, &["show-ref"]), before);
+    assert_eq!(fs::read_to_string(&fetch_head).unwrap(), "mine\n");
+    save(&repo, "later", "next");
+    git(&repo, &["push", &fork, "main"]);
+    assert_eq!(check(), Found);
+    let other = remotes.clone("fork", "third");
+    save(&other, "unknown", "next");
+    push(&other).unwrap();
+    assert_eq!(check(), Unknown);
+    fs::rename(&fork, remotes.url("moved")).unwrap();
+    assert_eq!(check(), Unknown);
+    git(&repo, &["config", "--unset", "remote.origin.pushurl"]);
+    assert!(check_push(&repo, &target).is_err());
+}
+
+#[test]
+fn manual_push_selects_one_branch_without_changing_pull_or_push_config() {
+    let remotes = Remotes::new(&["source", "mine"]);
+    let (_, repo) = remotes.pair("source");
+    git(&repo, &["remote", "add", "team", &remotes.url("mine")]);
+    git(&repo, &["config", "remote.team.push", "main:extra"]);
+    git(
+        &repo,
+        &["config", "--add", "remote.team.push", "main:also-extra"],
+    );
+    let before = git(&repo, &["config", "--local", "--list"]);
+    let remote = gitok_core::remotes(&repo)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.name == "team")
+        .unwrap();
+    let default = status(&repo).branch.push_target().unwrap();
+    for invalid in ["", "--all", "refs/tags/tag", "a:b", "HEAD", "foo..bar"] {
+        assert!(default.for_remote(&repo, &remote, invalid).is_err());
+    }
+    let (target, count) = default.for_remote(&repo, &remote, "new/review").unwrap();
+    assert_eq!(count, None);
+    assert_eq!(
+        target.push_config.label().as_deref(),
+        Some("team/new/review")
+    );
+    push_chosen(&repo, &target, &Cancel::default()).unwrap();
+    let mine = remotes.path().join("mine.git");
+    assert_eq!(
+        git(&mine, &["for-each-ref", "--format=%(refname)"]),
+        "refs/heads/new/review"
+    );
+    assert_eq!(git(&repo, &["config", "--local", "--list"]), before);
+    assert_eq!(
+        default.for_remote(&repo, &remote, "new/review").unwrap().1,
+        Some(0)
+    );
+    assert_eq!(
+        gitok_core::check_push(&repo, &target).unwrap(),
+        gitok_core::PushReceipt::Found
+    );
+    let (stale, _) = default.for_remote(&repo, &remote, "next").unwrap();
+    git(
+        &repo,
+        &["config", "remote.team.pushurl", &remotes.url("source")],
+    );
+    assert!(push_chosen(&repo, &stale, &Cancel::default()).is_err());
+    assert!(git(&repo, &["ls-remote", "origin", "next"]).is_empty());
+    assert!(default.for_remote(&repo, &remote, "next").is_err());
+}
+
+#[test]
+fn saved_destination_survives_refresh_without_changing_git_defaults() {
+    use gitok_core::set_push_choice;
+    let remotes = Remotes::new(&["source", "publish"]);
+    let (_, repo) = remotes.pair("source");
+    git(&repo, &["remote", "add", "work", &remotes.url("publish")]);
+    let remote = gitok_core::remotes(&repo)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.name == "work")
+        .unwrap();
+    let original = git(
+        &repo,
+        &[
+            "rev-parse",
+            "--symbolic-full-name",
+            "@{push}",
+            "@{upstream}",
+        ],
+    );
+    let branch = || status(&repo).branch;
+    let initial = branch().push_target().unwrap();
+    let (manual, _) = initial.for_remote(&repo, &remote, "review").unwrap();
+    set_push_choice(&repo, &manual, true).unwrap();
+    let target = branch().push_target().unwrap();
+    assert!(target.push_config.remembered());
+    assert_eq!(target.push_config.label().as_deref(), Some("work/review"));
+    assert!(git(&repo, &["ls-remote", "work"]).is_empty());
+    assert!(push_chosen(&repo, &initial, &Cancel::default()).is_err());
+    push(&repo).unwrap();
+    assert_eq!(git(&repo, &["rev-parse", "work/review"]), head(&repo));
+    assert_eq!(branch().outgoing, Some(0));
+    assert_eq!(
+        git(
+            &repo,
+            &[
+                "rev-parse",
+                "--symbolic-full-name",
+                "@{push}",
+                "@{upstream}"
+            ]
+        ),
+        original
+    );
+    git(&repo, &["switch", "-qc", "independent"]);
+    assert!(!branch().push_config.remembered());
+    git(&repo, &["switch", "-q", "main"]);
+    set_push_choice(&repo, &target, false).unwrap();
+    assert_eq!(branch().push_target().unwrap(), initial);
+    assert!(push_chosen(&repo, &target, &Cancel::default()).is_err());
+}
+
+#[test]
+fn pull_request_uses_the_actual_push_endpoint_and_the_pull_base() {
+    let remotes = Remotes::new(&["app"]);
+    let (_, repo) = remotes.pair("app");
+    git(
+        &repo,
+        &["remote", "set-url", "origin", "git@github.com:team/app.git"],
+    );
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.pushurl",
+            "https://test:dummy_password@github.com/author/app.git",
+        ],
+    );
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.push",
+            "main:refs/heads/feature/x#2",
+        ],
+    );
+    let branch = status(&repo).branch;
+    let link = branch.push_config.pull_request().unwrap();
+    assert_eq!(link.from, "author/app:feature/x#2");
+    assert_eq!(link.to, "team/app:main");
+    assert_eq!(
+        link.url,
+        "https://github.com/team/app/compare/main...author:feature/x%232?expand=1"
+    );
+    assert!(!format!("{branch:?}").contains("dummy_password"));
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.pushurl",
+            "https://github.com.example.invalid/author/app.git",
+        ],
+    );
+    assert!(status(&repo).branch.push_config.pull_request().is_none());
+}
+
+#[test]
+fn push_counts_use_the_configured_fetch_refspec_and_respect_exclusions() {
+    let remotes = Remotes::new(&["team", "personal"]);
+    let (_, repo) = remotes.pair("team");
+    git(&repo, &["remote", "add", "fork", &remotes.url("personal")]);
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.fork.fetch",
+            "+refs/heads/*:refs/remotes/alternate/*",
+        ],
+    );
+    git(&repo, &["config", "branch.main.pushRemote", "fork"]);
+    git(&repo, &["push", "fork", "main"]);
+    let branch = status(&repo).branch;
+    assert_eq!(
+        branch.push_config.tracking_ref(),
+        Some("refs/remotes/alternate/main")
+    );
+    assert_eq!(branch.outgoing, Some(0));
+    git(
+        &repo,
+        &["config", "--add", "remote.fork.fetch", "^refs/heads/main"],
+    );
+    let branch = status(&repo).branch;
+    assert_eq!(branch.push_config.tracking_ref(), None);
+    assert_eq!(branch.outgoing, None);
+}
+
+#[test]
+fn publishing_after_remote_rename_keeps_the_approved_pull_source() {
+    let remotes = Remotes::new(&["team", "personal"]);
+    let (_, repo) = remotes.pair("team");
+    git(&repo, &["remote", "rename", "origin", "upstream"]);
+    git(
+        &repo,
+        &["remote", "add", "origin", &remotes.url("personal")],
+    );
+    git(&repo, &["switch", "-qc", "feature/a"]);
+    git(&repo, &["config", "branch.feature/a.pushRemote", "origin"]);
+    let target = status(&repo).branch.push_target().unwrap();
+    assert_eq!(
+        target.push_config.label().as_deref(),
+        Some("origin/feature/a")
+    );
+    git(&repo, &["remote", "rename", "origin", "publish"]);
+    assert!(push_chosen(&repo, &target, &Cancel::default()).is_err());
+    assert!(git(&repo, &["ls-remote", "publish"]).is_empty());
+    git(&repo, &["config", "branch.feature/a.pushRemote", "publish"]);
+    push(&repo).unwrap();
+    assert_eq!(
+        status(&repo).branch.upstream.as_deref(),
+        Some("publish/feature/a")
+    );
+    assert_eq!(git(&repo, &["config", "branch.main.remote"]), "upstream");
+    assert!(git(&repo, &["ls-remote", "upstream", "refs/heads/feature/a"]).is_empty());
+}

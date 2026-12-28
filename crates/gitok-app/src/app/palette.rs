@@ -335,7 +335,13 @@ impl Gitok {
             );
         }
         for remote in self.remote_actions(repo, status) {
-            entries.push(git(remote.name, remote.action).detail(status.branch.label()));
+            let detail = match &remote.action {
+                Action::Push(target) => {
+                    format!("{} → {}", target.branch, target.push_config.summary())
+                }
+                _ => status.branch.label(),
+            };
+            entries.push(git(remote.name, remote.action).detail(detail));
         }
         entries
     }

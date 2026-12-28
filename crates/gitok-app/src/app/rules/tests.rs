@@ -27,12 +27,14 @@ fn submodule(path: &str) -> Change {
 /// Repo yang sudah punya commit dan remote, tanpa perubahan apa pun.
 fn clean() -> RepoStatus {
     RepoStatus {
+        identity: None,
         branch: Branch {
             head: Head::Branch("main".into()),
             oid: Some("a1b2c3".into()),
             upstream: Some("origin/main".into()),
             has_remote: true,
             push_config: Default::default(),
+            outgoing: Some(0),
             ahead: 0,
             behind: 0,
         },
@@ -141,11 +143,33 @@ fn a_push_needs_something_the_remote_lacks() {
     let mut status = clean();
     assert_eq!(alone(&status, &push), Some(NOTHING_TO_PUSH));
     status.branch.ahead = 1;
+    status.branch.outgoing = Some(1);
     assert_eq!(alone(&status, &push), None);
     // Branch yang belum ada di remote tetap bisa dikirim.
     status.branch.ahead = 0;
     status.branch.upstream = None;
     assert_eq!(alone(&status, &push), None);
+}
+
+#[test]
+fn an_index_lock_blocks_writes_but_keeps_fetch_and_drafts_available() {
+    let mut status = clean();
+    status.lock = Some("index.lock".into());
+    for kind in [
+        Kind::Edit,
+        Kind::Commit,
+        Kind::Rewrite,
+        Kind::SmartSync,
+        Kind::Checkout,
+        Kind::Replay,
+        Kind::Pull,
+        Kind::Stash,
+    ] {
+        assert!(blocked(&status, kind).is_some_and(|why| why.contains("index lock")));
+    }
+    for kind in [Kind::Fetch, Kind::Compose, Kind::Push] {
+        assert_eq!(blocked(&status, kind), None);
+    }
 }
 
 #[test]

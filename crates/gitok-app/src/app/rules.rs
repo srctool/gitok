@@ -33,13 +33,23 @@ const REMOTE_UNCHANGED: &str = "This is already its address";
 
 /// Alasan yang berlaku untuk semua tindakan golongan `kind` di repo ini.
 pub(super) fn blocked(status: &RepoStatus, kind: Kind) -> Option<&'static str> {
-    if matches!(kind, Kind::Rewrite | Kind::SmartSync) {
-        if status.branch.oid.is_none() {
-            return Some("No commits yet");
-        }
-        if status.lock.is_some() {
-            return Some("Wait for the Git lock to be released");
-        }
+    if status.lock.is_some()
+        && matches!(
+            kind,
+            Kind::Edit
+                | Kind::Commit
+                | Kind::Rewrite
+                | Kind::SmartSync
+                | Kind::Checkout
+                | Kind::Replay
+                | Kind::Pull
+                | Kind::Stash
+        )
+    {
+        return Some("Wait for the Git index lock to be released");
+    }
+    if matches!(kind, Kind::Rewrite | Kind::SmartSync) && status.branch.oid.is_none() {
+        return Some("No commits yet");
     }
     if !matches!(
         kind,
@@ -107,10 +117,16 @@ pub(super) fn incomplete(
                 "HEAD is already detached at this commit",
             ),
         ]),
-        Action::Push(_) => first([(
-            status.branch.upstream.is_some() && status.branch.ahead == 0,
-            NOTHING_TO_PUSH,
-        )]),
+        Action::Push(target) => first([
+            (
+                target.push_config.problem().is_some(),
+                "Review the push destination first",
+            ),
+            (
+                !target.push_config.is_manual() && status.branch.outgoing == Some(0),
+                NOTHING_TO_PUSH,
+            ),
+        ]),
         Action::RecoverBranch { name, .. } | Action::CreateBranch(name) => {
             let exists = match listing {
                 Some(Listing::Branches(all)) => all.iter().any(|other| other.local_name() == name),

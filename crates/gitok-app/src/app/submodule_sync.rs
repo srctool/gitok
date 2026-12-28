@@ -300,6 +300,11 @@ impl SyncDialog {
         let review = step.review();
         let branch = review.branch();
         let mut details = Vec::new();
+        if let Some(app) = self.owner.upgrade()
+            && let Some(warning) = app.read(cx).identity_difference(review.identity())
+        {
+            details.push(warning);
+        }
         let mut comparisons = Vec::new();
         let title = match step {
             SyncStep::CommitPointers {

@@ -310,13 +310,12 @@ impl Gitok {
         v_flex()
             .size_full()
             .children(status.lock.as_ref().map(|lock| {
-                let text = format!(
-                    "Git was interrupted here, or is still busy. Nothing can be staged or \
-                     committed until its lock is gone. If no Git command is running, delete {}, \
-                     then refresh.",
-                    lock.display()
-                );
-                warning("lock", text)
+                let text = format!("{} · Git index locked. You can review files and edit the draft. Wait for Git to finish before staging or committing.",repo.name());
+                let check = components::button("check-lock", "Check again", true, cx)
+                    .on_click(cx.listener(|app, _, window, cx| app.refresh(window,cx)));
+                let location = gitok_core::redact_diagnostic(&lock.display().to_string());
+                components::message_with("lock", Icon::new(IconName::TriangleAlert).xsmall(), text, cx.theme().warning,
+                    Some(hint(check, format!("Check whether Git has released {location}")).into_any_element()),cx)
             }))
             .children(unfinished.map(|text| warning("unfinished", text)))
             .when(replay.is_some(), |page| {
@@ -347,6 +346,7 @@ impl Gitok {
                         .flex_none()
                         .px_6()
                         .py_2()
+                        .child(self.identity_row(status, cx))
                         .child(
                             Textarea::new(draft)
                                 .text_sm()

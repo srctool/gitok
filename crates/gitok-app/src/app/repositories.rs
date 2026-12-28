@@ -60,21 +60,33 @@ struct Counts {
     changes: usize,
     conflicts: usize,
     ahead: u32,
+    unknown_push: bool,
     behind: u32,
 }
 
 impl Counts {
     fn add(&mut self, other: Self) {
+        self.unknown_push |= other.unknown_push;
         self.changes += other.changes;
         self.conflicts += other.conflicts;
         self.ahead = self.ahead.saturating_add(other.ahead);
         self.behind = self.behind.saturating_add(other.behind);
     }
 
+    fn outgoing_label(self) -> String {
+        match (self.unknown_push, self.ahead) {
+            (true, 0) => "?".into(),
+            (true, n) => format!("{n}+?"),
+            (false, n) => n.to_string(),
+        }
+    }
+
     fn status_line(self) -> String {
         format!(
             "{} changed · ↓{} ↑{}",
-            self.changes, self.behind, self.ahead
+            self.changes,
+            self.behind,
+            self.outgoing_label()
         )
     }
 
@@ -157,7 +169,11 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                     counts = Counts {
                         changes,
                         conflicts,
-                        ahead: branch.ahead,
+                        ahead: branch.outgoing.unwrap_or_default(),
+                        unknown_push: branch.has_remote
+                            && branch.oid.is_some()
+                            && !branch.is_detached()
+                            && branch.outgoing.is_none(),
                         behind: branch.behind,
                     };
                     let mut description = format!(
@@ -172,13 +188,16 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                     if branch.upstream.is_some() {
                         description.push_str(&format!(
                             ", {} to pull, {} to push",
-                            branch.behind, branch.ahead
+                            branch.behind,
+                            counts.outgoing_label()
                         ));
                     } else if !branch.has_remote {
                         description.push_str(", no remote");
                     } else if !branch.is_detached() {
-                        description
-                            .push_str(&format!(", no upstream, {} to publish", branch.ahead));
+                        description.push_str(&format!(
+                            ", no upstream, {} to publish",
+                            counts.outgoing_label()
+                        ));
                     }
                     (
                         SummaryState::Ready {
@@ -726,6 +745,22 @@ impl Gitok {
         let groups = self.sidebar.groups.clone();
         let filtering = self.sidebar_filter != Filter::All
             || !self.repo_query.read(cx).value().trim().is_empty();
+        let problems = repos
+            .iter()
+            .map(|repo| {
+                let count = self.project.problems.for_repo(&repo.path).count();
+                let auto = self.project.fetching.problem(&repo.path);
+                match (count, auto) {
+                    (0, None) => None,
+                    (0, Some(_)) => Some(self.fetch_hint(&repo.path).to_string()),
+                    (1, _) => Some(format!("Show failed operation in {}", repo.name)),
+                    _ => Some(format!(
+                        "Show next of {count} failed operations in {}",
+                        repo.name
+                    )),
+                }
+            })
+            .collect::<Vec<_>>();
         let busy = repos
             .iter()
             .map(|repo| Some(self.operations.shown(&repo.path)?.0.progress()))
@@ -805,6 +840,26 @@ impl Gitok {
                         cx,
                     )
                     .track_focus(&place.rows.of(ix, cx));
+                    let item = item.when_some(problems[index].clone(), |item, title| {
+                        let target = path.clone();
+                        let owner = owner.clone();
+                        let indicator =
+                            icon_button("repo-problem", IconName::CircleAlert, title, cx).on_click(
+                                move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    let _ = owner.update(cx, |app, cx| {
+                                        app.show_problem(target.clone(), window, cx)
+                                    });
+                                },
+                            );
+                        #[cfg(not(feature = "production"))]
+                        let indicator = if selected.as_ref() == Some(&path) {
+                            super::flows::measure(indicator, 5)
+                        } else {
+                            indicator
+                        };
+                        item.child(indicator)
+                    });
                     let item = if matches!(row, Row::Pin(_)) {
                         draggable(item.child("★"), Drag::Pin(path.clone()), &owner)
                     } else if repo.depth == 0 && !filtering {
@@ -1040,7 +1095,10 @@ fn repo_item(
     let detail = if collapsed && let Some(group) = repo.group {
         format!(
             "Group · {} changes · {} conflicts · ↓{} ↑{}",
-            group.changes, group.conflicts, group.behind, group.ahead
+            group.changes,
+            group.conflicts,
+            group.behind,
+            group.outgoing_label()
         )
     } else {
         repo.description.clone()
@@ -1181,11 +1239,21 @@ pub(super) fn branch_label(branch: &Branch) -> String {
 
 /// Commit yang belum di-pull (↓) dan belum di-push (↑), bila ada.
 pub(super) fn sync_label(branch: &Branch) -> Option<String> {
-    let parts = [('↓', branch.behind), ('↑', branch.ahead)]
-        .into_iter()
-        .filter(|(_, count)| *count > 0)
-        .map(|(arrow, count)| format!("{arrow}{count}"))
-        .collect::<Vec<_>>();
+    let mut parts = [
+        ('↓', branch.behind),
+        ('↑', branch.outgoing.unwrap_or_default()),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count > 0)
+    .map(|(arrow, count)| format!("{arrow}{count}"))
+    .collect::<Vec<_>>();
+    if branch.has_remote
+        && !branch.is_detached()
+        && branch.oid.is_some()
+        && branch.outgoing.is_none()
+    {
+        parts.push("↑?".into());
+    }
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 

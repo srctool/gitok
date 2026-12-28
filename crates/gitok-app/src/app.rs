@@ -25,16 +25,20 @@ mod git_check;
 mod grouping;
 mod history;
 mod hosting;
+mod identity;
 mod listing;
 mod message_options;
 mod navigation;
 mod notice;
+mod notice_problems;
 mod operations;
 mod outside;
 mod page;
 mod palette;
 mod preferences;
 mod project;
+mod push_check;
+mod push_to;
 mod queue;
 mod remotes;
 mod replay;
@@ -117,6 +121,7 @@ pub(crate) struct Gitok {
     /// Dialog tentang tindakan yang masih berjalan, saat pengguna mau keluar.
     closing_dialog: Option<DialogId>,
     notice: Option<Notice>,
+    confirmed_pushes: std::collections::HashMap<std::path::PathBuf, gitok_core::PushTarget>,
     done: Option<Done>,
     batch_failure: Option<BatchFailure>,
     /// Repo yang pesannya gagal disusun oleh Auto Commit all, sampai
@@ -322,6 +327,7 @@ impl Gitok {
             clock: None,
             closing_dialog: None,
             notice: None,
+            confirmed_pushes: Default::default(),
             done: None,
             batch_failure: None,
             compose_failures: Vec::new(),

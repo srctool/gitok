@@ -35,6 +35,8 @@ pub(super) struct Project {
     pub(super) discovery: Option<super::discovery::Discovery>,
     pub(super) watching: Option<Watching>,
     pub(super) fetching: Fetching,
+    pub(super) problems: super::notice_problems::Problems,
+    pub(super) problem_trigger: Option<gpui_kit::FocusHandle>,
 }
 
 /// Pembacaan yang sedang berjalan. Menggantinya membatalkan yang lama, jadi
@@ -173,6 +175,7 @@ impl Gitok {
         let started = Instant::now();
         let asked = self.project.reading.as_ref();
         let asked = asked.filter(|reading| !reading.is_quiet && !is_quiet);
+        let locks = self.project.problems.locks();
         let since = asked.map_or(started, |reading| reading.since);
         let task = cx.spawn_in(window, async move |this, cx| {
             let result = cx
@@ -183,7 +186,17 @@ impl Gitok {
                     };
                     result.map(|workspace| {
                         let summaries = summarize(&workspace);
-                        (workspace, summaries)
+                        let unlocked = locks
+                            .into_iter()
+                            .filter(|path| {
+                                workspace
+                                    .find(path)
+                                    .and_then(|node| node.status())
+                                    .is_some()
+                                    && gitok_core::index_is_unlocked(path)
+                            })
+                            .collect::<Vec<_>>();
+                        (workspace, summaries, unlocked)
                     })
                 })
                 .await;
@@ -194,7 +207,7 @@ impl Gitok {
                 }
                 let lost = match &result {
                     Err(error) => Some(error),
-                    Ok((ws, _)) => ws.repos.iter().find_map(|r| match &r.state {
+                    Ok((ws, _, _)) => ws.repos.iter().find_map(|r| match &r.state {
                         gitok_core::RepoState::Failed(
                             e @ (gitok_core::GitError::Unavailable(_)
                             | gitok_core::GitError::NotInstalled),
@@ -214,7 +227,15 @@ impl Gitok {
                     return;
                 }
                 match result {
-                    Ok((workspace, summaries)) => {
+                    Ok((workspace, summaries, unlocked)) => {
+                        if this.project.problems.confirm_unlocked(started, &unlocked) {
+                            if this.notice.as_ref().is_some_and(|notice| {
+                                super::notice_problems::unlocked(notice, &unlocked)
+                            }) {
+                                this.notice = None;
+                            }
+                            cx.notify();
+                        }
                         this.project.read_at = Some(started);
                         if this.project.saved.is_none() {
                             this.remember(&workspace);

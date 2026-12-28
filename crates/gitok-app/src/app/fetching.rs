@@ -156,7 +156,7 @@ impl Gitok {
     }
 
     /// `true` bila berhasil. Kegagalan tidak mengganggu yang sedang dikerjakan:
-    /// alasannya hanya ada di tombol Fetch dan di Settings.
+    /// alasannya ada di indikator repo, tombol Fetch dan Settings.
     fn finish_fetch(
         &mut self,
         repo: PathBuf,
@@ -171,12 +171,22 @@ impl Gitok {
         match result {
             Ok(true) => fetching.has_reached(&repo),
             Err(error) if is_on => {
-                fetching.has_reached(&repo);
-                fetching.problems.push((repo, brief(&error).into()));
+                let message = gitok_core::redact_diagnostic(&brief(&error)).into();
+                if let Some((_, old)) = fetching.problems.iter_mut().find(|(path, _)| *path == repo)
+                {
+                    *old = message;
+                } else {
+                    fetching.problems.push((repo.clone(), message));
+                }
             }
             Ok(false) | Err(_) => {}
         }
-        if fetching.problems != before {
+        let recovered = is_done
+            && self
+                .project
+                .problems
+                .resolved(&repo, &super::queue::Action::Fetch);
+        if recovered || fetching.problems != before {
             cx.notify();
         }
         is_done

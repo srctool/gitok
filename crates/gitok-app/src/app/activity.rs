@@ -39,6 +39,13 @@ struct Event {
 }
 
 impl Activity {
+    #[cfg(not(feature = "production"))]
+    pub(super) fn last_failed(&self, repo: &std::path::Path, step: &str) -> bool {
+        self.0.front().is_some_and(|event| {
+            event.repo == repo && event.step == step && event.result == "Failed"
+        })
+    }
+
     pub(super) fn record(
         &mut self,
         job: &Job,

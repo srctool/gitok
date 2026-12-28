@@ -5,13 +5,19 @@
 //! menjalankan perintah, termasuk bila diminta oleh isi diff-nya.
 
 use std::{
+    ffi::OsString,
     fmt, fs, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::RwLock,
     time::Duration,
 };
 
 use crate::{cancel::Cancel, environment, process};
+
+// Hanya agent yang memakai PATH baru. Git dan hook tetap memakai lingkungan
+// peluncuran. CLI berbasis skrip juga perlu PATH ini untuk mencari runtime.
+static AGENT_PATH: RwLock<Option<OsString>> = RwLock::new(None);
 
 const ROLE: &str = "You write Git commit messages. Answer with plain text only.";
 
@@ -112,7 +118,63 @@ impl Agent {
     /// Lokasi programnya; `None` bila belum terpasang. Bisa perlu beberapa
     /// detik saat pertama kali, karena PATH ditanyakan ke shell pengguna.
     pub fn find(self) -> Option<PathBuf> {
-        environment::find_program(self.id())
+        let refreshed = AGENT_PATH.read().unwrap().clone();
+        match refreshed {
+            Some(path) => environment::find_in_path(self.id(), &path),
+            None => environment::find_program(self.id()),
+        }
+    }
+
+    fn rediscover(self) -> Option<PathBuf> {
+        let path = environment::refreshed_path()?;
+        let program = environment::find_in_path(self.id(), &path)?;
+        *AGENT_PATH.write().unwrap() = Some(path);
+        Some(program)
+    }
+
+    /// Periksa saat memilih dan sebelum mengirim data. Gunakan kembali lokasi yang diperiksa.
+    pub fn check_program(
+        self,
+        configured: Option<&Path>,
+        cancel: &Cancel,
+    ) -> Result<PathBuf, String> {
+        if cancel.is_requested() {
+            return Err("Cancelled.".into());
+        }
+        let found;
+        let program = match configured {
+            Some(path) if path.is_absolute() => path,
+            Some(_) => return Err("Choose an absolute path.".into()),
+            None => {
+                found = self.find().or_else(|| self.rediscover()).ok_or_else(|| {
+                    format!("No executable named {} was found on PATH.", self.id())
+                })?;
+                &found
+            }
+        };
+        let folder = tempfile::TempDir::new().map_err(|error| error.to_string())?;
+        let mut command = environment::program_command(program);
+        command.arg("--help");
+        Self::prepare(&mut command, folder.path());
+        let ran = process::run(command, &[], Some(cancel), Some(Duration::from_secs(10)))
+            .map_err(|error| format!("Could not start {}. {error}", program.display()))?;
+        if cancel.is_requested() {
+            return Err("Cancelled.".into());
+        }
+        if ran.timed_out {
+            return Err(format!(
+                "{} did not respond within 10 seconds.",
+                program.display()
+            ));
+        }
+        if !ran.output.status.success() {
+            return Err(format!(
+                "{} --help failed ({}).",
+                program.display(),
+                ran.output.status
+            ));
+        }
+        Ok(program.to_owned())
     }
 
     /// Minta pesan commit untuk `changes`, dari program di `program`.
@@ -222,6 +284,11 @@ impl Agent {
                 "tool",
             ]),
         };
+        Self::prepare(&mut command, folder);
+        command
+    }
+
+    fn prepare(command: &mut Command, folder: &Path) {
         command
             .current_dir(folder)
             .stdin(Stdio::null())
@@ -232,12 +299,12 @@ impl Agent {
         for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
             command.env_remove(name);
         }
-        if let Some(path) = environment::path() {
+        let refreshed = AGENT_PATH.read().unwrap().clone();
+        if let Some(path) = refreshed.as_deref().or(environment::path()) {
             command.env("PATH", path);
         }
-        environment::detach(&mut command);
-        environment::own_group(&mut command);
-        command
+        environment::detach(command);
+        environment::own_group(command);
     }
 }
 

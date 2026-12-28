@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gitok_core::{Agent, AgentError, Cancel, GitError, Proposal, RepoStatus, Scope};
+use gitok_core::{Agent, Cancel, GitError, Proposal, RepoStatus, Scope};
 use gpui_kit::{
     AnyElement, App, Context, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
     Styled as _, Window,
@@ -45,7 +45,17 @@ pub(super) fn compose(
     }
     let message = match agent {
         None => Ok(style.local(proposal.changes(), proposal.plain_message())),
-        Some(agent) => ask(agent, style, &proposal.details(repo)?, cancel),
+        Some(agent) => match agent.check_program(style.program(agent).as_deref(), cancel) {
+            Ok(program) => agent
+                .write_message(
+                    &program,
+                    &style.prompt(&proposal.details(repo)?),
+                    cancel,
+                    Agent::TIMEOUT,
+                )
+                .map_err(|error| error.to_string()),
+            Err(error) => Err(format!("{} is unavailable. {error}", agent.name())),
+        },
     };
     if cancel.is_requested() {
         return Err(GitError::Cancelled(CANCELLED));
@@ -53,21 +63,8 @@ pub(super) fn compose(
     Ok(match message {
         Ok(message) => Outcome::Composed(message),
         // Tidak beralih ke pesan tanpa AI: itu keputusan pengguna.
-        Err(error) => Outcome::NoMessage(error.to_string()),
+        Err(error) => Outcome::NoMessage(error),
     })
-}
-
-fn ask(
-    agent: Agent,
-    style: &crate::settings::MessageStyle,
-    changes: &str,
-    cancel: &Cancel,
-) -> Result<String, AgentError> {
-    let program = style
-        .program(agent)
-        .or_else(|| agent.find())
-        .ok_or(AgentError::NotInstalled(agent))?;
-    agent.write_message(&program, &style.prompt(changes), cancel, Agent::TIMEOUT)
 }
 
 /// Yang disebut di pesannya, atau alasan belum bisa.

@@ -113,6 +113,10 @@ impl Gitok {
         } else {
             problem.clone()
         };
+        let settings = button("git-settings", "Git settings", true, cx)
+            .on_click(cx.listener(|app, _, _, cx| app.open_settings(cx)));
+        #[cfg(not(feature = "production"))]
+        let settings = super::flows::measure(settings, super::flows::GIT_SETTINGS);
         Some(
             v_flex()
                 .flex_none()
@@ -140,6 +144,7 @@ impl Gitok {
                                 }))
                             }),
                         )
+                        .when(self.preferences.is_none(), |row| row.child(settings))
                         .child(
                             button("git-install", "Installation guide", true, cx)
                                 .on_click(move |_, _, cx| cx.open_url(url)),

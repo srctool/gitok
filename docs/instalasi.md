@@ -11,6 +11,7 @@ sesuai fitur yang Anda pakai.
 | Pilih sumber Issues dan PR | Git CLI untuk membaca daftar remote. Tidak perlu login GitHub. |
 | Baca Issues, PR, diff PR dan Merge Queue di Gitok | GitHub CLI (`gh`) dengan akun GitHub.com yang punya izin baca. |
 | Buka repo atau PR di GitHub | Browser. GitHub dapat meminta Anda masuk di browser. |
+| Auto Commit dengan AI, Code review dan Agent task | CLI Claude, OpenCode atau Hermes yang sudah Anda siapkan. Auto Commit lokal tetap tersedia tanpa agent. |
 
 ## Git
 
@@ -21,6 +22,8 @@ Pasang Git sesuai sistem Anda melalui panduan untuk
 
 Saat membuka Gitok, tunggu pemeriksaan Git selesai. Jika program tidak
 ditemukan, pilih **Choose Git…** dan pilih berkas program tepercaya.
+Tombol **Git settings** di pesan membuka Settings dengan bagian Git di
+atas agar Anda bisa memeriksa pilihan program tanpa membuka dialog berkas.
 Gunakan **Use PATH** untuk melepas pilihan tersimpan. Setelah memasang
 Git, klik **Check again**. Jika peluncur desktop belum menerima PATH baru,
 pilih langsung berkas program. Lihat versi dan lokasi di **Settings → Git**.
@@ -35,6 +38,24 @@ yang digunakan saat pengiriman. Untuk Push All, buka kembali proyek asal
 dan periksa repo yang gagal. Jika Git terlalu lama untuk membaca alamat Push terpisah
 atau server belum dapat dihubungi, periksa branch secara manual.
 Lihat [Push ke fork atau branch lain](../README.md#push-ke-fork-atau-branch-lain).
+
+## Agent AI opsional
+
+Pasang CLI dari sumber resmi penyedia dan siapkan akun serta model di
+terminal. Jalankan `claude --help`, `opencode --help` atau `hermes --help`
+sesuai pilihan Anda. Di **Settings → Agent**, pilih agent tersebut.
+Gitok menjalankan `--help` di folder kosong sebelum menyimpan pilihan
+dan sebelum setiap permintaan. Pemeriksaan ini tidak menguji login.
+
+Jika pemeriksaan gagal, pilihan sebelumnya tetap aktif.
+
+- Setelah memasang program di folder yang sudah ada di PATH, tekan
+  **Check again**. Jika berhasil, Gitok mengaktifkan agent itu.
+- Jika PATH berbeda dari terminal, tekan **Choose program…** dan pilih
+  berkas program tepercaya. Untuk kembali mencari lewat PATH, pilih
+  **Use PATH**. Keduanya memeriksa lokasi tanpa mengganti agent aktif.
+  Pilih lagi nama agent untuk mengaktifkannya.
+- Pilih **No AI** untuk memakai pesan lokal. Commit manual tetap tersedia.
 
 ## GitHub CLI opsional
 

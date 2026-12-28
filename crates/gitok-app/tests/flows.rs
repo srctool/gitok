@@ -2,6 +2,7 @@
 //!
 //! ```sh
 //! cargo test -p gitok-app --test flows -- run
+//! GITOK_CHECK_AGENTS=1 cargo test -p gitok-app --test flows -- run
 //! ```
 //!
 //! Butuh layar dan sekitar satu menit, jadi hanya berjalan bila diminta.
@@ -60,7 +61,7 @@ fn main() -> ExitCode {
     let program = env::current_exe().unwrap();
     match program.file_stem().and_then(|name| name.to_str()) {
         Some("git") => return pretend_to_be_git(),
-        Some("claude") => return pretend_to_be_agent(),
+        Some("claude" | "opencode" | "hermes") => return pretend_to_be_agent(),
         Some(name) if PROGRAMS.contains(&name) => return pretend_to_be_program(name),
         _ => {}
     }
@@ -83,14 +84,27 @@ fn main() -> ExitCode {
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     fs::copy(&program, bin.join(git.file_name().unwrap())).unwrap();
-    for name in ["claude"].into_iter().chain(PROGRAMS) {
+    // Agent baru dipasang oleh skenario Settings saat jendela sudah terbuka.
+    for agent in gitok_core::Agent::ALL {
+        let file = format!("{}{}", agent.id(), env::consts::EXE_SUFFIX);
+        fs::copy(&program, root.join(file)).unwrap();
+    }
+    for name in PROGRAMS {
         let file = format!("{name}{}", env::consts::EXE_SUFFIX);
         fs::copy(&program, bin.join(file)).unwrap();
     }
     fs::write(root.join("gitconfig"), CONFIG).unwrap();
     fs::create_dir(root.join("settings")).unwrap();
     let path = env::var_os("PATH").unwrap_or_default();
-    let path = env::join_paths([bin].into_iter().chain(env::split_paths(&path))).unwrap();
+    // Jangan pernah memilih CLI asli atau memakai akun pengguna dalam tes.
+    let folders = env::split_paths(&path).filter(|folder| {
+        !gitok_core::Agent::ALL.iter().any(|agent| {
+            ["", ".exe", ".cmd", ".bat"]
+                .iter()
+                .any(|suffix| folder.join(format!("{}{suffix}", agent.id())).is_file())
+        })
+    });
+    let path = env::join_paths([bin].into_iter().chain(folders)).unwrap();
     let environment: [(&str, OsString); 9] = [
         // Tidak bergantung pada konfigurasi git di komputer ini.
         ("GIT_CONFIG_GLOBAL", root.join("gitconfig").into()),
@@ -152,6 +166,9 @@ fn pretend_to_be_git() -> ExitCode {
 
 /// Catat yang diterima, lalu jawab sesuai aturannya.
 fn pretend_to_be_agent() -> ExitCode {
+    if env::args_os().nth(1).is_some_and(|arg| arg == "--help") {
+        return ExitCode::SUCCESS;
+    }
     let rule = PathBuf::from(env::var_os(FAKE_AGENT).unwrap());
     log(&rule, "started");
     let answer = fs::read_to_string(&rule).unwrap();

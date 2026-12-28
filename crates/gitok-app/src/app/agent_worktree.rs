@@ -1,7 +1,7 @@
 //! Izin hanya berlaku untuk tugas dan file yang ditampilkan di dialog ini.
 use super::Gitok;
 use crate::components::{button, primary_button};
-use gitok_core::{Agent, AgentError, Cancel, Worktree};
+use gitok_core::{Agent, Cancel, Worktree};
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
@@ -93,9 +93,9 @@ impl Assignment {
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let program = program
-                        .or_else(|| agent.find())
-                        .ok_or_else(|| AgentError::NotInstalled(agent).to_string())?;
+                    let program = agent
+                        .check_program(program.as_deref(), &cancel)
+                        .map_err(|error| format!("{} is unavailable. {error}", agent.name()))?;
                     gitok_core::edit_worktree_file(
                         &repo,
                         &target,
@@ -163,6 +163,16 @@ impl Render for Assignment {
             )
             .on_click(cx.listener(|v, _, window, cx| v.close(window, cx))),
         );
+        if !busy && matches!(self.result, Some(Err(_))) {
+            actions = actions.child(
+                button("agent-settings", "Agent settings", true, cx).on_click(cx.listener(
+                    |view, _, window, cx| {
+                        view.close(window, cx);
+                        let _ = view.owner.update(cx, |app, cx| app.agent_settings(cx));
+                    },
+                )),
+            );
+        }
         if done || busy {
             body = body.child(format!("File: {}", self.file.read(cx).value().trim()));
         }

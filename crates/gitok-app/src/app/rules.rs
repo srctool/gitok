@@ -117,6 +117,10 @@ pub(super) fn incomplete(
                 "HEAD is already detached at this commit",
             ),
         ]),
+        Action::Pull {
+            then_push: Some(plan),
+            ..
+        } if plan.problem().is_some() => Some("Review the push destination before syncing"),
         Action::Push(target) => first([
             (
                 target.push_config.problem().is_some(),

@@ -44,6 +44,7 @@ impl Range {
 
 pub(super) struct Picker {
     owner: WeakEntity<Gitok>,
+    push: Option<gitok_core::PushTarget>,
     repo: PathBuf,
     dialog: Option<DialogId>,
     pub(super) fields: [Entity<InputState>; 4],
@@ -59,7 +60,7 @@ impl Gitok {
 
     pub(super) fn compare_with(
         &mut self,
-        destination: Option<(String, String)>,
+        destination: Option<gitok_core::PushTarget>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -76,8 +77,20 @@ impl Gitok {
             .commit
             .as_ref()
             .and_then(|v| v.comparison.clone());
-        let (values, kind) = if let Some((before, after)) = destination {
-            ([before, after, String::new(), String::new()], None)
+        let from_push = destination.is_some();
+        let (values, kind) = if let Some(target) = &destination {
+            let Some(before) = target.push_config.tracking_ref() else {
+                return;
+            };
+            (
+                [
+                    before.to_owned(),
+                    target.commit.clone(),
+                    String::new(),
+                    String::new(),
+                ],
+                None,
+            )
         } else {
             match previous {
                 Some(range) => (
@@ -102,6 +115,7 @@ impl Gitok {
                 field
             });
             Picker {
+                push: destination,
                 owner,
                 repo,
                 dialog: None,
@@ -120,7 +134,14 @@ impl Gitok {
                 .title("Compare revisions")
                 .child(content.clone())
         });
-        picker.update(cx, |view, _| view.dialog = Some(id));
+        picker.update(cx, |view, cx| {
+            view.dialog = Some(id);
+            // Kedua revisi dari pemberitahuan Push sudah ditentukan. Jika ref
+            // belum tersedia, dialog tetap terbuka dan menjelaskan penyebabnya.
+            if from_push {
+                view.submit(window, cx);
+            }
+        });
     }
 }
 
@@ -145,11 +166,23 @@ impl Picker {
             extension,
             kind: self.kind,
         };
+        let push = self
+            .push
+            .as_ref()
+            .filter(|target| {
+                target.push_config.tracking_ref() == Some(before.as_str()) && target.commit == after
+            })
+            .cloned();
         let repo = self.repo.clone();
         self.problem = None;
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = cx
-                .background_spawn(async move { Comparison::read(&repo, &before, &after) })
+                .background_spawn(async move {
+                    match push {
+                        Some(target) => target.compare_last_fetch(&repo),
+                        None => Comparison::read(&repo, &before, &after),
+                    }
+                })
                 .await;
             let _ = this.update_in(cx, |view, window, cx| {
                 view.task = None;

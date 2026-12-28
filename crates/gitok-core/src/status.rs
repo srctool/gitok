@@ -251,6 +251,16 @@ pub fn index_is_unlocked(repo: &Path) -> bool {
 }
 
 impl RepoStatus {
+    /// Periksa satu repo tanpa memindai anak atau naik ke induknya bila .git hilang.
+    pub fn read_at_root(repo: &Path) -> Result<Self, GitError> {
+        if crate::repository_root(repo)? != repo {
+            return Err(GitError::Failed(
+                "Repository root changed. Refresh and review the changes again.".into(),
+            ));
+        }
+        Self::read(repo)
+    }
+
     pub fn changes(&self, area: Area) -> &[Change] {
         match area {
             Area::Conflicts => &self.conflicts,

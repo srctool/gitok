@@ -32,6 +32,7 @@ use super::{
     navigation::Page,
     notice::{self, Batch, Place},
     operations::typed,
+    preferences::AgentChoice,
     queue::Action,
     revision::Edit,
     setup::Mode,
@@ -88,6 +89,23 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_ALL_CHANGES").is_some() {
+            all_changes(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_LINES").is_some() {
+            select_lines(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        install_agents(&mut flow, &repos).await;
+        if env::var_os("GITOK_CHECK_AGENTS").is_some() {
+            agent_selection(&mut flow, &repos).await;
+            agent_worktree(&mut flow, &repos).await;
+            // Seperti sesudah auto_commit_with_agent, diff mengganti satu baris.
+            save(&repos.core_repo, "a.txt", "for the agent\n");
+            code_review(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         keyboard_commit(&mut flow, &repos).await;
         word_changes(&mut flow, &repos).await;
         compare_revisions(&mut flow, &repos).await;
@@ -133,7 +151,11 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         checkout_commit(&mut flow, &repos.root).await;
         create_projects(&mut flow, &repos).await;
         workspaces(&mut flow, &repos).await;
+        all_changes(&mut flow, &repos).await;
+        agent_selection(&mut flow, &repos).await;
         settings(&mut flow).await;
+        select_lines(&mut flow, &repos).await;
+        overwrite_review(&mut flow, &repos).await;
         motion(&mut flow, &repos).await;
         // Terakhir, karena jendela lain bisa menutupi yang ini.
         outside(&mut flow, &repos).await;
@@ -144,7 +166,18 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
 }
 
 // Pusat kontrol repo, file, stage, Commit, Push dan indikator masalah dan Minimize.
-type Centers = [Option<(f32, f32)>; 7];
+pub(super) const RESOLVE_CONFLICT: usize = 7;
+pub(super) const COMPARE_PUSH: usize = 8;
+pub(super) const GIT_SETTINGS: usize = 9;
+pub(super) const REVIEW_PUSH: usize = 10;
+pub(super) const REVIEW_LOCAL: usize = 11;
+pub(super) const OPEN_LINES: usize = 12;
+pub(super) const FIRST_LINE: usize = 13;
+pub(super) const APPLY_LINES: usize = 14;
+pub(super) const OVERVIEW_FILE: usize = 15;
+pub(super) const OVERVIEW_TOGGLE: usize = 16;
+const CONTROL_COUNT: usize = 17;
+type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {
     static CENTERS: std::cell::RefCell<Option<Centers>> = const { std::cell::RefCell::new(None) };
@@ -180,7 +213,7 @@ async fn measure_path(flow: &mut Flow<'_>, repos: &Repos) {
             if ix == 3 {
                 flow.write(repo, "Measure commit");
             }
-            CENTERS.with(|c| *c.borrow_mut() = Some([None; 7]));
+            CENTERS.with(|c| *c.borrow_mut() = Some([None; CONTROL_COUNT]));
             flow.draw();
             *slot = CENTERS.with(|c| c.borrow_mut().take().unwrap()[ix]);
             let Some((x, y)) = *slot else { break };
@@ -449,6 +482,72 @@ async fn palette(flow: &mut Flow<'_>, repos: &Repos) {
     );
     flow.write(root, "");
     flow.pause(Duration::from_millis(300)).await;
+}
+
+async fn select_lines(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("line-selection");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "lines.txt", "start\nend\n");
+    let edited = "start\nfirst\nsecond\nthird\nend\n";
+    fs::write(repo.join("lines.txt"), edited).unwrap();
+    flow.open_project(&repo).await;
+    for area in [Area::Unstaged, Area::Staged] {
+        let status = flow.status(&repo);
+        let change = if area == Area::Staged {
+            status.staged.first()
+        } else {
+            status.unstaged.first()
+        };
+        let change = change.cloned().expect("change for line selection");
+        flow.with(|this, _, cx| this.open_file(Source::Area(area), change, cx));
+        flow.until("line selection hunk", |this| {
+            this.navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|f| f.parts.len() == 1)
+        })
+        .await;
+        flow.draw();
+        flow.click_control(OPEN_LINES);
+        flow.pause(Duration::from_millis(350)).await;
+        if area == Area::Unstaged {
+            flow.press("enter");
+            flow.press("down");
+            flow.press("down");
+            flow.press("space");
+            flow.press("tab");
+            flow.press("tab");
+            flow.press("enter");
+        } else {
+            flow.click_control(FIRST_LINE);
+            flow.click_control(APPLY_LINES);
+        }
+        flow.pause(PAUSE).await;
+        flow.idle().await;
+        let index = git(&repo, &["show", ":lines.txt"]);
+        let expected = if area == Area::Unstaged {
+            "start\nfirst\nthird\nend"
+        } else {
+            "start\nthird\nend"
+        };
+        flow.check(
+            if area == Area::Unstaged {
+                "keyboard stages two nonadjacent lines without touching the worktree"
+            } else {
+                "mouse unstages one line without touching the worktree"
+            },
+            index == expected && fs::read_to_string(repo.join("lines.txt")).unwrap() == edited,
+            format_args!("index {index:?}"),
+        );
+        if index != expected {
+            flow.press("escape");
+            break;
+        }
+        flow.with(|this, _, cx| this.close_file(cx));
+    }
+    flow.open_project(&repos.root).await;
 }
 
 /// Stage satu bagian dari sebuah file, lalu commit.
@@ -879,7 +978,7 @@ async fn locked(flow: &mut Flow<'_>, repos: &Repos) {
             app.show_page(Page::History, cx);
             app.clear_news();
         });
-        CENTERS.with(|c| *c.borrow_mut() = Some([None; 7]));
+        CENTERS.with(|c| *c.borrow_mut() = Some([None; CONTROL_COUNT]));
         flow.draw();
         let point = CENTERS.with(|c| c.borrow_mut().take().unwrap()[5]);
         if let Some((x, y)) = point {
@@ -896,7 +995,7 @@ async fn locked(flow: &mut Flow<'_>, repos: &Repos) {
         let trigger = flow.with(|_, window, cx| window.focused(cx));
         flow.press("enter");
         let keyboard = flow.error().contains("index.lock");
-        CENTERS.with(|c| *c.borrow_mut() = Some([None; 7]));
+        CENTERS.with(|c| *c.borrow_mut() = Some([None; CONTROL_COUNT]));
         flow.draw();
         let minimize = CENTERS.with(|c| c.borrow_mut().take().unwrap()[6]);
         if let Some((x, y)) = minimize {
@@ -1074,6 +1173,7 @@ async fn auto_commit_with_agent(flow: &mut Flow<'_>, repos: &Repos) {
         this.open_settings(cx);
         this.choose_agent(Some(Agent::Claude), cx);
     });
+    agent_checked(flow).await;
     flow.draw();
     let saved = Settings::load(folders::settings()).0.agent();
     flow.select(core_repo);
@@ -2035,6 +2135,23 @@ async fn dragging_files(flow: &mut Flow<'_>, repos: &Repos) {
     flow.open_project(&repos.root).await;
 }
 
+/// Agent yang masih terdaftar tetapi programnya telah dihapus.
+fn remove_agent(flow: &mut Flow<'_>, repos: &Repos) -> crate::settings::MessageStyle {
+    let missing = repos.beside("deleted-claude");
+    fs::write(&missing, "removed").unwrap();
+    flow.with(|this, _, _| {
+        this.settings.set_agent(Some(Agent::Claude)).unwrap();
+        let original = this.settings.messages().clone();
+        let mut style = original.clone();
+        style
+            .set_program(Agent::Claude, missing.to_str().unwrap())
+            .unwrap();
+        this.settings.set_messages(style).unwrap();
+        fs::remove_file(missing).unwrap();
+        original
+    })
+}
+
 async fn agent_worktree(flow: &mut Flow<'_>, repos: &Repos) {
     let repo = repos.beside("agent-project");
     fs::create_dir(&repo).unwrap();
@@ -2044,11 +2161,55 @@ async fn agent_worktree(flow: &mut Flow<'_>, repos: &Repos) {
     gitok_core::add_worktree(&repo, &path, "task").unwrap();
     flow.open_project(&repo).await;
     flow.with(|this, _, cx| {
-        this.choose_agent(Some(Agent::Claude), cx);
+        this.settings.set_agent(Some(Agent::Claude)).unwrap();
         this.show_page(Page::Worktrees, cx);
     });
     flow.listed().await;
     flow.draw();
+    let original = remove_agent(flow, repos);
+    flow.agent_answers(Duration::ZERO, 0, "unexpected");
+    let target = gitok_core::worktrees(&repo, &repo)
+        .unwrap()
+        .entries
+        .pop()
+        .unwrap();
+    let dialog = flow.with(|this, window, cx| {
+        this.assign(target, window, cx);
+        let dialog = this
+            .assignment
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap();
+        dialog.update(cx, |v, cx| {
+            v.file
+                .update(cx, |field, cx| field.set_value("file.txt", window, cx));
+            v.instructions
+                .update(cx, |field, cx| field.set_value("Edit", window, cx));
+            v.start(cx);
+        });
+        dialog
+    });
+    let started = Instant::now();
+    while flow.with(|_, _, cx| dialog.read(cx).result.is_none()) && started.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let result = flow.with(|this, window, cx| {
+        this.settings.set_messages(original).unwrap();
+        dialog.update(cx, |view, cx| {
+            view.close(window, cx);
+            view.result.take()
+        })
+    });
+    flow.check(
+        "a missing agent leaves the task file untouched",
+        matches!(&result, Some(Err(e)) if e.contains("deleted-claude"))
+            && !flow.agent_has_started()
+            && fs::read(path.join("file.txt")).unwrap() == b"before",
+        format_args!("{result:?}"),
+    );
+    drop(dialog);
+    flow.pause(Duration::from_millis(350)).await;
     for stop in [true, false] {
         let target = gitok_core::worktrees(&repo, &repo)
             .unwrap()
@@ -2339,8 +2500,59 @@ async fn code_review(flow: &mut Flow<'_>, repos: &Repos) {
     let before = git(repo, &["status", "--porcelain"]);
     let index = git(repo, &["write-tree"]);
     flow.agent_answers(Duration::ZERO, 0, "2|Check this change");
+    let style = remove_agent(flow, repos);
+    flow.with(|this, window, cx| this.auto_commit(repo.clone(), this.settings.agent(), window, cx));
+    flow.idle().await;
+    let error = flow.error();
+    let draft = flow.message(repo);
+    let offers = flow.with(|this, _, _| {
+        matches!(this.notice.as_ref().map(|n| &n.kind),
+        Some(notice::Kind::NoMessage(path)) if path == repo)
+    });
+    flow.check(
+        "a missing agent keeps the draft and offers a local message",
+        offers
+            && draft == "keep this draft"
+            && error.contains("deleted-claude")
+            && !flow.agent_has_started(),
+        &error,
+    );
     let dialog = flow.with(|this, window, cx| {
-        this.choose_agent(Some(Agent::Claude), cx);
+        this.code_review(window, cx);
+        let dialog = this
+            .code_review_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap();
+        dialog.update(cx, |view, cx| view.start(cx));
+        dialog
+    });
+    let started = Instant::now();
+    while flow.with(|_, _, cx| dialog.read(cx).result.is_none()) && started.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let result = flow.with(|this, window, cx| {
+        this.settings.set_messages(style).unwrap();
+        dialog.update(cx, |view, cx| {
+            view.close(window, cx);
+            view.result.take()
+        })
+    });
+    let draft = flow.message(repo);
+    flow.check(
+        "a missing agent stops review before sending data",
+        matches!(&result, Some(Err(e)) if e.contains("deleted-claude"))
+            && !flow.agent_has_started()
+            && draft == "keep this draft"
+            && git(repo, &["write-tree"]) == index
+            && git(repo, &["status", "--porcelain"]) == before,
+        format_args!("{result:?}"),
+    );
+    drop(dialog);
+    flow.pause(Duration::from_millis(350)).await;
+    let dialog = flow.with(|this, window, cx| {
+        this.settings.set_agent(Some(Agent::Claude)).unwrap();
         this.code_review(window, cx);
         this.code_review_dialog
             .as_ref()
@@ -2473,6 +2685,28 @@ async fn check_failed_push(flow: &mut Flow<'_>, repos: &Repos) {
     let hook = remote.join("hooks/pre-receive");
     let old = head(&remote);
     flow.select(repo);
+    flow.with(|app, _, cx| app.show_page(Page::Changes, cx));
+    git(repo, &["config", "push.default", "matching"]);
+    flow.reload().await;
+    let local = head(repo);
+    let blocked = flow.with(|app, _, _| {
+        let status = app.selected_repo().unwrap().status().unwrap();
+        let sync = Action::Pull {
+            branch: "main".into(),
+            strategy: app.settings.pull().strategy(),
+            then_push: Some(status.branch.push_config.clone()),
+        };
+        app.refusal_of(repo, &sync) == Some("Review the push destination before syncing")
+    });
+    flow.click_control(REVIEW_PUSH);
+    let reviewed = flow.with(|app, _, _| app.navigation.page() == Page::Remotes);
+    flow.check(
+        "ambiguous Push opens Remotes and blocks Sync before Pull",
+        blocked && reviewed && head(repo) == local && head(&remote) == old,
+        format_args!("blocked {blocked}, reviewed {reviewed}"),
+    );
+    git(repo, &["config", "--unset", "push.default"]);
+    flow.with(|app, _, cx| app.show_page(Page::Changes, cx));
     fs::write(repo.join("receipt.txt"), "verify\n").unwrap();
     flow.reload().await;
     flow.stage(repo).await;
@@ -2499,9 +2733,10 @@ async fn check_failed_push(flow: &mut Flow<'_>, repos: &Repos) {
     gitok_core::set_git_program(Some(repos.beside("git-moved")));
     flow.with(|app, window, cx| app.act(repo.clone(), Action::Push(target.clone()), window, cx));
     flow.idle().await;
+    flow.click_control(GIT_SETTINGS);
     let paused = flow.with(|app, window, cx| {
-        let paused = !app.git_ready() && app.activity.last_failed(repo, "push");
-        app.open_settings(cx);
+        let paused =
+            !app.git_ready() && app.activity.last_failed(repo, "push") && app.preferences.is_some();
         app.reset_git_program(window, cx);
         paused
     });
@@ -2521,6 +2756,7 @@ async fn check_failed_push(flow: &mut Flow<'_>, repos: &Repos) {
     );
     write_hook(&hook, "echo refused >&2; exit 1");
     flow.with(|app, window, cx| app.act(repo.clone(), Action::Push(target.clone()), window, cx));
+    flow.select(&repos.core_repo);
     flow.idle().await;
     fs::remove_file(hook).unwrap();
     let summary = |app: &Gitok| {
@@ -2552,6 +2788,38 @@ async fn check_failed_push(flow: &mut Flow<'_>, repos: &Repos) {
         kept && missing.contains("not found") && head(&remote) == old,
         format_args!("{missing}"),
     );
+    flow.click_control(COMPARE_PUSH);
+    flow.until("comparison from the failed push", |app| {
+        app.navigation
+            .tab()
+            .commit
+            .as_ref()
+            .is_some_and(|c| c.comparison.is_some() && c.details.is_some())
+    })
+    .await;
+    let correct = flow.with(|app, _, cx| {
+        let pair = &app
+            .navigation
+            .tab()
+            .commit
+            .as_ref()
+            .unwrap()
+            .comparison
+            .as_ref()
+            .unwrap()
+            .pair;
+        let correct = app.navigation.repo() == Some(repo)
+            && pair.before().oid == old
+            && pair.after().oid == target.commit;
+        app.close_commit(cx);
+        correct
+    });
+    flow.check(
+        "one click compares the failed push in its original repository",
+        correct && head(&remote) == old,
+        "wrong repo, revisions or remote changed",
+    );
+    flow.with(|app, window, cx| app.show_problem(repo.clone(), window, cx));
     // Server menerima commit tetapi tracking ref lokal masih lama.
     git(
         repo,
@@ -2575,6 +2843,68 @@ async fn check_failed_push(flow: &mut Flow<'_>, repos: &Repos) {
     flow.reload().await;
 }
 
+async fn overwrite_review(flow: &mut Flow<'_>, repos: &Repos) {
+    let source = repos.beside("overwrite-source");
+    let repo = repos.beside("overwrite-local");
+    fs::create_dir(&source).unwrap();
+    git(&source, &["init", "--initial-branch=main"]);
+    save(&source, "base.txt", "base\n");
+    git(&source, &["clone", "--quiet", ".", repo.to_str().unwrap()]);
+    save(&source, "incoming.txt", "incoming\n");
+    git(&repo, &["fetch", "origin"]);
+    git(&repo, &["branch", "feature", "origin/main"]);
+    let before = head(&repo);
+    let path = Path::new("incoming.txt");
+    fs::write(repo.join(path), "keep this draft\n").unwrap();
+    flow.open_project(&repo).await;
+    flow.write(&repo, "Unfinished work");
+    for area in [Area::Unstaged, Area::Staged] {
+        let action = if area == Area::Staged {
+            flow.stage(&repo).await;
+            Action::Pull {
+                branch: "main".into(),
+                strategy: None,
+                then_push: None,
+            }
+        } else {
+            let branch = gitok_core::branches(&repo)
+                .unwrap()
+                .into_iter()
+                .find(|b| b.name == "feature")
+                .unwrap();
+            Action::Switch(branch)
+        };
+        flow.with(|app, window, cx| {
+            app.show_page(Page::History, cx);
+            app.act_here(Some(action), window, cx);
+        });
+        flow.idle().await;
+        let error = flow.error();
+        flow.click_control(REVIEW_LOCAL);
+        let opened = flow.with(|app, _, _| {
+            app.navigation.page() == Page::Changes
+                && app
+                    .navigation
+                    .tab()
+                    .file
+                    .as_ref()
+                    .is_some_and(|f| f.source == Source::Area(area) && f.change.path == path)
+        });
+        let draft = flow.message(&repo);
+        flow.check(
+            "Review changes opens the affected local file without switching, pulling or stashing",
+            opened
+                && head(&repo) == before
+                && git(&repo, &["branch", "--show-current"]) == "main"
+                && git(&repo, &["stash", "list"]).is_empty()
+                && draft == "Unfinished work"
+                && fs::read_to_string(repo.join(path)).unwrap() == "keep this draft\n",
+            format_args!("{area:?}, opened {opened}, {error:?}"),
+        );
+    }
+    flow.open_project(&repos.root).await;
+}
+
 async fn sync_with_conflicts(flow: &mut Flow<'_>, repos: &Repos) {
     let (auth, friend) = (&repos.auth, repos.beside("friend"));
     git(&friend, &["pull", "--quiet"]);
@@ -2583,7 +2913,9 @@ async fn sync_with_conflicts(flow: &mut Flow<'_>, repos: &Repos) {
     save(auth, "a.txt", "local version\n");
     flow.reload().await;
     let remote = head(&repos.beside("auth.git"));
-    flow.sync().await;
+    flow.start_sync();
+    flow.select(&repos.core_repo);
+    flow.idle().await;
     let (message, error) = (flow.message(auth), flow.error());
     let conflicts = flow.status(auth).conflicts;
     let sidebar = flow.with(|app, _, _| app.sidebar_conflicts(auth));
@@ -2597,9 +2929,13 @@ async fn sync_with_conflicts(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("{conflicts:?}, {message:?}, error {error:?}"),
     );
 
-    let resolver = flow.with(|this, window, cx| {
-        this.open_file(Source::Area(Area::Conflicts), conflicts[0].clone(), cx);
-        this.resolve_file(window, cx);
+    flow.click_control(RESOLVE_CONFLICT);
+    let resolver = flow.with(|this, _, _| {
+        assert_eq!(this.navigation.repo(), Some(auth));
+        assert_eq!(
+            this.navigation.tab().file.as_ref().unwrap().change.path,
+            conflicts[0].path
+        );
         this.resolver
             .as_ref()
             .and_then(WeakEntity::upgrade)
@@ -3083,6 +3419,7 @@ async fn auto_commit_all(flow: &mut Flow<'_>, repos: &Repos) {
         this.open_settings(cx);
         this.choose_agent(Some(Agent::Claude), cx);
     });
+    agent_checked(flow).await;
     flow.draw();
     let saved = Settings::load(folders::settings()).0.agent();
     flow.select(root);
@@ -4834,6 +5171,137 @@ async fn file_history(flow: &mut Flow<'_>, repos: &Repos) {
     flow.open_project(&repos.root).await;
 }
 
+async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
+    use super::all_changes::GroupBy;
+    let a = repos.beside("alpha").join("service");
+    let b = repos.beside("beta").join("service");
+    for (repo, branch) in [(&a, "alpha-main"), (&b, "feature")] {
+        fs::create_dir_all(repo).unwrap();
+        git(repo, &["init", "-qb", branch]);
+        save(repo, "same.txt", "before\n");
+    }
+    fs::write(a.join("same.txt"), "alpha staged\n").unwrap();
+    git(&a, &["add", "same.txt"]);
+    fs::write(a.join("same.txt"), "alpha unstaged\n").unwrap();
+    fs::write(b.join("same.txt"), "beta only\n").unwrap();
+    flow.with(|app, window, cx| {
+        let saved = app
+            .chooser
+            .projects
+            .save_workspace(None, "All Changes test", &[a.clone(), b.clone()])
+            .unwrap();
+        app.open_workspace(saved, window, cx);
+    });
+    flow.idle().await;
+    flow.write(&a, "Keep alpha");
+    flow.write(&b, "Commit beta");
+    flow.with(|app, _, cx| {
+        app.group_repo(&a, "Alpha only", cx);
+        app.open_all_changes(cx);
+    });
+    flow.draw();
+    let counts = flow.with(|app, _, _| {
+        [GroupBy::Project, GroupBy::Kind, GroupBy::Repository].map(|by| app.overview_counts(by))
+    });
+    flow.check(
+        "All Changes separates partially staged sides and groups equal file names",
+        counts == [(2, 3), (1, 3), (2, 3)],
+        format_args!("{counts:?}"),
+    );
+    // Baris terakhir adalah beta. Tombol harus bekerja di repo asalnya.
+    flow.click_control(OVERVIEW_FILE);
+    flow.idle().await;
+    let selected = flow.with(|app, _, _| {
+        app.navigation.repo() == Some(&b)
+            && app.navigation.tab().file.as_ref().is_some_and(|file| {
+                file.source == Source::Area(Area::Unstaged)
+                    && file.change.path == Path::new("same.txt")
+            })
+            && app
+                .selected_repo()
+                .unwrap()
+                .status()
+                .unwrap()
+                .branch
+                .label()
+                == "feature"
+    });
+    flow.check(
+        "review targets beta on feature",
+        selected,
+        "wrong diff target",
+    );
+    flow.press("up");
+    let previous = flow.with(|app, _, _| {
+        app.navigation.repo() == Some(&a)
+            && app
+                .navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|file| file.source == Source::Area(Area::Unstaged))
+    });
+    flow.press("down");
+    let returned = flow.with(|app, _, _| app.navigation.repo() == Some(&b));
+    flow.check(
+        "arrows cross group headings and distinguish equal repository and file names",
+        previous && returned,
+        format_args!("{previous} {returned}"),
+    );
+    flow.click_control(OVERVIEW_TOGGLE);
+    flow.idle().await;
+    let index = |repo: &Path| git(repo, &["show", ":same.txt"]);
+    flow.check(
+        "stage affects only beta",
+        index(&a) == "alpha staged" && index(&b) == "beta only",
+        format_args!("{} / {}", index(&a), index(&b)),
+    );
+    flow.click_control(OVERVIEW_TOGGLE);
+    flow.idle().await;
+    flow.check(
+        "unstage preserves alpha's partial index",
+        index(&a) == "alpha staged" && index(&b) == "before",
+        format_args!("{} / {}", index(&a), index(&b)),
+    );
+    let filtered = flow.with(|app, window, cx| {
+        app.filter_changes(Some("Alpha only".to_owned()), window, cx);
+        app.overview_counts(GroupBy::Repository)
+    });
+    let alpha = flow.message(&a);
+    flow.check(
+        "a group shows only its own repository and draft",
+        filtered == (1, 2) && alpha == "Keep alpha",
+        format_args!("{filtered:?} {alpha}"),
+    );
+    flow.with(|app, window, cx| app.filter_changes(None, window, cx));
+    flow.click_control(OVERVIEW_TOGGLE);
+    flow.idle().await;
+    if flow.with(|app, _, _| app.navigation.repo() == Some(&b)) {
+        flow.commit().await;
+    }
+    let result = flow.done();
+    flow.check(
+        "All Changes identifies the committed repository in its result",
+        result
+            .as_ref()
+            .is_some_and(|(_, text)| text.contains("beta") && text.contains("Committed")),
+        format_args!("{result:?}"),
+    );
+    let kept = flow.message(&a);
+    let cleared = flow.message(&b);
+    flow.check(
+        "committing beta preserves alpha's draft, index and working file",
+        subject(&b) == "Commit beta"
+            && cleared.is_empty()
+            && kept == "Keep alpha"
+            && index(&a) == "alpha staged"
+            && fs::read_to_string(a.join("same.txt")).unwrap() == "alpha unstaged\n"
+            && subject(&a) == "Edit same.txt",
+        format_args!("{} {kept:?} {cleared:?}", subject(&b)),
+    );
+    flow.open_project(&repos.root).await;
+}
+
 /// Dialog workspace, pemindaian, penyimpanan dan navigasi antarrepositori.
 /// Seperti Clone, pilihan dialog folder sistem diberikan oleh tes.
 async fn workspaces(flow: &mut Flow<'_>, repos: &Repos) {
@@ -5191,6 +5659,159 @@ async fn workspaces(flow: &mut Flow<'_>, repos: &Repos) {
     flow.open_project(&repos.root).await;
 }
 
+async fn agent_checked(flow: &mut Flow<'_>) {
+    flow.until("agent check", |this| {
+        this.preferences
+            .as_ref()
+            .is_some_and(|prefs| prefs.checking_agent.is_none())
+    })
+    .await;
+}
+
+/// Pasang program tiruan di satu folder PATH tanpa menutup Settings.
+async fn install_agents(flow: &mut Flow<'_>, repos: &Repos) {
+    let install = |agent: Agent| {
+        let file = format!("{}{}", agent.id(), env::consts::EXE_SUFFIX);
+        fs::rename(repos.beside(&file), repos.beside("bin").join(file)).unwrap();
+    };
+    let saved = || Settings::load(folders::settings()).0.agent();
+    flow.with(|this, _, cx| this.open_settings(cx));
+    flow.until("initial agent search", |this| {
+        this.preferences.as_ref().unwrap().installed.is_some()
+    })
+    .await;
+    let installed = flow.with(|this, _, _| this.preferences.as_ref().unwrap().installed.clone());
+    assert_eq!(installed, Some(Vec::new()), "unexpected CLI on test PATH");
+    for agent in Agent::ALL {
+        flow.with(|this, _, cx| this.choose_agent(Some(agent), cx));
+        agent_checked(flow).await;
+        let problem =
+            flow.with(|this, _, _| this.preferences.as_ref().unwrap().agent_problem.clone());
+        let reason_matches = matches!(&problem, Some((failed, reason))
+            if *failed == agent && reason.contains(agent.id()));
+        flow.check(
+            &format!("missing {} on PATH keeps No AI", agent.name()),
+            reason_matches && saved().is_none(),
+            format_args!("{problem:?}"),
+        );
+    }
+    flow.draw();
+    install(Agent::Claude);
+    flow.with(|this, _, cx| this.choose_agent(Some(Agent::Claude), cx));
+    agent_checked(flow).await;
+    flow.with(|this, _, cx| this.choose_agent(Some(Agent::OpenCode), cx));
+    agent_checked(flow).await;
+    let problem = flow.with(|this, _, _| this.preferences.as_ref().unwrap().agent_problem.clone());
+    flow.check(
+        "only Claude is installed and selecting OpenCode keeps Claude",
+        matches!(problem, Some((Agent::OpenCode, _))) && saved() == Some(Agent::Claude),
+        format_args!("{problem:?}"),
+    );
+    install(Agent::OpenCode);
+    flow.with(|this, _, cx| this.choose_agent(Some(Agent::OpenCode), cx));
+    agent_checked(flow).await;
+    let ready = flow.with(|this, _, _| {
+        let prefs = this.preferences.as_ref().unwrap();
+        prefs.agent_problem.is_none()
+            && prefs.installed.as_ref().unwrap().contains(&Agent::OpenCode)
+    });
+    flow.check(
+        "Check again detects newly installed OpenCode without reopening Settings",
+        ready && saved() == Some(Agent::OpenCode) && !flow.agent_has_started(),
+        format_args!("{:?}", saved()),
+    );
+    install(Agent::Hermes);
+    flow.with(|this, _, cx| {
+        this.choose_agent(None, cx);
+        this.close_settings(cx);
+    });
+}
+
+async fn agent_selection(flow: &mut Flow<'_>, repos: &Repos) {
+    let missing = repos.beside("removed-agent");
+    fs::write(&missing, "removed").unwrap();
+    let original = flow.with(|this, _, cx| {
+        let original = this.settings.messages().clone();
+        let mut style = original.clone();
+        style
+            .set_program(Agent::Hermes, missing.to_str().unwrap())
+            .unwrap();
+        this.settings.set_messages(style).unwrap();
+        fs::remove_file(&missing).unwrap();
+        this.open_settings(cx);
+        this.choose_agent(Some(Agent::Claude), cx);
+        original
+    });
+    agent_checked(flow).await;
+    flow.with(|this, _, cx| this.choose_agent(Some(Agent::Hermes), cx));
+    agent_checked(flow).await;
+    flow.draw();
+    let error = flow.with(|this, _, _| this.preferences.as_ref().unwrap().agent_problem.clone());
+    let saved = || Settings::load(folders::settings()).0;
+    flow.check(
+        "missing override blocks selection even with Hermes on PATH",
+        matches!(&error, Some((Agent::Hermes, reason)) if reason.contains("removed-agent"))
+            && saved().agent() == Some(Agent::Claude),
+        format_args!("{error:?}"),
+    );
+    let invalid = repos.beside("not-an-agent.txt");
+    fs::write(&invalid, "not executable").unwrap();
+    flow.with(|this, _, cx| {
+        this.check_agent(Agent::Hermes, AgentChoice::Repair(Some(invalid)), cx)
+    });
+    agent_checked(flow).await;
+    let unchanged = saved();
+    flow.check(
+        "a non-executable repair keeps both the previous path and the active agent",
+        unchanged.agent() == Some(Agent::Claude)
+            && unchanged.messages().program(Agent::Hermes) == Some(missing),
+        format_args!("{:?}", unchanged.messages().program(Agent::Hermes)),
+    );
+    let program = gitok_core::find_program("hermes").unwrap();
+    flow.with(|this, _, cx| {
+        this.check_agent(
+            Agent::Hermes,
+            AgentChoice::Repair(Some(program.clone())),
+            cx,
+        )
+    });
+    agent_checked(flow).await;
+    let repaired = saved();
+    flow.check(
+        "repair leaves the active agent unchanged",
+        repaired.agent() == Some(Agent::Claude)
+            && repaired.messages().program(Agent::Hermes) == Some(program),
+        format_args!("{:?}", repaired.agent()),
+    );
+    flow.with(|this, _, cx| this.choose_agent(Some(Agent::Hermes), cx));
+    agent_checked(flow).await;
+    flow.check(
+        "a successful retry saves Hermes",
+        saved().agent() == Some(Agent::Hermes),
+        "retry",
+    );
+    flow.with(|this, _, cx| this.check_agent(Agent::Hermes, AgentChoice::Repair(None), cx));
+    agent_checked(flow).await;
+    let reset = saved();
+    flow.check(
+        "Use PATH clears only the verified override",
+        reset.agent() == Some(Agent::Hermes) && reset.messages().program(Agent::Hermes).is_none(),
+        format_args!("{:?}", reset.messages().program(Agent::Hermes)),
+    );
+    flow.with(|this, _, cx| {
+        this.choose_agent(Some(Agent::OpenCode), cx);
+        this.choose_agent(None, cx);
+        this.settings.set_messages(original).unwrap();
+        this.close_settings(cx);
+    });
+    flow.pause(PAUSE).await;
+    flow.check(
+        "No AI cancels a pending check",
+        saved().agent().is_none(),
+        "stale result",
+    );
+}
+
 /// Setiap pilihan digambar, sebelum dan sesudah agent dicari, dan bila tidak
 /// ada yang terpasang.
 async fn settings(flow: &mut Flow<'_>) {
@@ -5450,6 +6071,16 @@ impl Flow<'_> {
         })
     }
 
+    fn click_control(&mut self, index: usize) {
+        CENTERS.with(|c| *c.borrow_mut() = Some([None; CONTROL_COUNT]));
+        self.draw();
+        let (x, y) = CENTERS
+            .with(|c| c.borrow_mut().take().unwrap()[index])
+            .expect("visible recovery action");
+        self.left_click(x, y);
+        self.draw();
+    }
+
     fn left_click(&mut self, x: f32, y: f32) {
         let position = point(px(x), px(y));
         self.send(PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
@@ -5574,7 +6205,7 @@ impl Flow<'_> {
         self.idle().await;
     }
 
-    async fn sync(&mut self) {
+    fn start_sync(&mut self) {
         let strategy = self.with(|this, _, _| this.settings.pull().strategy());
         let action = Action::Pull {
             branch: "main".into(),
@@ -5583,6 +6214,10 @@ impl Flow<'_> {
             strategy,
         };
         self.with(|this, window, cx| this.act_here(Some(action), window, cx));
+    }
+
+    async fn sync(&mut self) {
+        self.start_sync();
         self.idle().await;
     }
 

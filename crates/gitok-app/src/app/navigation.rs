@@ -121,6 +121,7 @@ pub(super) struct Tab {
     /// Yang sudah dipindahkan git, tetapi belum terbaca di tempat barunya.
     moved: Vec<(Area, PathBuf)>,
     pub(super) arrivals: Vec<Arrival>,
+    pub(super) all_changes: Option<super::all_changes::Overview>,
     pub(super) changes_place: ListPlace,
     pub(super) listing_place: ListPlace,
     pub(super) commit_place: ListPlace,
@@ -143,6 +144,7 @@ impl Default for Tab {
             restore: None,
             moved: Vec::new(),
             arrivals: Vec::new(),
+            all_changes: None,
             changes_place: ListPlace::default(),
             listing_place: ListPlace::default(),
             commit_place: ListPlace::default(),
@@ -326,6 +328,10 @@ impl Navigation {
         self.tab.file = Some(file);
     }
 
+    pub(super) fn overview(&mut self) -> &mut Option<super::all_changes::Overview> {
+        &mut self.tab.all_changes
+    }
+
     pub(super) fn file_mut(&mut self) -> Option<&mut OpenedFile> {
         self.tab.file.as_mut()
     }
@@ -454,6 +460,9 @@ impl Gitok {
     }
 
     pub(super) fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.navigation.overview().take().is_some() {
+            cx.notify();
+        }
         if self.navigation.show(page) {
             self.clear_news();
             self.load_listing(cx);

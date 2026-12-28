@@ -890,3 +890,31 @@ fn an_identity_change_between_review_and_commit_keeps_staging_intact() {
     assert_eq!(git(&repo, &["rev-parse", "HEAD"]), before);
     assert_eq!(status(&repo).staged.len(), 1);
 }
+
+#[test]
+fn all_changes_rechecks_branch_and_index_before_writing() {
+    let temp = repository();
+    let repo = gitok_core::repository_root(temp.path()).unwrap();
+    fs::write(repo.join("same.txt"), "new").unwrap();
+    let before = status(&repo);
+    let mut stage = Job::new(&repo, repo.clone(), Action::Stage(before.unstaged.clone()));
+    stage.review_changes(&before);
+    git(&repo, &["switch", "-qc", "other"]);
+    assert!(
+        matches!(stage.run(), Err(GitError::Failed(reason)) if reason.contains("Refresh All Changes"))
+    );
+    drop(stage);
+    assert!(status(&repo).staged.is_empty());
+
+    git(&repo, &["add", "same.txt"]);
+    let mut job = Job::new(&repo, repo.clone(), commit());
+    let before = status(&repo);
+    job.review_changes(&before);
+    fs::write(repo.join("same.txt"), "later").unwrap();
+    git(&repo, &["add", "same.txt"]);
+    assert!(
+        matches!(job.run(), Err(GitError::Failed(reason)) if reason.contains("Refresh All Changes"))
+    );
+    assert_eq!(status(&repo).branch.oid, before.branch.oid);
+    assert_eq!(git(&repo, &["show", ":same.txt"]), "later");
+}

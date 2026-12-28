@@ -2,6 +2,7 @@
 
 mod find;
 mod images;
+mod lines;
 mod review;
 
 use images::Images;
@@ -563,6 +564,7 @@ fn nearest_line(spans: impl Iterator<Item = Span>, line: usize) -> Option<usize>
 pub(super) enum PartAction {
     /// Pindahkan ke sisi lain area stage.
     Toggle,
+    Lines,
     Discard,
 }
 
@@ -588,6 +590,10 @@ impl Gitok {
         }
         let (repo, change, hunk) = (repo.clone(), opened.change.clone(), part.hunk.clone());
         let action = match (action, area) {
+            (PartAction::Lines, _) => {
+                lines::open(self, ix, window, cx);
+                return;
+            }
             (PartAction::Discard, _) => {
                 self.discard_part(&change, hunk, window, cx);
                 return;
@@ -655,6 +661,9 @@ impl Gitok {
                     })
                 };
                 let handler = owner.clone();
+                let lines = button("Lines…", PartAction::Lines);
+                #[cfg(not(feature = "production"))]
+                let lines = super::flows::measure(lines, super::flows::OPEN_LINES);
                 h_flex()
                     .id(("part-actions", ix))
                     // Tanpa ini klik di sini dianggap awal seleksi teks, dan
@@ -668,6 +677,7 @@ impl Gitok {
                     .when(can_discard, |this| {
                         this.child(button("Discard this part", PartAction::Discard))
                     })
+                    .child(lines)
                     .child(button(toggle, PartAction::Toggle).track_focus(&toggles.of(ix, cx)))
                     .context_menu(move |menu, _, cx| {
                         let Some((view, source, hunk)) = handler
@@ -700,7 +710,9 @@ impl Gitok {
                                 },
                             )
                         };
-                        let mut menu = menu.item(action(toggle, PartAction::Toggle));
+                        let mut menu = menu
+                            .item(action(toggle, PartAction::Toggle))
+                            .item(action("Select lines…", PartAction::Lines));
                         if can_discard {
                             menu = menu.item(action("Discard this part", PartAction::Discard));
                         }
@@ -996,6 +1008,9 @@ impl Gitok {
             .min_w_0()
             .border_l_1()
             .border_color(theme.border)
+            .when(self.navigation.tab().all_changes.is_some(), |panel| {
+                panel.child(self.change_target(cx))
+            })
             .child(
                 h_flex()
                     .flex_none()

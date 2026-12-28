@@ -538,6 +538,7 @@ pub(super) struct Job {
     locks: OnceLock<Arc<locks::Locks>>,
     pub(super) deleted: OnceLock<gitok_core::Commit>,
     pub(super) reviewed_identity: Option<Arc<String>>,
+    reviewed_changes: Option<ReviewedChanges>,
 }
 
 /// Yang selesai sebelum ini tidak menampilkan keterangan proses, karena hanya
@@ -546,7 +547,31 @@ pub(super) const QUIET: Duration = Duration::from_millis(150);
 /// Sebelum ini, lamanya belum perlu disebut.
 const SLOW: Duration = Duration::from_secs(10);
 
+struct ReviewedChanges {
+    head: gitok_core::Head,
+    oid: Option<String>,
+    staged: Option<Vec<Change>>,
+}
+
 impl Job {
+    // All Changes bisa memuat beberapa file bernama sama di branch berbeda.
+    // Periksa target lagi setelah giliran repo ini tiba.
+    pub(super) fn review_changes(&mut self, status: &gitok_core::RepoStatus) {
+        let staged = match self.action {
+            Action::Commit { .. } => Some(status.staged.clone()),
+            Action::Stage(_)
+            | Action::Unstage(_)
+            | Action::StageHunk(..)
+            | Action::UnstageHunk(..) => None,
+            _ => return,
+        };
+        self.reviewed_changes = Some(ReviewedChanges {
+            head: status.branch.head.clone(),
+            oid: status.branch.oid.clone(),
+            staged,
+        });
+    }
+
     pub(super) fn new(project: &Path, repo: PathBuf, action: Action) -> Self {
         Self {
             project: project.to_owned(),
@@ -560,6 +585,7 @@ impl Job {
             locks: OnceLock::new(),
             deleted: OnceLock::new(),
             reviewed_identity: None,
+            reviewed_changes: None,
         }
     }
 
@@ -687,6 +713,26 @@ impl Job {
         if self.locks.get().is_none() {
             let locks = locks::reserve(self)?;
             let _ = self.locks.set(Arc::new(locks));
+        }
+        if let Some(review) = &self.reviewed_changes {
+            let now = gitok_core::RepoStatus::read_at_root(&self.repo)?;
+            let same_files = match &self.action {
+                Action::Stage(files) => files
+                    .iter()
+                    .all(|file| now.unstaged.contains(file) || now.conflicts.contains(file)),
+                Action::Unstage(files) => files.iter().all(|file| now.staged.contains(file)),
+                // Hunk memeriksa ulang isi patch saat dijalankan.
+                _ => review
+                    .staged
+                    .as_ref()
+                    .is_none_or(|files| files == &now.staged),
+            };
+            if now.branch.head != review.head || now.branch.oid != review.oid || !same_files {
+                return Err(GitError::Failed(format!(
+                    "{} changed since review. Refresh All Changes and check the branch and files again.",
+                    self.repo.display()
+                )));
+            }
         }
         if let Some(reviewed) = &self.reviewed_identity
             && gitok_core::effective_identity(&self.repo).as_ref() != Some(reviewed.as_ref())

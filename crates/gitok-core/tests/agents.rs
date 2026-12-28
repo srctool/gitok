@@ -65,6 +65,31 @@ impl Fake {
 }
 
 #[test]
+fn selecting_an_agent_only_requests_help() {
+    let fake = Fake::new("exit 0", "exit /b 0");
+    for agent in Agent::ALL {
+        agent
+            .check_program(Some(&fake.program), &Cancel::default())
+            .unwrap();
+        assert_eq!(fake.noted("arguments").trim(), "--help");
+        assert!(fake.noted("input").is_empty());
+        assert!(fake.noted("content").trim().is_empty());
+    }
+    let broken = Fake::new("exit 4", "exit /b 4");
+    assert!(
+        Agent::Claude
+            .check_program(Some(&broken.program), &Cancel::default())
+            .is_err()
+    );
+    fs::remove_file(&broken.program).unwrap();
+    assert!(
+        Agent::Claude
+            .check_program(Some(&broken.program), &Cancel::default())
+            .is_err()
+    );
+}
+
+#[test]
 fn every_agent_gets_the_changes_and_no_tools() {
     for agent in Agent::ALL {
         let fake = Fake::new(
@@ -147,16 +172,36 @@ fn slow() -> Fake {
 
 #[test]
 fn an_agent_that_never_answers_is_stopped() {
-    let fake = slow();
-    let start = Instant::now();
     let limit = Duration::from_secs(2);
-    let result = Agent::Claude.write_message(&fake.program, "", &Cancel::default(), limit);
-    assert_eq!(result, Err(AgentError::TimedOut(Agent::Claude, limit)));
-    assert!(
-        start.elapsed() < Duration::from_secs(20),
-        "{:?}",
-        start.elapsed()
-    );
+    for agent in Agent::ALL {
+        let fake = slow();
+        let start = Instant::now();
+        let result = agent.write_message(&fake.program, "", &Cancel::default(), limit);
+        assert_eq!(result, Err(AgentError::TimedOut(agent, limit)));
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{agent:?} took {:?}",
+            start.elapsed()
+        );
+    }
+}
+
+#[test]
+fn cancelling_the_program_check_does_not_start_a_request() {
+    let fake = slow();
+    let cancel = Cancel::default();
+    thread::scope(|scope| {
+        let start = Instant::now();
+        let check = scope.spawn(|| Agent::OpenCode.check_program(Some(&fake.program), &cancel));
+        while !fake.folder.path().join("content").exists() {
+            assert!(start.elapsed() < PATIENCE);
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(cancel.request());
+        assert_eq!(check.join().unwrap().unwrap_err(), "Cancelled.");
+    });
+    assert_eq!(fake.noted("arguments").trim(), "--help");
+    assert!(fake.noted("input").is_empty());
 }
 
 #[test]

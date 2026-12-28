@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task,
     assets::IconName,
-    component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
+    component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex},
     div, px,
 };
 
@@ -20,10 +20,12 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Kind {
     Problem,
+    Conflicts(PathBuf),
     Operation {
         repo: PathBuf,
         step: &'static str,
         expanded: bool,
+        review: Option<PathBuf>,
         push: Option<Box<super::push_check::PushCheck>>,
     },
     /// Agent tidak memberi pesan untuk Auto Commit di repo ini. Pengguna yang
@@ -125,14 +127,77 @@ impl Gitok {
         failure.into_iter().chain(self.render_notice(cx)).collect()
     }
 
+    pub(super) fn conflict_banner(
+        &self,
+        path: &std::path::Path,
+        explanation: Option<&str>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let node = self.project.workspace()?.find(path)?;
+        let status = node.status()?;
+        let first = status.conflicts.first()?;
+        let mut line = format!(
+            "{} · {} unresolved · {}",
+            node.name(),
+            status.conflicts.len(),
+            first.path.display()
+        );
+        if let Some(reason) = explanation {
+            line.push('\n');
+            line.push_str(reason);
+        }
+        let repo = path.to_owned();
+        let label = if first.is_submodule {
+            "Review conflict"
+        } else {
+            "Resolve…"
+        };
+        let action = button("first-conflict", label, self.git_ready(), cx).on_click(cx.listener(
+            move |app, _, window, cx| {
+                if !app.git_ready() || window.has_active_dialog(cx) {
+                    return;
+                }
+                let Some(file) = app
+                    .project
+                    .workspace()
+                    .and_then(|ws| ws.find(&repo))
+                    .and_then(|node| node.status())
+                    .and_then(|status| status.conflicts.first())
+                    .cloned()
+                else {
+                    return;
+                };
+                app.select(repo.clone(), window, cx);
+                app.show_page(super::navigation::Page::Changes, cx);
+                app.notice = None;
+                app.open_file(
+                    super::diff::Source::Area(gitok_core::Area::Conflicts),
+                    file,
+                    cx,
+                );
+                app.resolve_file(window, cx);
+            },
+        ));
+        #[cfg(not(feature = "production"))]
+        let action = super::flows::measure(action, super::flows::RESOLVE_CONFLICT);
+        Some(problem(
+            "conflicts",
+            gitok_core::redact_diagnostic(&line).into(),
+            Some(action.into_any_element()),
+            cx,
+        ))
+    }
+
     fn render_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Notice { kind, text } = self.notice.clone()?;
         let choices = match kind {
+            Kind::Conflicts(repo) => return self.conflict_banner(&repo, Some(&text), cx),
             Kind::NoMessage(repo) if self.project.contains(&repo) => Some(render_choices(repo, cx)),
             Kind::Operation {
                 repo,
                 step,
                 expanded,
+                review,
                 push,
             } => {
                 let name = repo.file_name().unwrap_or_default().to_string_lossy();
@@ -174,6 +239,20 @@ impl Gitok {
                         },
                     )),
                 );
+                if let Some(path) = review
+                    && self.git_ready()
+                    && self.project.contains(&repo)
+                {
+                    let source = repo.clone();
+                    let review = button("review-local", "Review changes", true, cx).on_click(
+                        cx.listener(move |app, _, window, cx| {
+                            app.review_local_changes(&source, &path, window, cx);
+                        }),
+                    );
+                    #[cfg(not(feature = "production"))]
+                    let review = super::flows::measure(review, super::flows::REVIEW_LOCAL);
+                    actions = actions.child(review);
+                }
                 if self.project.problems.for_repo(&repo).next().is_some() {
                     let minimize = outlined(button("minimize-error", "Minimize", true, cx), cx)
                         .on_click(cx.listener(|app, _, window, cx| {
@@ -210,6 +289,35 @@ impl Gitok {
                             );
                         }
                         actions = actions.child(button);
+                        if check.target.push_config.tracking_ref().is_some() {
+                            let target = check.target.clone();
+                            let source = repo.clone();
+                            let compare = outlined(
+                                crate::components::button(
+                                    "compare-push",
+                                    "Compare last fetch",
+                                    true,
+                                    cx,
+                                ),
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |app, _, window, cx| {
+                                    if !app.git_ready()
+                                        || !app.project.contains(&source)
+                                        || window.has_active_dialog(cx)
+                                    {
+                                        return;
+                                    }
+                                    app.select(source.clone(), window, cx);
+                                    app.compare_with(Some(target.clone()), window, cx);
+                                },
+                            ));
+                            #[cfg(not(feature = "production"))]
+                            let compare =
+                                super::flows::measure(compare, super::flows::COMPARE_PUSH);
+                            actions = actions.child(compare);
+                        }
                         if expanded && self.navigation.repo() == Some(&repo) {
                             let choose = outlined(
                                 crate::components::button(
@@ -224,30 +332,6 @@ impl Gitok {
                                 app.show_page(super::navigation::Page::Remotes, cx)
                             }));
                             actions = actions.child(choose);
-                            if let Some(reference) = check.target.push_config.tracking_ref() {
-                                let before = reference.to_owned();
-                                let after = check.target.commit.clone();
-                                actions = actions.child(
-                                    outlined(
-                                        crate::components::button(
-                                            "compare-push",
-                                            "Compare last fetch",
-                                            true,
-                                            cx,
-                                        ),
-                                        cx,
-                                    )
-                                    .on_click(cx.listener(
-                                        move |app, _, window, cx| {
-                                            app.compare_with(
-                                                Some((before.clone(), after.clone())),
-                                                window,
-                                                cx,
-                                            )
-                                        },
-                                    )),
-                                );
-                            }
                             if let Some(slug) = check.target.push_config.github() {
                                 let url = format!("https://github.com/{slug}/fork");
                                 actions = actions.child(
@@ -480,8 +564,13 @@ fn render_choices(repo: PathBuf, cx: &mut Context<Gitok>) -> AnyElement {
     h_flex()
         .flex_none()
         .gap(px(6.))
+        .flex_wrap()
         .child(again)
         .child(without)
+        .child(
+            outlined(button("agent-settings", "Agent settings", true, cx), cx)
+                .on_click(cx.listener(|this, _, _, cx| this.agent_settings(cx))),
+        )
         .into_any_element()
 }
 

@@ -37,6 +37,10 @@ fn probe() {
     for step in steps.split(' ') {
         let result = match step {
             "check" => gitok_core::probe_git(None, false).map(drop),
+            "agent" => gitok_core::Agent::Claude
+                .check_program(None, &gitok_core::Cancel::default())
+                .map(drop)
+                .map_err(gitok_core::GitError::Failed),
             "retry" => gitok_core::probe_git(None, true).map(drop),
             "stage" => Workspace::open(&repo)
                 .and_then(|workspace| stage(&repo, &workspace.root().status().unwrap().unstaged)),
@@ -551,6 +555,8 @@ fn check_again_reads_a_changed_desktop_path() {
     let computer = Computer::new();
     let shell = computer.home.path().join("shell");
     computer.tool("git", "echo git version 2.41.0");
+    computer.tool("claude", r#"test "$1" = "--help" && agent-runtime"#);
+    computer.tool("agent-runtime", "exit 0");
     hook(
         &shell,
         r#"
@@ -564,11 +570,13 @@ fn check_again_reads_a_changed_desktop_path() {
         eval "$4"
     "#,
     );
-    let mut command = computer.probe("check retry");
+    let mut command = computer.probe("check agent retry");
     command.env("PATH", "/usr/bin:/bin").env("SHELL", shell);
     let result = run(command);
     assert!(
-        result.contains("[check] failed") && result.contains("[retry] ok"),
+        result.contains("[check] failed")
+            && result.contains("[agent] ok")
+            && result.contains("[retry] ok"),
         "{result}"
     );
 }

@@ -69,6 +69,21 @@ Windows, serta Linux dengan X11 dan Wayland:
 cargo test -p gitok-app --test flows -- run
 ```
 
+Untuk menguji **All Changes** dengan dua repo dan file bernama sama,
+jalankan `GITOK_CHECK_ALL_CHANGES=1 cargo test -p gitok-app --test flows --locked -- run`
+di Bash. Tes memakai dua branch berbeda dan memeriksa isi staging,
+file kerja serta draf di tiap repo.
+
+Untuk menguji stage dan unstage per baris, jalankan
+`cargo test -p gitok-core --test parts --locked`. Uji interaksi keyboard
+dan mouse di Bash dengan
+`GITOK_CHECK_LINES=1 cargo test -p gitok-app --test flows --locked -- run`.
+
+Untuk menguji pemilihan dan pemulihan agent saja, jalankan
+`GITOK_CHECK_AGENTS=1 cargo test -p gitok-app --test flows --locked -- run`
+di Bash. Tes memakai CLI tiruan dan memasangnya di folder sementara saat
+Settings terbuka. Skenario yang sama ikut dalam alur lengkap di CI.
+
 ### Agent sungguhan
 
 Tes biasa memakai agent tiruan. Sebelum merilis, mintalah pesan dari Claude,
@@ -176,9 +191,11 @@ dibuka dari Finder tidak mewarisi `PATH` terminal, jadi Gitok menanyakannya pada
 shell Anda. Pastikan `PATH` diatur di berkas yang dibaca shell login, dan shell
 itu selesai dimuat dalam lima detik.
 
-**Auto Commit tidak menemukan agent yang sudah terpasang.** Gitok mencarinya di
-`PATH` yang sama dengan terminal Anda. Jalankan `claude`, `opencode`, atau `hermes`
-di jendela terminal baru. Bila di sana juga tidak ada, perbaiki `PATH`-nya dulu.
+**Auto Commit tidak menemukan agent yang sudah terpasang.** Periksa
+[lokasi CLI di Settings](instalasi.md#agent-ai-opsional). Jika pencarian
+gagal saat aplikasi dibuka dari desktop macOS atau Linux di luar Flatpak,
+Gitok meminta PATH terbaru dari shell login. Aplikasi yang dibuka dari
+terminal memakai PATH saat peluncuran.
 
 **Fetch atau push gagal tanpa meminta password.** Gitok tidak punya terminal untuk
 bertanya. Siapkan SSH agent atau credential helper lebih dulu.

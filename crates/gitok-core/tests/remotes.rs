@@ -569,6 +569,12 @@ fn a_queued_push_stops_if_its_destination_changes() {
     save(&repo, "new.txt", "queued\n");
     let original = git(&repo, &["ls-remote", "origin"]);
     let chosen = status(&repo).branch.push_target().unwrap();
+    let comparison = chosen.compare_last_fetch(&repo).unwrap();
+    assert_eq!(
+        comparison.before().oid,
+        git(&repo, &["rev-parse", "origin/main"])
+    );
+    assert_eq!(comparison.after().oid, chosen.commit);
     for (key, value) in [
         ("branch.main.pushRemote", "fork"),
         ("remote.pushDefault", "fork"),
@@ -577,6 +583,14 @@ fn a_queued_push_stops_if_its_destination_changes() {
         ("push.default", "matching"),
     ] {
         git(&repo, &["config", key, value]);
+        assert!(
+            chosen
+                .compare_last_fetch(&repo)
+                .unwrap_err()
+                .to_string()
+                .contains("destination changed"),
+            "{key}"
+        );
         let error = push_chosen(&repo, &chosen, &Cancel::default()).unwrap_err();
         assert!(
             error.to_string().contains("Review the destination"),
@@ -975,4 +989,66 @@ fn publishing_after_remote_rename_keeps_the_approved_pull_source() {
     );
     assert_eq!(git(&repo, &["config", "branch.main.remote"]), "upstream");
     assert!(git(&repo, &["ls-remote", "upstream", "refs/heads/feature/a"]).is_empty());
+}
+
+#[test]
+fn pull_checks_the_fetched_tree_and_never_auto_stashes() {
+    let remotes = Remotes::new(&["app"]);
+    let (first, repo) = remotes.pair("app");
+    let before = head(&repo);
+    git(&repo, &["config", "merge.autoStash", "true"]);
+    git(&repo, &["config", "rebase.autoStash", "true"]);
+    let file = "new file.txt";
+    save(&first, file, "incoming\n");
+    push(&first).unwrap();
+    fs::write(repo.join(file), "draft\n").unwrap();
+    let error = pull(&repo).unwrap_err();
+    assert!(
+        matches!(&error, GitError::WouldOverwrite {path, destination} if path == Path::new(file) && destination == "origin/main"),
+        "{error}"
+    );
+    assert_eq!(head(&repo), before);
+    assert_eq!(git(&repo, &["rev-parse", "origin/main"]), head(&first));
+    assert_eq!(fs::read_to_string(repo.join(file)).unwrap(), "draft\n");
+    fs::rename(repo.join(file), repo.join("elsewhere.txt")).unwrap();
+    fs::write(repo.join("a.txt"), "unstaged\n").unwrap();
+    pull(&repo).unwrap();
+    assert_eq!(head(&repo), head(&first));
+    assert_eq!(
+        fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "unstaged\n"
+    );
+    assert_eq!(
+        fs::read_to_string(repo.join("elsewhere.txt")).unwrap(),
+        "draft\n"
+    );
+    assert!(git(&repo, &["stash", "list"]).is_empty());
+}
+
+#[test]
+fn diverged_pull_only_flags_local_edits_on_incoming_paths() {
+    let remotes = Remotes::new(&["app"]);
+    let (friend, repo) = remotes.pair("app");
+    save(&repo, "mine.txt", "committed here\n");
+    let before = head(&repo);
+    save(&friend, "a.txt", "remote\n");
+    push(&friend).unwrap();
+    git(&repo, &["config", "merge.autoStash", "true"]);
+    fs::write(repo.join("mine.txt"), "another local edit\n").unwrap();
+    fs::write(repo.join("a.txt"), "draft\n").unwrap();
+    let error = pull(&repo).unwrap_err();
+    assert!(
+        matches!(&error, GitError::WouldOverwrite {path, ..} if path == Path::new("a.txt")),
+        "{error}"
+    );
+    assert_eq!(head(&repo), before);
+    assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "draft\n");
+    git(&repo, &["restore", "a.txt"]);
+    pull(&repo).unwrap();
+    assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "remote\n");
+    assert_eq!(
+        fs::read_to_string(repo.join("mine.txt")).unwrap(),
+        "another local edit\n"
+    );
+    assert!(git(&repo, &["stash", "list"]).is_empty());
 }

@@ -41,6 +41,7 @@ enum Choice {
     Open,
     Projects,
     Dashboard,
+    AllChanges,
     Activity,
     Settings,
     Refresh,
@@ -229,6 +230,9 @@ impl Gitok {
         entries.push(Entry::new("Projects", Choice::Projects));
         if self.project.workspace().is_some() {
             entries.push(Entry::new("Repository Dashboard", Choice::Dashboard));
+            if self.project.workspace().is_some_and(|w| w.repos.len() > 1) {
+                entries.push(Entry::new("All Changes", Choice::AllChanges));
+            }
             entries.push(Entry::new("Activity and Recovery", Choice::Activity));
         }
         entries.push(Entry::new("Settings", Choice::Settings).key(&shortcuts::OpenSettings));
@@ -373,6 +377,7 @@ impl Palette {
                 Choice::Activity => {
                     app.show_activity(window, owner);
                 }
+                Choice::AllChanges => app.open_all_changes(owner),
                 Choice::Dashboard => {
                     app.dashboard(window, owner);
                 }

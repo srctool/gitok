@@ -26,6 +26,8 @@ pub enum GitError {
     NoFolder(PathBuf),
     /// Git berjalan tetapi gagal; isinya pesan dari git.
     Failed(String),
+    /// Kandidat dari simulasi Git. UI hanya membuka entri status yang cocok.
+    WouldOverwrite { path: PathBuf, destination: String },
     /// Dihentikan atas permintaan pengguna; isinya akibat yang perlu diketahui.
     Cancelled(&'static str),
     /// Keluaran git tidak sesuai format yang diharapkan.
@@ -49,6 +51,10 @@ impl fmt::Display for GitError {
                 path.display()
             ),
             Self::Failed(message) => f.write_str(message),
+            Self::WouldOverwrite { path, destination } => f.write_str(&diagnostics::redact(&format!(
+                "Local changes to {} would be overwritten by {destination}. Review them before continuing.",
+                path.display()
+            ))),
             Self::Cancelled(effect) => f.write_str(effect),
             Self::Unexpected(detail) => write!(f, "Unexpected output from git: {detail}"),
         }
@@ -256,6 +262,51 @@ where
     command.args(args);
     let output = environment::hearing_signals(|| command.output());
     finish(output.map_err(unavailable)?)
+}
+
+/// Simulasi perpindahan dua pohon memakai aturan index Git, termasuk
+/// tabrakan dengan file baru. Tidak menulis index atau working tree.
+pub(crate) fn check_tree_change(
+    repo: &Path,
+    target: &str,
+    destination: &str,
+) -> Result<(), GitError> {
+    let mut command = reader(repo);
+    command.args(["read-tree", "--dry-run", "-u", "-m", "HEAD", target]);
+    let output = environment::hearing_signals(|| command.output()).map_err(unavailable)?;
+    if output.status.success() {
+        return Ok(());
+    }
+    // reader mengatur LC_ALL=C. Pertahankan byte nama file sampai dicocokkan
+    // dengan status, termasuk spasi, kutip dan nama non-UTF-8.
+    let line = output.stderr.trim_ascii_end();
+    for (prefix, suffix) in [
+        ("error: Entry '", "' not uptodate. Cannot merge."),
+        (
+            "error: Entry '",
+            "' would be overwritten by merge. Cannot merge.",
+        ),
+        (
+            "error: Untracked working tree file '",
+            "' would be overwritten by merge.",
+        ),
+        (
+            "error: Untracked working tree file '",
+            "' would be removed by merge.",
+        ),
+        ("error: Updating '", "' would lose untracked files in it."),
+    ] {
+        if let Some(path) = line
+            .strip_prefix(prefix.as_bytes())
+            .and_then(|p| p.strip_suffix(suffix.as_bytes()))
+        {
+            return Err(GitError::WouldOverwrite {
+                path: path_from_bytes(path),
+                destination: destination.to_owned(),
+            });
+        }
+    }
+    finish(output).map(|_| ())
 }
 
 /// Periksa gitlink tanpa meminta Git mengunduh objek pada partial clone.

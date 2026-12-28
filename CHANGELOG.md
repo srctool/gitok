@@ -10,6 +10,20 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- **All Changes** menampilkan perubahan lintas proyek atau grup sidebar.
+  Tinjau diff, stage dan unstage dari daftar. Setiap repo memiliki draf
+  dan hasil commit sendiri.
+- Pilih **Lines…** di diff untuk stage atau unstage beberapa baris dengan
+  mouse atau keyboard. Tinjau baris yang masuk commit sebelum menerapkan
+  pilihan. Gitok meminta Anda memilih ulang jika diff berubah.
+- **Settings → Agent** memeriksa program sebelum mengganti pilihan.
+  Jika program hilang, perbaiki lokasinya melalui **Agent settings**.
+  Auto Commit mempertahankan draf dan menawarkan pesan lokal.
+- **Review changes** membuka file lokal yang berisiko tertimpa saat Switch,
+  Pull atau Sync. Gitok tidak menjalankan autostash saat Pull atau Sync.
+- Buka file konflik pertama, perbandingan hasil Fetch terakhir atau
+  pengaturan Git langsung dari pesan terkait. Jika tujuan Push ambigu,
+  **Review push target** membuka Remotes dan Sync berhenti sebelum Pull.
 - Lihat kembali kegagalan Git dari ikon per repo di sidebar setelah
   berpindah tab. **Minimize** menyembunyikan pesan tanpa menghapusnya.
 - Lihat author dan committer efektif di dekat draf atau di Remotes.

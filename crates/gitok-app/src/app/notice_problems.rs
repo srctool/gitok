@@ -86,6 +86,48 @@ pub(super) fn unlocked(notice: &Notice, paths: &[PathBuf]) -> bool {
 }
 
 impl Gitok {
+    /// Buka hanya entri yang masih ada di status repo asal. Jangan memakai
+    /// teks galat Git sebagai path berkas yang bisa langsung dibaca.
+    pub(super) fn review_local_changes(
+        &mut self,
+        repo: &Path,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gitok_core::Area;
+        if !self.git_ready() || !self.project.contains(repo) {
+            return;
+        }
+        self.select(repo.to_owned(), window, cx);
+        self.show_page(super::navigation::Page::Changes, cx);
+        self.clear_news();
+        let Some(status) = self.selected_repo().and_then(|node| node.status()) else {
+            return;
+        };
+        let found = [Area::Unstaged, Area::Staged, Area::Conflicts]
+            .into_iter()
+            .find_map(|area| {
+                status
+                    .changes(area)
+                    .iter()
+                    .find(|change| {
+                        change.path == path
+                            || change.original.as_deref() == Some(path)
+                            || change.path.starts_with(path)
+                            || path.starts_with(&change.path)
+                    })
+                    .map(|change| (area, change.clone()))
+            });
+        if let Some((area, change)) = found {
+            self.open_file(super::diff::Source::Area(area), change, cx);
+        } else {
+            self.close_file(cx);
+            self.notice = Some("This path is no longer listed in Changes. Check for ignored files and refresh before retrying.".to_owned().into());
+        }
+        cx.notify();
+    }
+
     pub(super) fn show_problem(
         &mut self,
         path: PathBuf,
@@ -134,6 +176,7 @@ mod tests {
                 repo: "app".into(),
                 step,
                 expanded: false,
+                review: None,
                 push: None,
             },
             text: text.into(),

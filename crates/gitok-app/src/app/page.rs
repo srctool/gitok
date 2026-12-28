@@ -193,6 +193,7 @@ impl Gitok {
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (bright, dim) = (theme.foreground, theme.muted_foreground);
+        let all = self.navigation.tab().all_changes.is_some();
         h_flex()
             .flex_none()
             .flex_wrap()
@@ -202,7 +203,7 @@ impl Gitok {
             .ml(px(-8.))
             .gap(px(2.))
             .children(Page::ALL.map(|page| {
-                let active = self.navigation.page() == page;
+                let active = !all && self.navigation.page() == page;
                 let glow = Glow::new(theme.list_hover, theme.border)
                     .selected(active.then_some(theme.muted));
                 ringed(div().id(page.title()))
@@ -219,6 +220,15 @@ impl Gitok {
                     .child(page.title())
                     .on_click(cx.listener(move |this, _, _, cx| this.show_page(page, cx)))
             }))
+            .when(
+                self.project.workspace().is_some_and(|w| w.repos.len() > 1),
+                |bar| {
+                    bar.child(
+                        crate::components::choice("All Changes", all, cx)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_all_changes(cx))),
+                    )
+                },
+            )
     }
 
     fn render_heading(&self, repo: &RepoNode, cx: &mut Context<Self>) -> impl IntoElement {
@@ -276,6 +286,26 @@ impl Gitok {
         let changes = self.navigation.page() == Page::Changes;
         for remote in self.remote_actions(repo, status) {
             if footer != (changes && matches!(remote.action, Action::Push(_))) {
+                continue;
+            }
+            // Tujuan ambigu tidak boleh memulai Push atau Pull dari Sync.
+            // Buka pilihan remote secara eksplisit tanpa menjalankan Git tulis.
+            if let Action::Push(target) = &remote.action
+                && let Some(reason) = target.push_config.problem()
+                && self.navigation.page() != Page::Remotes
+            {
+                let path = repo.path.clone();
+                let review = button("review-push", "Review push target", true, cx).on_click(
+                    cx.listener(move |app, _, window, cx| {
+                        if app.project.contains(&path) {
+                            app.select(path.clone(), window, cx);
+                            app.show_page(Page::Remotes, cx);
+                        }
+                    }),
+                );
+                #[cfg(not(feature = "production"))]
+                let review = super::flows::measure(review, super::flows::REVIEW_PUSH);
+                buttons.push(hint(review, reason.to_owned()));
                 continue;
             }
             let (label, widest) = match remote.count {

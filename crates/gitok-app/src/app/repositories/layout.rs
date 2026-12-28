@@ -261,6 +261,9 @@ impl Gitok {
         match next.save(&self.sidebar) {
             Ok(()) => {
                 self.sidebar = next;
+                if let Some(view) = self.navigation.overview() {
+                    view.invalidate();
+                }
                 self.repositories_place = Default::default();
             }
             Err(e) => self.notice = Some(e.into()),

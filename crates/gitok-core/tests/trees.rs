@@ -255,7 +255,12 @@ fn switching_never_overwrites_or_strands_work() {
     create_branch(&app, "feature").unwrap();
     save(&app, "a.txt", "feature version\n");
     fs::write(app.join("a.txt"), "not committed\n").unwrap();
-    let refused = message(switch(&app, &entry(&app, "main")));
+    let error = switch(&app, &entry(&app, "main")).unwrap_err();
+    assert!(
+        matches!(&error, GitError::WouldOverwrite {path, ..} if path == Path::new("a.txt")),
+        "{error}"
+    );
+    let refused = error.to_string();
     assert!(refused.contains("would be overwritten"), "{refused}");
     assert_eq!(
         fs::read_to_string(app.join("a.txt")).unwrap(),
@@ -479,4 +484,44 @@ fn a_submodule_commit_is_fetched_when_missing() {
     let sub = app.join("libs/sub");
     update_submodule(&app, Path::new("libs/sub")).unwrap();
     assert_eq!((head(&sub), branch(&sub)), (recorded, "main".into()));
+}
+
+#[test]
+fn switch_reviews_staged_and_new_files_but_keeps_unrelated_edits() {
+    let remotes = Remotes::new(&["app"]);
+    let (repo, _) = remotes.pair("app");
+    let name = "new user's notes.txt";
+    create_branch(&repo, "topic").unwrap();
+    save(&repo, name, "branch version\n");
+    git(&repo, &["switch", "main"]);
+    let target = entry(&repo, "topic");
+    let before = head(&repo);
+    fs::write(repo.join(name), "local draft\n").unwrap();
+    for staged in [false, true] {
+        if staged {
+            git(&repo, &["add", "--", name]);
+        }
+        let index = git(&repo, &["ls-files", "--stage"]);
+        let error = switch(&repo, &target).unwrap_err();
+        assert!(
+            matches!(&error, GitError::WouldOverwrite {path, destination} if path == Path::new(name) && destination == "topic"),
+            "{error}"
+        );
+        assert_eq!(before, head(&repo));
+        assert_eq!(git(&repo, &["ls-files", "--stage"]), index);
+        assert_eq!(
+            fs::read_to_string(repo.join(name)).unwrap(),
+            "local draft\n"
+        );
+    }
+    git(&repo, &["restore", "--staged", "--", name]);
+    fs::rename(repo.join(name), repo.join("other.txt")).unwrap();
+    fs::write(repo.join("a.txt"), "edited\n").unwrap();
+    switch(&repo, &target).unwrap();
+    assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "edited\n");
+    assert_eq!(
+        fs::read_to_string(repo.join("other.txt")).unwrap(),
+        "local draft\n"
+    );
+    assert_eq!(git(&repo, &["stash", "list"]), "");
 }

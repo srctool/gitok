@@ -81,6 +81,15 @@ mode diff, dan lebar kedua panel. Lebar disimpan setelah `ResizablePanelEvent`
 dan dibatasi sesuai rentang panel saat dibaca. [Tema](../crates/gitok-app/src/theme.rs)
 menerapkan ukuran dasar setelah palet dimuat, termasuk saat sistem berganti tema.
 
+[All Changes](../crates/gitok-app/src/app/all_changes.rs) memakai status
+workspace yang sudah dimuat. Setiap baris menyimpan akar repo, branch,
+sisi diff dan perubahan file. Daftar dibangun ulang setelah status workspace,
+grup sidebar atau pengelompokan berubah. Saat pengguna memilih file, navigasi
+mengganti repo aktif sambil mempertahankan filter dan posisi daftar.
+Antrean memeriksa kembali akar repo, branch dan HEAD sebelum stage,
+unstage atau commit. Commit juga membandingkan daftar perubahan staged
+dengan yang ditinjau. Operasi berhenti jika acuannya berubah.
+
 [OpenedFile](../crates/gitok-app/src/app/diff.rs) memiliki satu `DiffState`.
 Beralih antara satu dan dua kolom memakai patch dan hunk yang sama.
 Full Screen memakai kembali state ini dan memulihkan baris teratas setelah
@@ -90,6 +99,14 @@ pembacaan pratinjau. Selama filter aktif atau patch asli masih dimuat ulang,
 tindakan stage, unstage dan discard terhadap file itu diblokir.
 [Pencarian](../crates/gitok-app/src/app/diff/find.rs) mengikuti urutan baris
 patch, dengan paling banyak 1.000 sorotan dan 80 bagian peta mini.
+
+[Pemilih baris](../crates/gitok-app/src/app/diff/lines.rs) menyimpan pilihan
+untuk setiap penambahan dan penghapusan dalam satu hunk. Sebelum mengubah
+index, [hunk.rs](../crates/gitok-core/src/hunk.rs) membandingkan patch Git
+terbaru dengan salinan yang ditinjau. Jika keduanya berbeda, operasi berhenti.
+Setiap blok penggantian memasangkan baris sesuai urutannya. Penanda akhir
+file tetap melekat pada baris asalnya. Perubahan diterapkan melalui
+`git apply --cached`, dengan `--reverse` untuk unstage.
 
 [Review](../crates/gitok-app/src/app/diff/review.rs) menyimpan sampai 1.000
 penanda di pengaturan lokal. Kuncinya memuat repo, path, jenis tampilan,
@@ -320,6 +337,21 @@ yang dipilih pengguna. Path absolut yang berhasil disimpan dipakai oleh
 Antrean harus kosong saat pilihan diterapkan. Pull dan Sync menyimpan strategi
 pada saat diminta dan meneruskannya sebagai argumen perintah tanpa mengubah
 konfigurasi Git di disk.
+
+### Pemeriksaan sebelum Switch dan Pull
+
+[Switch](../crates/gitok-core/src/branches.rs) dan Pull fast-forward
+memakai `git read-tree --dry-run -u -m` untuk memeriksa perubahan pohon
+tanpa menulis index atau file. [Pull](../crates/gitok-core/src/remote.rs)
+memeriksa ulang setelah Fetch. Bila riwayat bercabang, Gitok mencocokkan
+perubahan lokal dengan path yang berubah di sisi upstream sejak leluhur
+bersama dan masih berbeda dari HEAD. Git tetap memeriksa keadaan aktual
+saat menjalankan perintah. Pull meneruskan `--no-autostash`.
+
+[Review changes](../crates/gitok-app/src/app/notice_problems.rs) hanya
+membuka entri dari status repo asal yang cocok dengan path bermasalah.
+Jika entri sudah hilang, Gitok membuka Changes tanpa membaca path langsung
+dari pesan galat atau menjalankan ulang operasi.
 
 ## Perubahan commit terakhir
 

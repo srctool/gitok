@@ -209,7 +209,27 @@ impl Gitok {
         v_flex()
             .size_full()
             .when_some(repo.status(), |panel, status| {
-                panel.child(div().px_6().child(self.identity_row(status, cx)))
+                panel
+                    .child(div().px_6().child(self.identity_row(status, cx)))
+                    .when_some(
+                        status
+                            .branch
+                            .push_config
+                            .problem()
+                            .filter(|_| status.branch.has_remote),
+                        |panel, reason| {
+                            let message =
+                                format!("{} · {} · {reason}", repo.name(), status.branch.label());
+                            panel.child(
+                                div()
+                                    .px_6()
+                                    .pb_1()
+                                    .text_sm()
+                                    .text_color(cx.theme().warning)
+                                    .child(message),
+                            )
+                        },
+                    )
             })
             .when(has_source, |panel| {
                 panel.child(h_flex().px_6().pb_1().child(

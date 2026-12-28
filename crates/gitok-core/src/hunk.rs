@@ -1,6 +1,6 @@
 //! Bagian (hunk) sebuah patch, supaya bisa di-stage atau dibuang satu per satu.
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use crate::{
     diff,
@@ -22,9 +22,28 @@ pub struct Hunk {
     /// Baris-barisnya tanpa baris `@@`, masing-masing diawali ` `, `-`, atau
     /// `+`. Byte yang bukan UTF-8 diganti, jadi ini hanya untuk dicocokkan.
     pub text: String,
+    // Satu salinan per file untuk memeriksa ulang seleksi baris.
+    patch: Arc<str>,
+    selection: Option<Vec<bool>>,
 }
 
 impl Hunk {
+    /// Satu nilai untuk setiap baris + atau - dalam urutan diff.
+    pub fn select_lines(&self, selected: Vec<bool>) -> Option<Self> {
+        let count = self
+            .text
+            .lines()
+            .filter(|line| line.starts_with(['+', '-']))
+            .count();
+        if selected.len() != count || !selected.contains(&true) {
+            return None;
+        }
+        Some(Self {
+            selection: Some(selected),
+            ..self.clone()
+        })
+    }
+
     /// Baris terakhirnya dihapus, jadi hanya ada di sisi lama.
     pub fn ends_with_deletion(&self) -> bool {
         self.text
@@ -50,7 +69,10 @@ pub fn hunks(area: Area, change: &Change, patch: &str) -> Vec<Hunk> {
         return Vec::new();
     }
     split(patch.as_bytes())
-        .map(|(_, parts)| parts.iter().map(Part::hunk).collect())
+        .map(|(_, parts)| {
+            let patch: Arc<str> = patch.into();
+            parts.iter().map(|part| part.hunk(patch.clone())).collect()
+        })
         .unwrap_or_default()
 }
 
@@ -80,6 +102,17 @@ fn apply(
     // dan filenya bisa berubah sejak itu.
     let patch = diff::raw(repo, area, change)?.unwrap_or_default();
     let reverse = mode.contains(&"--reverse");
+    if let Some(selected) = &hunk.selection {
+        if !mode.contains(&"--cached") || patch != hunk.patch.as_bytes() {
+            return Err(GitError::Failed(format!(
+                "The diff for {} has changed. Review the file and select lines again.",
+                change.path.display()
+            )));
+        }
+        if selected.contains(&false) {
+            return apply_lines(repo, &patch, hunk, selected, reverse, mode);
+        }
+    }
     let patch = isolate(&patch, hunk, reverse).ok_or_else(|| {
         GitError::Failed(format!(
             "This part of {} has changed since it was shown, so nothing was done. Look at it \
@@ -87,6 +120,10 @@ fn apply(
             change.path.display()
         ))
     })?;
+    write_patch(repo, mode, patch)
+}
+
+fn write_patch(repo: &Path, mode: &[&str], patch: Vec<u8>) -> Result<(), GitError> {
     let arguments = [
         "-c",
         "apply.ignoreWhitespace=no",
@@ -98,6 +135,104 @@ fn apply(
     git::write(repo, arguments.iter().chain(mode).chain(&["-"]), patch)
 }
 
+// Rakit ulang isi index untuk tiap blok penggantian. Pasangkan baris lama
+// dan baru menurut posisi agar memilih pasangan pertama tidak memindahkannya
+// ke bawah baris lama kedua. Pertahankan CR dan penanda tanpa LF terakhir.
+fn apply_lines(
+    repo: &Path,
+    patch: &[u8],
+    hunk: &Hunk,
+    selected: &[bool],
+    reverse: bool,
+    mode: &[&str],
+) -> Result<(), GitError> {
+    let invalid = || {
+        GitError::Failed(
+            "These lines cannot be separated safely. Select both sides of the final line and retry."
+                .into(),
+        )
+    };
+    let (header, parts) = split(patch).ok_or_else(invalid)?;
+    let part = parts
+        .iter()
+        .find(|part| {
+            part.old == hunk.old && part.new == hunk.new && part.body == hunk.text.as_bytes()
+        })
+        .ok_or_else(invalid)?;
+    let mut lines = hunk.text.split_inclusive('\n').peekable();
+    let mut choices = selected.iter();
+    let mut body = String::new();
+    let mut count = 0;
+    let mut ended = false;
+    while let Some(line) = lines.peek() {
+        if ended {
+            return Err(invalid());
+        }
+        if line.starts_with(' ') {
+            body.push_str(lines.next().unwrap());
+            count += 1;
+            if lines.peek().is_some_and(|l| l.starts_with('\\')) {
+                body.push_str(lines.next().unwrap());
+                ended = true;
+            }
+            continue;
+        }
+        let mut old = Vec::new();
+        let mut new = Vec::new();
+        while lines.peek().is_some_and(|line| !line.starts_with(' ')) {
+            let line = lines.next().unwrap();
+            let side = match line.as_bytes()[0] {
+                b'-' => &mut old,
+                b'+' => &mut new,
+                _ => return Err(invalid()),
+            };
+            let marker = lines.next_if(|l| l.starts_with('\\'));
+            side.push((&line[1..], marker, *choices.next().ok_or_else(invalid)?));
+        }
+        let mut result = Vec::new();
+        for ix in 0..old.len().max(new.len()) {
+            for (side, keep) in [(&old, reverse), (&new, !reverse)] {
+                if let Some(&(text, marker, picked)) = side.get(ix)
+                    && picked == keep
+                {
+                    if ended {
+                        return Err(invalid());
+                    }
+                    result.push((text, marker, picked));
+                    ended = marker.is_some();
+                }
+            }
+        }
+        count += result.len();
+        let (before, after) = if reverse {
+            (&result, &new)
+        } else {
+            (&old, &result)
+        };
+        for (prefix, side) in [('-', before), ('+', after)] {
+            for (text, marker, _) in side {
+                body.push(prefix);
+                body.push_str(text);
+                if let Some(marker) = marker {
+                    body.push_str(marker);
+                }
+            }
+        }
+    }
+    let mut partial = Part {
+        old: part.old,
+        new: part.new,
+        body: body.as_bytes(),
+    };
+    if reverse {
+        partial.old.count = count;
+    } else {
+        partial.new.count = count;
+    }
+    let patch = encode(header, &partial, reverse).ok_or_else(invalid)?;
+    write_patch(repo, mode, patch)
+}
+
 struct Part<'a> {
     old: Span,
     new: Span,
@@ -105,8 +240,10 @@ struct Part<'a> {
 }
 
 impl Part<'_> {
-    fn hunk(&self) -> Hunk {
+    fn hunk(&self, patch: Arc<str>) -> Hunk {
         Hunk {
+            patch,
+            selection: None,
             old: self.old,
             new: self.new,
             text: String::from_utf8_lossy(self.body).into_owned(),
@@ -183,6 +320,10 @@ fn isolate(patch: &[u8], hunk: &Hunk, reverse: bool) -> Option<Vec<u8>> {
         };
         fixed == wanted && String::from_utf8_lossy(part.body) == hunk.text
     })?;
+    encode(header, part, reverse)
+}
+
+fn encode(header: &[u8], part: &Part<'_>, reverse: bool) -> Option<Vec<u8>> {
     // Git mencari tempatnya mulai dari nomor baris di sisi hasil, dan nomor
     // itu sudah memperhitungkan bagian lain yang di sini tidak ikut. Bila
     // isinya berulang, bagian ini akan masuk ke tempat yang salah tanpa galat.

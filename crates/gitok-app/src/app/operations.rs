@@ -18,13 +18,12 @@ use super::{
     rules,
 };
 
-const PULL_CONFLICTS: &str = "Some files changed both here and on the remote. Fix them in your \
-                              editor, mark them as resolved, then commit to finish the pull.";
-const MERGE_CONFLICTS: &str = "Some files changed on both branches. Fix them in your editor, \
-                               mark them as resolved, then commit to finish the merge.";
-const STASH_CONFLICTS: &str = "Some files in this stash also changed on this branch. Fix them in \
-                               your editor, then mark them as resolved in Changes. The stash is \
-                               still here; delete it when you no longer need it.";
+const PULL_CONFLICTS: &str =
+    "Pull stopped with conflicts. Resolve the files, then commit to finish the pull.";
+const MERGE_CONFLICTS: &str =
+    "Some files changed on both branches. Resolve the conflicts, then commit to finish the merge.";
+const STASH_CONFLICTS: &str =
+    "Resolve the conflicting files in Changes. The stash is still available.";
 
 impl Gitok {
     /// Alasan semua tindakan golongan `kind` belum bisa dilakukan di `repo`,
@@ -107,6 +106,15 @@ impl Gitok {
             return;
         }
         let mut job = Job::new(project, repo, action);
+        if self.navigation.tab().all_changes.is_some()
+            && let Some(status) = self
+                .project
+                .workspace()
+                .and_then(|all| all.find(&job.repo))
+                .and_then(|node| node.status())
+        {
+            job.review_changes(status);
+        }
         if matches!(
             job.action,
             Action::Commit { .. }
@@ -286,27 +294,39 @@ impl Gitok {
             }
             Ok(Outcome::Composed(message)) => self.fill(job, &message, window, cx),
             Ok(Outcome::Done | Outcome::Committed(_) | Outcome::Pulled(_)) => None,
-            Ok(Outcome::StashConflicts) => Some(STASH_CONFLICTS.to_owned()),
+            Ok(Outcome::StashConflicts) => {
+                kind = notice::Kind::Conflicts(repo.clone());
+                Some(STASH_CONFLICTS.to_owned())
+            }
             Ok(Outcome::PullConflicts(message)) => {
                 self.draft(repo, window, cx);
                 self.drafts.suggest(repo, &message, window, cx);
+                kind = notice::Kind::Conflicts(repo.clone());
                 Some(PULL_CONFLICTS.to_owned())
             }
             Ok(Outcome::Merge(Merged::Conflicts { message })) => {
                 self.draft(repo, window, cx);
                 self.drafts.suggest(repo, &message, window, cx);
+                kind = notice::Kind::Conflicts(repo.clone());
                 Some(MERGE_CONFLICTS.to_owned())
             }
             Ok(Outcome::Merge(_)) => None,
             Err(error)
                 if matches!(
                     error,
-                    GitError::Failed(_) | GitError::NotInstalled | GitError::Unavailable(_)
+                    GitError::Failed(_)
+                        | GitError::WouldOverwrite { .. }
+                        | GitError::NotInstalled
+                        | GitError::Unavailable(_)
                 ) || matches!(job.action, Action::Push(_)) =>
             {
                 kind = notice::Kind::Operation {
                     repo: repo.clone(),
                     step: job.action.name(),
+                    review: match &error {
+                        GitError::WouldOverwrite { path, .. } => Some(path.clone()),
+                        _ => None,
+                    },
                     push: match &job.action {
                         Action::Push(target) if target.push_config.label().is_some() => {
                             Some(Box::new(super::push_check::PushCheck::new(target.clone())))
@@ -570,7 +590,12 @@ impl Gitok {
     }
 
     fn tell(&mut self, repo: &Path, kind: notice::Kind, text: String) {
-        let text = self.addressed(repo, text).into();
+        let text = if matches!(kind, notice::Kind::Conflicts(_)) {
+            text
+        } else {
+            self.addressed(repo, text)
+        }
+        .into();
         let notice = Notice { kind, text };
         if self.project.contains(repo) {
             self.project.problems.remember(&notice);
@@ -580,6 +605,9 @@ impl Gitok {
 
     /// Kabar tentang `repo`, dengan namanya bila bukan yang sedang ditampilkan.
     pub(super) fn addressed(&self, repo: &Path, text: String) -> String {
+        if self.navigation.tab().all_changes.is_some() {
+            return format!("{} · {text}", short_path(repo));
+        }
         if self.navigation.repo().is_some_and(|shown| shown == repo) {
             text
         } else {

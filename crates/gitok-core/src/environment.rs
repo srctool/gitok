@@ -234,7 +234,11 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
         Some(path) => path.to_owned(),
         None => env::var_os("PATH")?,
     };
-    env::split_paths(&folders)
+    find_in_path(name, &folders)
+}
+
+pub(crate) fn find_in_path(name: &str, folders: &OsStr) -> Option<PathBuf> {
+    env::split_paths(folders)
         // Folder relatif menunjuk ke tempat yang berbeda-beda.
         .filter(|folder| folder.is_absolute())
         .find_map(|folder| program_in(&folder, name))
@@ -324,18 +328,21 @@ fn between_markers(mut output: impl Read) -> Option<OsString> {
 
 /// Cari lagi setelah instalasi. PATH dari shell saat peluncuran bisa usang.
 /// Versi terminal menghormati urutan PATH proses yang memulai Gitok.
-pub(crate) fn rediscover_git() -> Option<PathBuf> {
-    if cfg!(unix)
-        && !in_terminal()
-        && let Some(shell) = env::var_os("SHELL")
-        && let Some(current) = login_path(&shell, TIMEOUT)
-        && let Some(git) = env::split_paths(&current)
-            .filter(|dir| dir.is_absolute())
-            .find_map(|dir| program_in(&dir, "git"))
-    {
-        return Some(git);
+pub(crate) fn refreshed_path() -> Option<OsString> {
+    if cfg!(not(unix)) || in_terminal() {
+        return None;
     }
-    find_program("git")
+    #[cfg(target_os = "linux")]
+    if env::var_os("FLATPAK_ID").is_some() {
+        return None;
+    }
+    login_path(&env::var_os("SHELL")?, TIMEOUT)
+}
+
+pub(crate) fn rediscover_git() -> Option<PathBuf> {
+    refreshed_path()
+        .and_then(|path| find_in_path("git", &path))
+        .or_else(|| find_program("git"))
 }
 
 #[cfg(all(test, unix))]

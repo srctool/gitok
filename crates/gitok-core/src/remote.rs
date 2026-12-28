@@ -198,6 +198,15 @@ pub fn pull(
     }
     // Bisa sudah lama sejak pemeriksaan yang pertama.
     let now = ready_to_pull(repo, branch)?;
+    if now.behind > 0
+        && let Some(upstream) = &now.upstream
+    {
+        if now.ahead == 0 {
+            git::check_tree_change(repo, "@{upstream}", upstream)?;
+        } else if strategy != Some(PullStrategy::FastForward) {
+            review_incoming(repo, upstream)?;
+        }
+    }
     if (now.upstream.is_none() || now.behind > 0)
         && let Some(conflicts) = merge_upstream(repo, branch, strategy)?
     {
@@ -210,6 +219,62 @@ pub fn pull(
         push_config: now.push_config,
         commit: String::from_utf8_lossy(&commit).trim().to_owned(),
     }))
+}
+
+/// Pada riwayat bercabang, perbedaan HEAD dan upstream juga mencakup
+/// commit milik kita. Jangan menahan edit yang hanya berubah di sisi lokal.
+fn review_incoming(repo: &Path, upstream: &str) -> Result<(), GitError> {
+    use crate::paths::path_from_bytes;
+    use std::collections::HashSet;
+    let local = git::read(
+        repo,
+        ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"],
+    )?;
+    let new_files = git::read(repo, ["ls-files", "--others", "--exclude-standard", "-z"])?;
+    if local.is_empty() && new_files.is_empty() {
+        return Ok(());
+    }
+    // Gunakan NUL, bukan baris atau nama yang sudah dikutip untuk tampilan.
+    // Bila tidak ada leluhur bersama, biarkan Git menjelaskan penolakannya.
+    let Ok(incoming) = git::read(
+        repo,
+        [
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "HEAD...@{upstream}",
+            "--",
+        ],
+    ) else {
+        return Ok(());
+    };
+    let different = git::read(
+        repo,
+        [
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "HEAD",
+            "@{upstream}",
+            "--",
+        ],
+    )?;
+    let names: HashSet<_> = different.split(|b| *b == 0).collect();
+    let edits: HashSet<_> = local
+        .split(|b| *b == 0)
+        .chain(new_files.split(|b| *b == 0))
+        .collect();
+    for file in incoming.split(|b| *b == 0) {
+        if !file.is_empty() && names.contains(file) && edits.contains(file) {
+            return Err(GitError::WouldOverwrite {
+                path: path_from_bytes(file),
+                destination: upstream.to_owned(),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn ready_to_pull(repo: &Path, branch: &str) -> Result<Branch, GitError> {
@@ -233,7 +298,7 @@ fn merge_upstream(
 ) -> Result<Option<Pulled>, GitError> {
     // Bentrok yang sudah ada sebelumnya bukan akibat pull ini.
     let conflicted = git::has_conflicts(repo);
-    let mut arguments = vec!["pull", "--quiet", "--no-edit"];
+    let mut arguments = vec!["pull", "--quiet", "--no-edit", "--no-autostash"];
     match strategy {
         Some(PullStrategy::Merge) => arguments.extend(["--no-rebase", "--ff"]),
         Some(PullStrategy::Rebase) => arguments.extend(["--rebase", "--ff"]),

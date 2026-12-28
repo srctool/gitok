@@ -29,9 +29,16 @@ use crate::{
 pub(super) struct Preferences {
     /// Agent yang terpasang; `None` selama masih dicari.
     pub(super) installed: Option<Vec<Agent>>,
+    pub(super) agent_problem: Option<(Agent, String)>,
+    pub(super) checking_agent: Option<(Agent, Task<()>)>,
     recovery: Option<Notice>,
     _search: Task<()>,
     checking_git: Option<Task<()>>,
+}
+
+pub(super) enum AgentChoice {
+    Activate,
+    Repair(Option<PathBuf>),
 }
 
 impl Gitok {
@@ -52,6 +59,8 @@ impl Gitok {
         self.preferences = Some(Preferences {
             recovery,
             installed: None,
+            agent_problem: None,
+            checking_agent: None,
             checking_git: None,
 
             _search: cx.spawn(async move |this, cx| {
@@ -65,6 +74,13 @@ impl Gitok {
             }),
         });
         cx.notify();
+    }
+
+    pub(super) fn agent_settings(&mut self, cx: &mut Context<Self>) {
+        self.open_settings(cx);
+        if let Some(agent) = self.settings.agent() {
+            self.choose_agent(Some(agent), cx);
+        }
     }
 
     /// `false` bila memang tidak terbuka.
@@ -84,7 +100,105 @@ impl Gitok {
     }
 
     pub(super) fn choose_agent(&mut self, agent: Option<Agent>, cx: &mut Context<Self>) {
-        self.notice = self.settings.set_agent(agent).err().map(Notice::from);
+        if let Some(agent) = agent {
+            self.check_agent(agent, AgentChoice::Activate, cx);
+        } else {
+            if let Some(prefs) = &mut self.preferences {
+                prefs.checking_agent = None;
+                prefs.agent_problem = None;
+            }
+            self.notice = self.settings.set_agent(None).err().map(Notice::from);
+            cx.notify();
+        }
+    }
+
+    fn choose_agent_program(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        let choice = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(format!("Choose the {} program", agent.name()).into()),
+        });
+        let Some(prefs) = &mut self.preferences else {
+            return;
+        };
+        let task = cx.spawn(async move |this, cx| {
+            let result = choice.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(prefs) = &mut this.preferences else {
+                    return;
+                };
+                prefs.checking_agent = None;
+                match result {
+                    Ok(Ok(Some(mut paths))) => {
+                        if let Some(path) = paths.pop() {
+                            this.check_agent(agent, AgentChoice::Repair(Some(path)), cx);
+                        }
+                    }
+                    Ok(Err(error)) => prefs.agent_problem = Some((agent, error.to_string())),
+                    _ => (),
+                }
+                cx.notify();
+            });
+        });
+        prefs.checking_agent = Some((agent, task));
+        cx.notify();
+    }
+
+    // Mengganti pilihan atau menutup Settings membatalkan penerapan hasil lama.
+    pub(super) fn check_agent(
+        &mut self,
+        agent: Agent,
+        choice: AgentChoice,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(prefs) = &mut self.preferences else {
+            return;
+        };
+        let path = match &choice {
+            AgentChoice::Activate => self.settings.messages().program(agent),
+            AgentChoice::Repair(path) => path.clone(),
+        };
+        self.notice = None;
+        let check = cx.background_spawn(async move {
+            agent.check_program(path.as_deref(), &gitok_core::Cancel::default())
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let result = check.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(prefs) = &mut this.preferences else {
+                    return;
+                };
+                prefs.checking_agent = None;
+                let saved = result.and_then(|_| match choice {
+                    AgentChoice::Activate if this.settings.agent() == Some(agent) => Ok(()),
+                    AgentChoice::Activate => this.settings.set_agent(Some(agent)),
+                    AgentChoice::Repair(path) => {
+                        let mut style = this.settings.messages().clone();
+                        let text = match &path {
+                            None => "",
+                            Some(path) => {
+                                path.to_str().ok_or("Choose a path with valid Unicode.")?
+                            }
+                        };
+                        style.set_program(agent, text)?;
+                        this.settings.set_messages(style)
+                    }
+                });
+                if let Err(error) = saved {
+                    prefs.agent_problem = Some((agent, error));
+                } else {
+                    if let Some(installed) = &mut prefs.installed
+                        && !installed.contains(&agent)
+                    {
+                        installed.push(agent);
+                    }
+                    prefs.agent_problem = None;
+                }
+                cx.notify();
+            });
+        });
+        prefs.checking_agent = Some((agent, task));
         cx.notify();
     }
 
@@ -243,31 +357,46 @@ impl Gitok {
                 ),
             )
             .children(self.render_notices(cx));
-        let choices =
-            v_flex()
-                .id("settings")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(section("General", cx))
-                .child(self.render_start(cx))
-                .child(self.render_auto_fetch(cx))
-                .child(section("Git", cx))
-                .child(self.render_git(preferences, cx))
-                .child(self.render_pull(cx))
-                .child(section("Appearance", cx))
-                .child(self.render_theme(cx))
-                .child(self.render_font(cx))
-                .child(self.render_motion(cx))
-                .child(section("Open repositories in", cx))
-                .children(Kind::ALL.map(|kind| self.render_programs(kind, cx)))
-                .child(section("Auto Commit and code review", cx))
-                .child(self.render_agents(preferences, cx))
-                .child(h_flex().child(
-                    button("message-options", "Commit message preferences…", true, cx).on_click(
-                        cx.listener(|this, _, window, cx| this.message_options(window, cx)),
-                    ),
-                ));
+        let choices = v_flex()
+            .id("settings")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .when(!self.git_ready(), |page| {
+                page.child(section("Git", cx))
+                    .child(self.render_git(preferences, cx))
+            })
+            .child(section("General", cx))
+            .child(self.render_start(cx))
+            .child(self.render_auto_fetch(cx))
+            .when(self.git_ready(), |page| {
+                page.child(section("Git", cx))
+                    .child(self.render_git(preferences, cx))
+            })
+            .child(self.render_pull(cx))
+            .child(section("Appearance", cx))
+            .child(self.render_theme(cx))
+            .child(self.render_font(cx))
+            .child(self.render_motion(cx))
+            .child(section("Open repositories in", cx))
+            .children(Kind::ALL.map(|kind| self.render_programs(kind, cx)))
+            .child(section("Auto Commit and code review", cx))
+            .child(self.render_agents(preferences, cx))
+            .child(
+                h_flex().child(
+                    button(
+                        "message-options",
+                        "Commit message preferences…",
+                        preferences.checking_agent.is_none(),
+                        cx,
+                    )
+                    .when(preferences.checking_agent.is_none(), |button| {
+                        button.on_click(
+                            cx.listener(|this, _, window, cx| this.message_options(window, cx)),
+                        )
+                    }),
+                ),
+            );
         page.child(choices).into_any_element()
     }
 
@@ -305,13 +434,31 @@ impl Gitok {
                 name = agent.name()
             ),
         };
-        let absent = chosen.filter(|agent| missing(*agent)).map(|agent| {
-            format!(
-                "{} was not found on this computer. Install it first, or Auto Commit will stop \
-                 and ask what to do.",
-                agent.name()
-            )
-        });
+        let absent = chosen
+            .filter(|agent| missing(*agent))
+            .map(|agent| (agent, "No executable found on PATH.".to_owned()));
+        let problem = preferences.agent_problem.as_ref().or(absent.as_ref());
+        let recovery = if let Some((agent, _)) = &preferences.checking_agent {
+            Some(div().child(format!("Checking {}…", agent.name())))
+        } else {
+            problem.map(|&(agent, ref error)| {
+                let guide = format!(
+                    "Could not use {}. {error} Install the CLI from its official source and add its folder to PATH. \
+                     Run `{} --help` in a terminal, then check again. You can also choose the program directly or select No AI.",
+                    agent.name(), agent.id()
+                );
+                let actions = h_flex().flex_wrap().gap_1()
+                    .child(button("retry-agent", "Check again", true, cx).on_click(
+                        cx.listener(move |this, _, _, cx| this.choose_agent(Some(agent), cx))))
+                    .child(button("choose-agent", "Choose program…", true, cx).on_click(
+                        cx.listener(move |this, _, _, cx| this.choose_agent_program(agent, cx))))
+                    .when(self.settings.messages().program(agent).is_some(), |row| {
+                        row.child(button("agent-path", "Use PATH", true, cx).on_click(
+                            cx.listener(move |this, _, _, cx| this.check_agent(agent, AgentChoice::Repair(None), cx))))
+                    });
+                v_flex().gap_1().child(warning(guide, cx)).child(actions)
+            })
+        };
         setting(
             "Agent",
             "Writes commit messages and reviews changes on request.",
@@ -319,7 +466,7 @@ impl Gitok {
             effect,
             cx,
         )
-        .children(absent.map(|text| warning(text, cx)))
+        .children(recovery)
         .into_any_element()
     }
 

@@ -278,7 +278,9 @@ impl Gitok {
         draft: &Entity<TextareaState>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let content = if status.change_count() == 0 {
+        let content = if let Some(overview) = &self.navigation.tab().all_changes {
+            self.render_all_changes(overview, cx)
+        } else if status.change_count() == 0 {
             blank(empty_changes(status), cx).into_any_element()
         } else {
             self.render_status(repo, status, cx)
@@ -307,6 +309,14 @@ impl Gitok {
                 None => status.branch.is_detached().then(|| DETACHED.to_owned()),
             }
         };
+        let reported = matches!(self.notice.as_ref().map(|n| &n.kind),
+            Some(super::notice::Kind::Conflicts(path)) if path == &repo.path);
+        let guidance = if reported {
+            None
+        } else {
+            self.conflict_banner(&repo.path, None, cx)
+                .or_else(|| unfinished.map(|text| warning("unfinished", text)))
+        };
         v_flex()
             .size_full()
             .children(status.lock.as_ref().map(|lock| {
@@ -317,7 +327,7 @@ impl Gitok {
                 components::message_with("lock", Icon::new(IconName::TriangleAlert).xsmall(), text, cx.theme().warning,
                     Some(hint(check, format!("Check whether Git has released {location}")).into_any_element()),cx)
             }))
-            .children(unfinished.map(|text| warning("unfinished", text)))
+            .children(guidance)
             .when(replay.is_some(), |page| {
                 page.child(
                     h_flex().pl_3().gap_1().children(
@@ -346,6 +356,9 @@ impl Gitok {
                         .flex_none()
                         .px_6()
                         .py_2()
+                        .when(self.navigation.tab().all_changes.is_some(), |draft| draft.child(
+                            div().text_size(theme::SMALL).truncate().child(format!("Commit to {} · {}",status.branch.label(),super::repositories::short_path(&repo.path)))
+                        ))
                         .child(self.identity_row(status, cx))
                         .child(
                             Textarea::new(draft)
@@ -419,7 +432,10 @@ impl Gitok {
     /// Isi daftar Changes yang sedang tampil.
     pub(super) fn shown_rows(&self) -> Option<Vec<Row>> {
         let tab = self.navigation.tab();
-        if self.navigation.page() != Page::Changes || tab.commit.is_some() {
+        if self.navigation.page() != Page::Changes
+            || tab.commit.is_some()
+            || tab.all_changes.is_some()
+        {
             return None;
         }
         let repo = self.selected_repo()?;
@@ -438,16 +454,27 @@ impl Gitok {
         let Some(after) = self.shown_rows() else {
             return;
         };
+        // Saat fokus masih di dalam daftar, pertahankan letak kontrolnya,
+        // termasuk ketika daftar belum digulir. Jika tidak, penambahan grup
+        // Staged dapat mendorong tombol keluar dari baris yang digambar.
+        for all in [&place.rows, &place.buttons] {
+            if let Some(ix) = all.focused(window) {
+                if let Some(next) = successor(before, ix, &after) {
+                    place.make_room(next as isize - ix as isize);
+                    all.of(next, cx).focus(window, cx);
+                    place
+                        .scroll
+                        .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                } else {
+                    self.focus.focus(window, cx);
+                }
+                return;
+            }
+        }
         if let Some(top) = place.top_row()
             && let Some(rows) = moved_by(before.get(top..).unwrap_or_default(), top, &after)
         {
             place.make_room(rows);
-        }
-        for all in [&place.rows, &place.buttons] {
-            if let Some(ix) = all.focused(window) {
-                let focus = successor(before, ix, &after).map(|ix| all.of(ix, cx));
-                focus.unwrap_or(self.focus.clone()).focus(window, cx);
-            }
         }
     }
 
@@ -462,6 +489,9 @@ impl Gitok {
     /// Buka file di bawah atau di atas yang sedang terbuka, atau di sebelah
     /// baris yang terfokus bila belum ada yang terbuka.
     pub(super) fn step_file(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.navigation.tab().all_changes.is_some() && !self.is_covered() {
+            return self.step_overview(forward, window, cx);
+        }
         let (files, place) = self.listed_files();
         if self.is_covered() || files.is_empty() {
             return;
@@ -854,7 +884,16 @@ pub(super) fn change_line(
 
 /// Path lengkap dan apa yang terjadi padanya.
 pub(super) fn describe(change: &Change) -> String {
-    let kind = match change.kind {
+    let kind = kind_name(change.kind);
+    let path = change.path.display();
+    match &change.original {
+        Some(original) => format!("{path} · {kind} from {}", original.display()),
+        None => format!("{path} · {kind}"),
+    }
+}
+
+pub(super) fn kind_name(kind: ChangeKind) -> &'static str {
+    match kind {
         ChangeKind::Added => "added",
         ChangeKind::Modified => "modified",
         ChangeKind::Deleted => "deleted",
@@ -863,11 +902,6 @@ pub(super) fn describe(change: &Change) -> String {
         ChangeKind::TypeChanged => "file type changed",
         ChangeKind::Untracked => "untracked",
         ChangeKind::Conflicted => "in conflict",
-    };
-    let path = change.path.display();
-    match &change.original {
-        Some(original) => format!("{path} · {kind} from {}", original.display()),
-        None => format!("{path} · {kind}"),
     }
 }
 

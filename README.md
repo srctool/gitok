@@ -33,6 +33,14 @@ kata yang berubah. Gunakan **Full Screen** untuk menyembunyikan panel lain
 dalam mode **Unified** atau **Side by side**. Tekan **Esc** sekali untuk
 memulihkan panel dan sekali lagi untuk menutup pratinjau.
 
+Untuk memilih sebagian baris dalam satu bagian diff, buka **Lines…**.
+Klik baris atau pakai **↑/↓** dan **Enter** atau **Space**. Untuk mengganti
+teks, pilih baris lama (`-`) dan baris baru (`+`). **In commit** menandai
+perubahan yang akan masuk commit, sedangkan **Unstaged** menandai perubahan
+yang tertinggal. Periksa hasilnya lalu tekan **Stage selected** atau
+**Unstage selected**. Keduanya hanya mengubah staging. Jika diff berubah,
+buka ulang diff dan pilih lagi barisnya.
+
 Seret pembatas **Side by side** untuk mengatur lebar kolom. **Word Wrap**
 melipat baris panjang dan **Syntax** mewarnai kode. Dalam **Full Screen**,
 pilih **Expand Context** untuk melihat 20 baris konteks atau **Show Full File**
@@ -98,8 +106,14 @@ isi sebelum penghapusan. Perubahan lokal yang belum masuk commit tidak ikut.
 Pengaturan mencakup autofetch, program Git, strategi pull, tema, ukuran font,
 dan aplikasi terminal atau editor yang dibuka dari Gitok.
 
-Bawaannya, Auto Commit tidak memakai AI dan tidak mengirim apa pun. Bila Anda memilih
-agent di **Settings**, nama dan diff file yang dijelaskan dikirim ke agent itu.
+Secara bawaan, Auto Commit memakai **No AI**. Saat Anda memilih Claude,
+OpenCode, atau Hermes di **Settings → Agent**, Gitok memeriksa program
+dengan `--help` tanpa mengirim isi repo. Saat Anda meminta pesan dengan AI,
+Gitok mengirim nama dan diff file terkait ke agent pilihan Anda.
+
+Jika program hilang, draf tetap tersedia. Pilih **Agent settings** untuk
+[memperbaiki lokasi program](docs/instalasi.md#agent-ai-opsional) atau
+**Use a message without AI** untuk membuat satu pesan lokal.
 
 Gitok menjalankan `git` yang sudah terpasang di komputer Anda. SSH, credential
 helper, hook, dan tanda tangan commit berlaku sama seperti di terminal.
@@ -190,8 +204,9 @@ Sisakan setidaknya satu commit. Gitok mendukung rentang tanpa merge dari
 peringatan publikasi karena pemeriksaan memakai referensi remote lokal.
 Koordinasikan dengan tim sebelum menulis ulang riwayat bersama.
 
-Jika Git berhenti karena konflik, pilih file di **Changes** dan buka
-**Resolve…**. Periksa kedua versi, sunting hasilnya dan tinjau diff sebelum
+Jika Git berhenti karena konflik, pilih **Resolve…** di pesan untuk membuka
+file pertama di repo asal. Untuk file lain, pilih file di **Changes**.
+Periksa kedua versi, sunting hasilnya dan tinjau diff sebelum
 menandai file selesai. Saat rebase, sisi ours mengikuti riwayat yang sedang
 dibangun dan theirs berasal dari commit yang sedang diterapkan. Untuk file
 biner, tautan, teks non-UTF-8 atau file di atas 512 KiB, gunakan editor luar.
@@ -259,6 +274,26 @@ Dasbor menghitung semua repo yang terbuka sekali per path. Klik nama untuk
 membuka repo. Gunakan tombol pilihan di sebelah kiri untuk memilih beberapa
 repo dan meninjau target Fetch atau Push yang memenuhi syarat.
 
+### All Changes
+
+Jika ada lebih dari satu repo terbuka, pilih **All Changes** di sebelah
+tab repo atau melalui Command Palette. Pilih **Project**, **Repository**
+atau **Change type** untuk mengelompokkan daftar. Pilih grup sidebar
+untuk membatasi cakupan, lalu **All projects** untuk melihat semuanya lagi.
+Submodule mengikuti grup induknya.
+
+Klik file atau tekan **↑/↓** untuk meninjau diff. Periksa repo, path dan
+branch yang tampil di atas diff. File yang baru sebagian di-stage memiliki
+baris **Staged** dan **Unstaged**. Gunakan **Stage** atau **Unstage**
+di baris terkait untuk seluruh file, atau **Lines…** untuk beberapa baris.
+
+Memilih file juga memilih repo untuk commit. Periksa tujuan di atas draf.
+**Commit** hanya merekam isi staging repo aktif. Draf repo lain tetap
+tersimpan. Jika branch, HEAD atau staging berubah sebelum commit dijalankan,
+perbarui daftar dan tinjau ulang. Klik **Changes** untuk kembali ke satu repo.
+
+### Fetch dan Push
+
 Gunakan **Fetch** untuk memperbarui data remote. Di **Fetch all** atau
 **Push all**, periksa daftar repo, pilih grup, Favorites, atau repo satu per
 satu, lalu konfirmasi. Setiap repo diproses sekali meski juga disematkan.
@@ -302,12 +337,15 @@ Push meski branch lokal lebih maju dari repo tim.
 pengiriman berhasil. **Push once** dapat dipakai untuk menerbitkan branch
 tanpa mengatur upstream. Bila satu remote mengirim ke beberapa alamat,
 buat remote terpisah untuk satu alamat dahulu. Gitok juga menahan Push
-cepat untuk refspec ganda, mode matching dan mirror.
+cepat untuk refspec ganda, mode matching dan mirror. Pilih **Review push
+target** untuk membuka **Remotes**. Saat tujuan ambigu, Sync berhenti
+sebelum Pull. Anda tetap bisa menjalankan Pull secara terpisah.
 
-Jika Push gagal, buka **Show details**. **Choose another remote** membuka
-daftar remote untuk memilih **Push to…** atau menambah remote. Gunakan
-**Compare last fetch** untuk membandingkan ref lokal tujuan dengan commit
-yang hendak dikirim. Periksa waktu Fetch terakhir sebelum mengambil keputusan.
+Jika Push gagal dan tujuan memiliki ref pelacakan, pilih **Compare last fetch**
+langsung di pesan. Gitok memeriksa kembali konfigurasi tujuan lalu membandingkan
+ref lokal dengan commit yang hendak dikirim. Periksa waktu Fetch terakhir
+sebelum mengambil keputusan. **Show details → Choose another remote** membuka
+daftar remote untuk memilih **Push to…** atau menambah remote.
 Untuk repo GitHub, **Create fork on GitHub…** membuka halaman pembuatan fork.
 Gitok tidak membuat fork atau memindahkan tujuan secara otomatis.
 
@@ -404,6 +442,16 @@ Pilihan **When pulling** berlaku untuk **Pull** dan **Sync** di semua repo.
 strategi. **Merge** melakukan fast-forward bila memungkinkan. **Rebase**
 menempatkan ulang commit lokal di atas commit remote. **Fast-forward only**
 berhenti jika kedua sisi sudah punya commit masing-masing.
+
+Jika **Switch**, **Pull** atau **Sync** mendeteksi file lokal yang akan
+tertimpa, pilih **Review changes** untuk memeriksa file di repo asal.
+Gitok membuka diff yang masih tersedia di Changes. File yang diabaikan
+Git mungkin perlu diperiksa di editor luar. Simpan perubahan dengan commit
+atau stash bila perlu, lalu ulangi tindakan sendiri.
+
+Pull dapat memperbarui informasi remote melalui Fetch sebelum berhenti.
+Gitok menonaktifkan autostash untuk Pull dan Sync tanpa mengubah konfigurasi
+Git Anda. Rebase dapat meminta Anda membersihkan perubahan lokal lebih dulu.
 
 ## Navigasi keyboard
 

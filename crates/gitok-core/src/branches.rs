@@ -94,12 +94,28 @@ pub fn branches(repo: &Path) -> Result<Vec<BranchEntry>, GitError> {
 pub fn switch(repo: &Path, branch: &BranchEntry) -> Result<(), GitError> {
     ongoing::refuse(repo)?;
     refuse_to_strand(repo, None)?;
+    let namespace = if branch.is_remote { "remotes" } else { "heads" };
+    let target = format!("refs/{namespace}/{}", branch.name);
+    // Pilihan remote pada repo tanpa commit belum memiliki pohon HEAD.
+    if git::read(repo, ["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok() {
+        git::check_tree_change(repo, &target, &branch.name)?;
+    }
     let mode = if branch.is_remote {
         "--track"
     } else {
         "--no-guess"
     };
-    git::write(repo, ["switch", "--quiet", mode, &branch.name], Vec::new())
+    git::write(
+        repo,
+        [
+            "switch",
+            "--quiet",
+            "--no-overwrite-ignore",
+            mode,
+            &branch.name,
+        ],
+        Vec::new(),
+    )
 }
 
 /// Buka commit dari History tanpa menggeser branch. `from` adalah posisi HEAD

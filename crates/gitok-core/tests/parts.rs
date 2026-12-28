@@ -688,3 +688,111 @@ mod unix {
         assert_eq!(fs::read(dir.join("locked/k.txt")).unwrap(), b"edit\n");
     }
 }
+
+#[test]
+fn adjacent_lines_move_independently_in_both_directions() {
+    for (before, after, partial, selected) in [
+        (
+            "a\nb\nc\n",
+            "A\nB\nc\n",
+            "A\nb\nc\n",
+            vec![true, false, true, false],
+        ),
+        (
+            "a\nb\nc\n",
+            "A\nB\nc\n",
+            "a\nB\nc\n",
+            vec![false, true, false, true],
+        ),
+        (
+            "x\nx\nx\nx\nx\n",
+            "x\nY\nx\nZ\nx\n",
+            "x\nx\nx\nZ\nx\n",
+            vec![false, false, true, true],
+        ),
+        (
+            "a\r\nb\r\n",
+            "A\r\nB\r\n",
+            "A\r\nb\r\n",
+            vec![true, false, true, false],
+        ),
+        ("a\nb", "A\nB", "a\nB", vec![false, true, false, true]),
+        ("a\nb\n", "A\nB", "A\nb\n", vec![true, false, true, false]),
+        ("x\n", "one\ntwo\nx\n", "one\nx\n", vec![true, false]),
+        ("one\ntwo\nx\n", "x\n", "two\nx\n", vec![true, false]),
+        ("", "one\ntwo\n", "two\n", vec![false, true]),
+        ("one\ntwo\n", "", "one\n", vec![false, true]),
+    ] {
+        let temp = repository(&[("a.txt", before.as_bytes())]);
+        let dir = temp.path();
+        write(dir, "a.txt", after);
+        let (file, hunks) = parts(dir, Area::Unstaged, "a.txt");
+        let pick = hunks[0].select_lines(selected.clone()).unwrap();
+        stage_hunk(dir, &file, &pick).unwrap();
+        assert_eq!(
+            staged(dir, "a.txt"),
+            partial.as_bytes(),
+            "{:?}",
+            hunks[0].text
+        );
+        stage(dir, &[file]).unwrap();
+        let (file, hunks) = parts(dir, Area::Staged, "a.txt");
+        let pick = hunks[0]
+            .select_lines(selected.into_iter().map(|v| !v).collect())
+            .unwrap();
+        unstage_hunk(dir, &file, &pick).unwrap();
+        assert_eq!(
+            staged(dir, "a.txt"),
+            partial.as_bytes(),
+            "{:?}",
+            hunks[0].text
+        );
+        assert_eq!(fs::read(dir.join("a.txt")).unwrap(), after.as_bytes());
+    }
+}
+
+#[test]
+fn line_selection_rejects_a_changed_diff_even_outside_the_hunk() {
+    let before = numbered(40);
+    let temp = repository(&[("a.txt", before.as_bytes())]);
+    let dir = temp.path();
+    let after = before.replace("line 3\n", "new\n");
+    write(dir, "a.txt", &after);
+    let (file, hunks) = parts(dir, Area::Unstaged, "a.txt");
+    let selected = hunks[0].select_lines(vec![false, true]).unwrap();
+    let later = format!("{after}another edit\n");
+    write(dir, "a.txt", &later);
+    assert!(message(stage_hunk(dir, &file, &selected)).contains("select lines again"));
+    assert_eq!(staged(dir, "a.txt"), before.as_bytes());
+    assert_eq!(fs::read(dir.join("a.txt")).unwrap(), later.as_bytes());
+}
+
+#[test]
+fn stale_unstage_preserves_the_new_index_and_worktree() {
+    let temp = repository(&[("file", b"old\n")]);
+    let dir = temp.path();
+    write(dir, "file", "one\ntwo\n");
+    git(dir, &["add", "file"]);
+    let (file, hunks) = parts(dir, Area::Staged, "file");
+    let pick = hunks[0].select_lines(vec![true, true, false]).unwrap();
+    write(dir, "file", "replaced\n");
+    git(dir, &["add", "file"]);
+    write(dir, "file", "working\n");
+    assert!(message(unstage_hunk(dir, &file, &pick)).contains("select lines again"));
+    assert_eq!(staged(dir, "file"), b"replaced\n");
+    assert_eq!(fs::read(dir.join("file")).unwrap(), b"working\n");
+}
+
+#[test]
+fn a_missing_newline_cannot_join_two_selected_lines() {
+    let temp = repository(&[("file", b"old")]);
+    let dir = temp.path();
+    write(dir, "file", "new");
+    let (file, hunks) = parts(dir, Area::Unstaged, "file");
+    assert!(hunks[0].select_lines(vec![false, false]).is_none());
+    assert!(hunks[0].select_lines(vec![true]).is_none());
+    let pick = hunks[0].select_lines(vec![false, true]).unwrap();
+    assert!(message(stage_hunk(dir, &file, &pick)).contains("both sides"));
+    assert_eq!(staged(dir, "file"), b"old");
+    assert_eq!(fs::read(dir.join("file")).unwrap(), b"new");
+}

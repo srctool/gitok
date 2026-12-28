@@ -370,6 +370,19 @@ pub fn check_push(repo: &Path, target: &super::PushTarget) -> Result<PushReceipt
 }
 
 impl super::PushTarget {
+    /// Hanya gunakan ref lokal yang masih memetakan tujuan yang ditinjau.
+    pub fn compare_last_fetch(&self, repo: &Path) -> Result<crate::Comparison, GitError> {
+        if self.push_config.reread(repo, &self.branch)? != self.push_config {
+            return Err(GitError::Failed(
+                "The push destination changed. Review it before comparing.".into(),
+            ));
+        }
+        let before = self.push_config.tracking_ref().ok_or_else(|| {
+            GitError::Failed("No local tracking reference for this destination.".into())
+        })?;
+        crate::Comparison::read(repo, before, &self.commit)
+    }
+
     /// Siapkan pratinjau untuk sekali kirim tanpa menyunting konfigurasi.
     pub fn for_remote(
         &self,

@@ -4,16 +4,17 @@ use crate::{
     components::{button, primary_button},
     theme,
 };
-use gitok_core::{Agent, AgentError, Cancel, Review, Scope};
+use gitok_core::{Agent, Cancel, Review, Scope};
 use gpui_kit::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Task, Window,
+    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
     component::{ActiveTheme as _, WindowExt as _, dialog::DialogId, h_flex, v_flex},
     div, px,
 };
 use std::path::PathBuf;
 
 pub(super) struct CodeReview {
+    owner: WeakEntity<Gitok>,
     repo: PathBuf,
     agent: Agent,
     program: Option<PathBuf>,
@@ -46,7 +47,9 @@ impl Gitok {
             return;
         };
         let title = format!("Code review · {}", repo.name());
+        let owner = cx.entity().downgrade();
         let view = cx.new(|_| CodeReview {
+            owner,
             repo: repo.path.clone(),
             agent,
             program: self.settings.messages().program(agent),
@@ -85,9 +88,9 @@ impl CodeReview {
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let program = program
-                        .or_else(|| agent.find())
-                        .ok_or_else(|| AgentError::NotInstalled(agent).to_string())?;
+                    let program = agent
+                        .check_program(program.as_deref(), &cancel)
+                        .map_err(|error| format!("{} is unavailable. {error}", agent.name()))?;
                     gitok_core::review(&repo, agent, &program, scope, &cancel)
                 })
                 .await;
@@ -148,6 +151,16 @@ impl Render for CodeReview {
             )
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
         );
+        if !busy && matches!(self.result, Some(Err(_))) {
+            actions = actions.child(
+                button("agent-settings", "Agent settings", true, cx).on_click(cx.listener(
+                    |view, _, window, cx| {
+                        view.close(window, cx);
+                        let _ = view.owner.update(cx, |app, cx| app.agent_settings(cx));
+                    },
+                )),
+            );
+        }
         if !busy {
             actions = actions.child(
                 primary_button(

@@ -10,6 +10,9 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- **Daily Summary** membuat draf Markdown lokal dari commit hari ini dan
+  perubahan terbuka di repo pilihan. Pengguna bisa mengedit dan menyalinnya
+  atau meminta agent menyusun ulang teks yang sudah ditinjau.
 - **Smart Workspace Sync** meninjau Pull, commit file di staging, pembaruan
   pointer dan Push untuk repo pilihan. Setujui setiap tahap secara terpisah.
 

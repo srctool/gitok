@@ -407,6 +407,20 @@ atau fork bernama sama. Tinjau sumber dan tujuan sebelum membuka browser.
 Periksa hasil perbandingan dan kirim PR di GitHub. Memilih sumber Issues
 di tab Remotes tidak mengubah tujuan Push.
 
+## Daily Summary
+
+Buka **Daily Summary** dari Command Palette, pilih repo, lalu klik **Create local draft**.
+Bagian *Committed today* memuat judul commit sejak tengah malam waktu lokal
+dalam riwayat HEAD tiap repo, sesuai email author Git yang aktif di repo itu.
+Bagian *Local changes* merangkum jumlah file yang berubah tanpa menyertakan
+nama file, isi file, atau diff. File yang baru sebagian di-stage dihitung sekali
+dalam total dan muncul di kedua kategori.
+
+Edit draf lalu klik **Copy Markdown** untuk menyalinnya. Jika sudah memilih
+agent di Settings, hapus dulu nama repo, branch, atau judul commit yang sensitif
+sebelum menekan **Send to**. Agent menerima teks hasil edit dan dapat memakai
+layanan jaringan. Hasilnya menggantikan draf dan masih bisa diedit.
+
 ## Smart Workspace Sync
 
 Jalankan **Fetch** untuk memperbarui acuan lokal. Buka **Smart Workspace

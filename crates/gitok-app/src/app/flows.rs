@@ -110,6 +110,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             process::exit(i32::from(flow.failures > 0));
         }
         install_agents(&mut flow, &repos).await;
+        if env::var_os("GITOK_CHECK_DAILY").is_some() {
+            daily_summary(&mut flow).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_AGENTS").is_some() {
             agent_selection(&mut flow, &repos).await;
             agent_worktree(&mut flow, &repos).await;
@@ -166,6 +170,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         workspaces(&mut flow, &repos).await;
         all_changes(&mut flow, &repos).await;
         workspace_sync(&mut flow, &repos).await;
+        daily_summary(&mut flow).await;
         agent_selection(&mut flow, &repos).await;
         settings(&mut flow).await;
         select_lines(&mut flow, &repos).await;
@@ -3336,6 +3341,56 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
 
 /// Pratinjau tidak mengubah apa pun. Hook induk menolak commit setelah
 /// push anak berhasil. Rencana baru tidak boleh mengirim ulang anak.
+async fn daily_summary(flow: &mut Flow<'_>) {
+    flow.agent_answers(Duration::ZERO, 0, "Standup rewritten");
+    let runs = flow.agent_runs();
+    let (view, old) = flow.with(|app, w, cx| {
+        let old = app.settings.agent();
+        app.settings.set_agent(Some(Agent::Claude)).unwrap();
+        (app.daily(w, cx).unwrap(), old)
+    });
+    flow.draw();
+    for rewrite in [false, true] {
+        flow.with_window(|w, cx| {
+            view.update(cx, |v, cx| {
+                if rewrite {
+                    v.draft
+                        .update(cx, |input, cx| input.set_value("Only approved text", w, cx));
+                }
+                v.start(w, cx);
+            })
+        });
+        let start = Instant::now();
+        while flow.with_window(|_, cx| view.read(cx).task.is_some()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let text = flow.with_window(|_, cx| view.read(cx).draft.read(cx).value().to_string());
+        if rewrite {
+            let sent = fs::read_to_string(flow.agent.with_extension("input")).unwrap_or_default();
+            flow.check(
+                "daily summary sends only the edited report after approval",
+                sent.contains("Only approved text")
+                    && !sent.contains("## Local changes")
+                    && text == "Standup rewritten",
+                "unexpected input or output",
+            );
+        } else {
+            flow.check(
+                "daily summary starts locally without contacting the configured agent",
+                text.contains("## Committed today")
+                    && text.contains("## Local changes")
+                    && flow.agent_runs() == runs
+                    && !flow.agent_has_started(),
+                "unexpected local report or agent call",
+            );
+        }
+    }
+    flow.with_window(|w, cx| view.update(cx, |v, cx| v.close(w, cx)));
+    flow.with(|app, _, _| app.settings.set_agent(old).unwrap());
+    flow.agent_answers(Duration::ZERO, 0, "");
+}
+
 async fn workspace_sync(flow: &mut Flow<'_>, repos: &Repos) {
     let paths = ["sync-a", "sync-b", "sync-outside"].map(|name| repos.beside(name));
     let [a, b, outside] = &paths;

@@ -9,6 +9,8 @@ mod agent_worktree;
 mod branches;
 mod cancel;
 mod compare;
+mod daily;
+pub use daily::{daily_summary, rewrite_daily};
 mod conflict;
 mod create;
 mod diff;

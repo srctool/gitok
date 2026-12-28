@@ -14,6 +14,7 @@ mod code_review;
 mod compare;
 mod compose_all;
 mod context_menu;
+mod daily;
 mod dialog;
 mod diff;
 mod discard;

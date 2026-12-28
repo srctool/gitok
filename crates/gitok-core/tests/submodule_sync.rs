@@ -421,3 +421,86 @@ fn smart_sync_uses_the_reviewed_parent_fork_and_stops_after_a_change() {
     );
     assert!(preview(&app).is_empty());
 }
+
+#[test]
+fn workspace_preview_limits_writes_to_selection_and_resumes_after_partial_failure() {
+    use gitok_core::plan_workspace_sync;
+    let (remotes, app, sub) = nested();
+    let peers = Remotes::new(&["docs"]);
+    let (other, docs) = peers.pair("docs");
+    save(&other, "outside", "unselected");
+    save(&docs, "local", "selected");
+    std::fs::write(sub.join("b.txt"), "ready").unwrap();
+    git(&sub, &["add", "b.txt"]);
+    std::fs::write(sub.join("b.txt"), "private").unwrap();
+    std::fs::write(app.join("private"), "outside list").unwrap();
+    git(&app, &["add", "private"]);
+    let staged = git(&app, &["write-tree"]);
+    let before = git(&app, &["rev-parse", "HEAD"]);
+    let outside = git(&other, &["show-ref"]);
+    let chosen = [app.clone(), docs.clone(), sub.clone()];
+    let commit = std::slice::from_ref(&sub);
+    let first = plan_workspace_sync(&chosen, commit).unwrap();
+    assert!(matches!(&first.steps[..], [SyncStep::CommitStaged {repo,..}] if repo == &sub));
+    assert_eq!(git(&app, &["write-tree"]), staged);
+    first.verify(&Cancel::default()).unwrap();
+    run_submodule_sync(&first.steps[0], &Cancel::default()).unwrap();
+    assert_eq!(git(&sub, &["show", "HEAD:b.txt"]), "ready");
+    assert_eq!(std::fs::read(sub.join("b.txt")).unwrap(), b"private");
+    let second = plan_workspace_sync(&chosen, commit).unwrap();
+    assert_eq!(second.steps.len(), 4);
+    assert_eq!(second.steps[0].repo(), sub);
+    assert!(matches!(&second.steps[1], SyncStep::CommitPointers {repo,..} if repo == &app));
+    let hook = app.join(".git/hooks/pre-commit");
+    common::hook(&hook, "exit 1");
+    second.verify(&Cancel::default()).unwrap();
+    run_submodule_sync(&second.steps[0], &Cancel::default()).unwrap();
+    assert!(run_submodule_sync(&second.steps[1], &Cancel::default()).is_err());
+    assert_eq!(git(&app, &["rev-parse", "HEAD"]), before);
+    std::fs::remove_file(hook).unwrap();
+    let resume = plan_workspace_sync(&chosen, commit).unwrap();
+    assert_eq!(resume.steps.len(), 3);
+    assert!(resume.steps.iter().all(|s| s.repo() != sub));
+    for step in &resume.steps {
+        run_submodule_sync(step, &Cancel::default()).unwrap();
+    }
+    assert_eq!(git(&app, &["diff", "--cached", "--name-only"]), "private");
+    assert_eq!(
+        git(&bare(&remotes, "app"), &["rev-parse", "main:libs"]),
+        git(&sub, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(&other, &["show-ref"]), outside);
+    assert!(plan_workspace_sync(&chosen, commit).unwrap().is_empty());
+}
+
+#[test]
+fn workspace_pull_rechecks_the_reviewed_upstream_before_fast_forwarding() {
+    use gitok_core::plan_workspace_sync;
+    let remote = Remotes::new(&["app"]);
+    let (author, local) = remote.pair("app");
+    let paths = std::slice::from_ref(&local);
+    let before = git(&local, &["rev-parse", "HEAD"]);
+    save(&author, "first", "one");
+    push(&author).unwrap();
+    common::fetch(&local).unwrap();
+    let preview = plan_workspace_sync(paths, &[]).unwrap();
+    assert!(matches!(&preview.steps[..], [SyncStep::Pull { .. }]));
+    save(&author, "second", "two");
+    push(&author).unwrap();
+    assert!(run_submodule_sync(&preview.steps[0], &Cancel::default()).is_err());
+    assert_eq!(git(&local, &["rev-parse", "HEAD"]), before);
+    let next = plan_workspace_sync(paths, &[]).unwrap();
+    next.verify(&Cancel::default()).unwrap();
+    std::fs::write(local.join("keep"), "staged").unwrap();
+    git(&local, &["add", "keep"]);
+    assert!(run_submodule_sync(&next.steps[0], &Cancel::default()).is_err());
+    assert_eq!(git(&local, &["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&local, &["show", ":keep"]), "staged");
+    git(&local, &["restore", "--staged", "keep"]);
+    run_submodule_sync(&next.steps[0], &Cancel::default()).unwrap();
+    assert_eq!(
+        git(&local, &["rev-parse", "HEAD"]),
+        git(&author, &["rev-parse", "HEAD"])
+    );
+    assert!(plan_workspace_sync(paths, &[]).unwrap().is_empty());
+}

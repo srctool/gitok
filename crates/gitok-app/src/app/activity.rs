@@ -56,6 +56,8 @@ impl Activity {
             Action::SmartSync(plan, i) => {
                 let label = match plan.steps[*i] {
                     SyncStep::CommitPointers { .. } => "commit pointers",
+                    SyncStep::Pull { .. } => "pull",
+                    SyncStep::CommitStaged { .. } => "commit staged",
                     SyncStep::Push { .. } => "push",
                 };
                 format!("Smart Sync {}/{} · {label}", i + 1, plan.steps.len())

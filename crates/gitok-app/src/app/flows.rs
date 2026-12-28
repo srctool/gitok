@@ -89,6 +89,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_WORKSPACE_SYNC").is_some() {
+            workspace_sync(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_LISTS").is_some() {
             changelists(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -161,6 +165,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         create_projects(&mut flow, &repos).await;
         workspaces(&mut flow, &repos).await;
         all_changes(&mut flow, &repos).await;
+        workspace_sync(&mut flow, &repos).await;
         agent_selection(&mut flow, &repos).await;
         settings(&mut flow).await;
         select_lines(&mut flow, &repos).await;
@@ -3331,6 +3336,114 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
 
 /// Pratinjau tidak mengubah apa pun. Hook induk menolak commit setelah
 /// push anak berhasil. Rencana baru tidak boleh mengirim ulang anak.
+async fn workspace_sync(flow: &mut Flow<'_>, repos: &Repos) {
+    let paths = ["sync-a", "sync-b", "sync-outside"].map(|name| repos.beside(name));
+    let [a, b, outside] = &paths;
+    for repo in &paths {
+        fs::create_dir(repo).unwrap();
+        git(repo, &["init", "-qb", "main"]);
+        save(repo, "initial", "base");
+        let bare = repo.with_extension("git");
+        let url = bare.to_str().unwrap();
+        git(repo, &["init", "--bare", "-qb", "main", url]);
+        git(repo, &["remote", "add", "origin", url]);
+        git(repo, &["push", "-qu", "origin", "main"]);
+    }
+    let friend = repos.beside("sync-peer");
+    git(
+        a,
+        &[
+            "clone",
+            "-q",
+            a.with_extension("git").to_str().unwrap(),
+            friend.to_str().unwrap(),
+        ],
+    );
+    save(&friend, "remote", "incoming");
+    git(&friend, &["push", "-q"]);
+    git(a, &["fetch", "-q"]);
+    fs::write(b.join("local"), "reviewed").unwrap();
+    git(b, &["add", "local"]);
+    fs::write(b.join("local"), "private").unwrap();
+    save(outside, "other", "leave local");
+    let old = paths.each_ref().map(|path| head(path));
+    let remote = |path: &Path| head(&path.with_extension("git"));
+    let untouched = remote(outside);
+    flow.with(|app, window, cx| {
+        let saved = app
+            .chooser
+            .projects
+            .save_workspace(None, "Sync selection", &paths)
+            .unwrap();
+        app.open_workspace(saved, window, cx);
+    });
+    flow.idle().await;
+    flow.select(a);
+    let view = flow.with(|app, w, cx| {
+        app.workspace_sync(w, cx);
+        app.sync_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap()
+    });
+    flow.draw();
+    flow.with_window(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.toggle(1, false, cx);
+            v.toggle(1, true, cx);
+        })
+    });
+    let report = |flow: &mut Flow<'_>| {
+        flow.with_window(|_, cx| {
+            view.read(cx)
+                .report()
+                .map(|(n, total, e)| (n, total, e.map(str::to_owned)))
+        })
+    };
+    for phase in 0..3 {
+        flow.with_window(|_, cx| view.update(cx, |v, cx| v.read_plan(cx)));
+        let start = Instant::now();
+        while report(flow).is_none() && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let before = report(flow);
+        let ready = before == Some((0, 1, None))
+            && (phase > 0 || head(a) == old[0])
+            && (phase > 1 || head(b) == old[1])
+            && remote(b) == old[1];
+        flow.check(
+            "workspace sync waits for approval of each phase",
+            ready,
+            format_args!("{phase} {before:?}"),
+        );
+        if !ready {
+            break;
+        }
+        flow.with_window(|w, cx| view.update(cx, |v, cx| v.submit(w, cx)));
+        flow.idle().await;
+        let after = report(flow);
+        flow.check(
+            "workspace sync finishes only the approved step",
+            after == Some((1, 1, None)),
+            format_args!("{phase} {after:?}"),
+        );
+    }
+    flow.with_window(|w, cx| view.update(cx, |v, cx| v.close(w, cx)));
+    flow.check(
+        "workspace sync pulls, commits staged content and pushes only selected repositories",
+        head(a) == head(&friend)
+            && remote(b) == head(b)
+            && head(b) != old[1]
+            && git(b, &["show", "HEAD:local"]) == "reviewed"
+            && fs::read(b.join("local")).unwrap() == b"private"
+            && remote(outside) == untouched
+            && head(outside) == old[2],
+        "unexpected workspace state",
+    );
+    flow.open_project(&repos.root).await;
+}
+
 async fn smart_sync(flow: &mut Flow<'_>, repos: &Repos) {
     let root = &repos.root;
     let auth = &repos.auth;

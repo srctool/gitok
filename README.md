@@ -407,11 +407,29 @@ atau fork bernama sama. Tinjau sumber dan tujuan sebelum membuka browser.
 Periksa hasil perbandingan dan kirim PR di GitHub. Memilih sumber Issues
 di tab Remotes tidak mengubah tujuan Push.
 
+## Smart Workspace Sync
+
+Jalankan **Fetch** untuk memperbarui acuan lokal. Buka **Smart Workspace
+Sync** di Command Palette atau ikon folder sinkronisasi di sidebar workspace.
+Pilih repo dan submodule satu per satu, termasuk induk yang perlu mencatat
+pointer baru. Pilih **Include staged** hanya untuk repo yang seluruh isi
+staging-nya ingin Anda commit. Klik **Preview plan**.
+
+Gitok meminta persetujuan per tahap. Pull hanya melakukan fast-forward ke
+commit yang ditinjau. Jika branch bercabang atau masih ada file di staging
+pada repo yang perlu Pull, selesaikan Pull secara terpisah. Periksa pesan
+dan file sebelum menyetujui commit. Klik **Review next phase** untuk membaca
+ulang kondisi Git sebelum memperbarui pointer dan mengirim commit dari
+submodule terdalam ke induk.
+
+Setelah kegagalan, perbaiki masalah lalu klik **Review remaining steps**.
+Jika hasil Push belum jelas, lakukan Fetch di tujuan terlebih dahulu.
+
 ## Smart Submodule Sync
 
 Untuk memperbarui pointer sekaligus mengirim commit, pilih repo induk atau
-salah satu submodule-nya. Buka **Smart Submodule Sync** lewat ikon folder
-dengan dua panah di sidebar atau lewat Command Palette. Repo independen lain
+salah satu submodule-nya. Buka **Smart Submodule Sync** lewat Command Palette
+atau ikon folder sinkronisasi pada proyek tunggal. Repo independen lain
 di workspace tidak ikut.
 
 1. Commit perubahan file di tiap repo lebih dulu. Gitok hanya membuat commit

@@ -691,7 +691,18 @@ impl Gitok {
                 .on_click(cx.listener(|this, _, window, cx| this.edit_compose_all(window, cx)));
             buttons.push(button.into_any_element());
         }
-        if let Some(root) = self.sync_root() {
+        if self.project.saved.is_some() && ready > 1 {
+            buttons.push(
+                icon_button(
+                    "workspace-sync",
+                    IconName::FolderSync,
+                    "Smart Workspace Sync",
+                    cx,
+                )
+                .on_click(cx.listener(|app, _, window, cx| app.workspace_sync(window, cx)))
+                .into_any_element(),
+            );
+        } else if let Some(root) = self.sync_root() {
             let tip = format!(
                 "Smart Submodule Sync. Review pointer commits and pushes for {}",
                 short_path(root)

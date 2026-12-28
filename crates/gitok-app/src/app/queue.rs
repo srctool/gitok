@@ -455,6 +455,8 @@ impl Action {
             Self::Pull { .. } => "Pulling",
             Self::Push(_) => "Pushing",
             Self::SmartSync(plan, index) => match plan.steps[*index] {
+                SyncStep::Pull { .. } => "Pulling",
+                SyncStep::CommitStaged { .. } => "Committing staged files",
                 SyncStep::Push { .. } => "Pushing",
                 SyncStep::CommitPointers { .. } => "Committing submodule pointers",
             },

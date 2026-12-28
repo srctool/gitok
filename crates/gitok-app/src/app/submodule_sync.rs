@@ -29,6 +29,7 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
+    Selecting,
     Reading,
     Review,
     Running,
@@ -36,7 +37,17 @@ enum Phase {
     Complete,
 }
 
+struct Pick {
+    path: PathBuf,
+    label: String,
+    destinations: String,
+    selected: bool,
+    staged: bool,
+    commit: bool,
+}
+
 pub(super) struct SyncDialog {
+    picks: Option<Vec<Pick>>,
     owner: WeakEntity<Gitok>,
     dialog: Option<DialogId>,
     root: PathBuf,
@@ -59,17 +70,70 @@ impl Gitok {
     }
 
     pub(super) fn review_sync(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_covered()
-            || self.operations.is_closing()
-            || window.has_active_dialog(cx)
-            || self.sync_root() != Some(root)
-        {
+        if self.sync_root() == Some(root) {
+            self.open_sync(root, None, window, cx);
+        }
+    }
+
+    pub(super) fn workspace_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(all) = self.project.workspace() else {
+            return;
+        };
+        let Some(current) = self.navigation.repo().cloned() else {
+            return;
+        };
+        let picks = all
+            .repos
+            .iter()
+            .filter_map(|repo| {
+                let status = repo.status()?;
+                let role = if repo.depth > 0 {
+                    "Submodule"
+                } else {
+                    "Repository"
+                };
+                Some(Pick {
+                    path: repo.path.clone(),
+                    label: format!(
+                        "{role} · {} · {}",
+                        status.branch.label(),
+                        short_path(&repo.path)
+                    ),
+                    destinations: format!(
+                        "Pull {} · Push {} · {} staged",
+                        status.branch.upstream.as_deref().unwrap_or("—"),
+                        status.branch.push_config.label().as_deref().unwrap_or("—"),
+                        status.staged.len()
+                    ),
+                    selected: repo.path == current,
+                    staged: !status.staged.is_empty(),
+                    commit: false,
+                })
+            })
+            .collect();
+        self.open_sync(&current, Some(picks), window, cx);
+    }
+
+    fn open_sync(
+        &mut self,
+        root: &Path,
+        picks: Option<Vec<Pick>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_covered() || self.operations.is_closing() || window.has_active_dialog(cx) {
             return;
         }
+        let title = if picks.is_some() {
+            "Smart Workspace Sync"
+        } else {
+            "Smart Submodule Sync"
+        };
         let owner = cx.entity();
         let view = cx.new(|cx: &mut Context<SyncDialog>| {
             cx.observe(&owner, |_, _, cx| cx.notify()).detach();
             SyncDialog {
+                picks,
                 owner: owner.downgrade(),
                 dialog: None,
                 root: root.to_owned(),
@@ -88,7 +152,7 @@ impl Gitok {
             dialog
                 .width(px(620.))
                 .centered()
-                .title("Smart Submodule Sync")
+                .title(title)
                 .keyboard(idle)
                 .close_button(idle)
                 .overlay_closable(false)
@@ -96,16 +160,30 @@ impl Gitok {
         });
         view.update(cx, |dialog, cx| {
             dialog.dialog = Some(id);
-            dialog.read_plan(cx);
+            if dialog.picks.is_some() {
+                dialog.phase = Phase::Selecting;
+            } else {
+                dialog.read_plan(cx);
+            }
         });
     }
 
-    fn sync_refusal(&self, root: &Path, plan: &SyncPlan) -> Option<&'static str> {
+    fn sync_refusal(
+        &self,
+        root: &Path,
+        plan: &SyncPlan,
+        picks: Option<&[Pick]>,
+    ) -> Option<&'static str> {
         if self.is_covered()
-            || self.sync_root() != Some(root)
+            || match picks {
+                None => self.sync_root() != Some(root),
+                Some(picks) => picks
+                    .iter()
+                    .any(|p| p.selected && !self.project.contains(&p.path)),
+            }
             || plan.repos().iter().any(|path| !self.project.contains(path))
         {
-            return Some("The project changed. Refresh and reopen Smart Submodule Sync.");
+            return Some("The project changed. Refresh and reopen the sync preview.");
         }
         plan.repos()
             .iter()
@@ -129,6 +207,16 @@ impl Gitok {
                 {
                     return;
                 }
+                if error.is_none()
+                    && let SyncStep::CommitStaged { repo, .. } = &plan.steps[index]
+                    && let Some(pick) = dialog
+                        .picks
+                        .as_mut()
+                        .and_then(|picks| picks.iter_mut().find(|p| &p.path == repo))
+                {
+                    pick.commit = false;
+                    pick.staged = false;
+                }
                 dialog.completed = index + usize::from(error.is_none());
                 dialog.problem = error.map(|error| error.to_string());
                 dialog.phase = if more {
@@ -145,6 +233,21 @@ impl Gitok {
 }
 
 impl SyncDialog {
+    pub(super) fn toggle(&mut self, ix: usize, commit: bool, cx: &mut Context<Self>) {
+        if self.phase != Phase::Selecting {
+            return;
+        }
+        if let Some(pick) = self.picks.as_mut().and_then(|p| p.get_mut(ix)) {
+            if commit && pick.staged && pick.selected {
+                pick.commit = !pick.commit;
+            } else if !commit {
+                pick.selected = !pick.selected;
+                pick.commit = false;
+            }
+            cx.notify();
+        }
+    }
+
     pub(super) fn read_plan(&mut self, cx: &mut Context<Self>) {
         if self.phase == Phase::Running || self.dialog.is_none() {
             return;
@@ -155,9 +258,22 @@ impl SyncDialog {
         self.completed = 0;
         self.skipped = 0;
         let root = self.root.clone();
+        let choices = self.picks.as_ref().map(|picks| {
+            let selected = picks.iter().filter(|p| p.selected);
+            let paths = selected.clone().map(|p| p.path.clone()).collect::<Vec<_>>();
+            let commits = selected
+                .filter(|p| p.commit)
+                .map(|p| p.path.clone())
+                .collect::<Vec<_>>();
+            (paths, commits)
+        });
         self.load = Some(cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
+                    if let Some((paths, commits)) = choices {
+                        return gitok_core::plan_workspace_sync(&paths, &commits)
+                            .map(|plan| (plan, 0));
+                    }
                     // Jangan biarkan Git naik ke repo lain bila .git hilang.
                     let all = Workspace::open_many(&[root])?;
                     let skipped = all
@@ -194,7 +310,10 @@ impl SyncDialog {
             return;
         }
         let started = self.owner.update(cx, |app, cx| {
-            if app.sync_refusal(&self.root, &plan).is_some() {
+            if app
+                .sync_refusal(&self.root, &plan, self.picks.as_deref())
+                .is_some()
+            {
                 return false;
             }
             let repo = plan.steps[0].repo().to_owned();
@@ -293,9 +412,13 @@ impl SyncDialog {
         } else {
             ("Pending", dim)
         };
-        let name = match step.repo().strip_prefix(&self.root) {
-            Ok(path) if !path.as_os_str().is_empty() => path.display().to_string(),
-            _ => super::chooser::project_name(&self.root),
+        let name = if self.picks.is_some() {
+            short_path(step.repo())
+        } else {
+            match step.repo().strip_prefix(&self.root) {
+                Ok(path) if !path.as_os_str().is_empty() => path.display().to_string(),
+                _ => super::chooser::project_name(&self.root),
+            }
         };
         let review = step.review();
         let branch = review.branch();
@@ -307,6 +430,20 @@ impl SyncDialog {
         }
         let mut comparisons = Vec::new();
         let title = match step {
+            SyncStep::Pull { upstream, tip, .. } => {
+                details.push(format!("{upstream} · {} · Fast-forward only", short(tip)));
+                format!("Pull · {name} · {branch}")
+            }
+            SyncStep::CommitStaged { plan, group, .. } => {
+                details.push(format!(
+                    "{} · Push target {}/{}",
+                    group.message,
+                    review.remote().name,
+                    review.remote_branch()
+                ));
+                details.extend(plan.changes().iter().map(super::changes::describe));
+                format!("Commit staged · {name} · {branch}")
+            }
             SyncStep::CommitPointers {
                 message, pointers, ..
             } => {
@@ -418,7 +555,14 @@ fn short(oid: &str) -> &str {
 
 impl Render for SyncDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let path = short_path(&self.root);
+        let path = if let Some(picks) = &self.picks {
+            format!(
+                "{} selected · Pull → staged commits → pointer updates and pushes",
+                picks.iter().filter(|p| p.selected).count()
+            )
+        } else {
+            short_path(&self.root)
+        };
         let dim = cx.theme().muted_foreground;
         let mut body = v_flex().gap_2().text_sm().child(hint(
             div().id("sync-root").truncate().child(path.clone()),
@@ -426,9 +570,83 @@ impl Render for SyncDialog {
         ));
         let mut footer = h_flex().gap_2();
         let mut summary = String::new();
+        if self.phase == Phase::Selecting
+            && let Some(picks) = &self.picks
+        {
+            let enabled = picks.iter().any(|p| p.selected);
+            let help = "Fetch first to update incoming counts. Select parents to record new submodule pointers. Only checked staging areas will be committed.";
+            let rows = picks.iter().enumerate().map(|(ix, p)| {
+                let pick = button(
+                    ("pick-sync", ix),
+                    if p.selected { "Selected" } else { "Select" },
+                    true,
+                    cx,
+                )
+                .aria_selected(p.selected)
+                .on_click(cx.listener(move |d, _, _, cx| d.toggle(ix, false, cx)));
+                let paths = v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(hint(
+                        div()
+                            .id(("pick-path", ix))
+                            .truncate()
+                            .child(p.label.clone()),
+                        p.label.clone(),
+                    ))
+                    .child(hint(
+                        div()
+                            .id(("pick-targets", ix))
+                            .text_color(dim)
+                            .truncate()
+                            .child(p.destinations.clone()),
+                        p.destinations.clone(),
+                    ));
+                let mut row = h_flex().flex_none().gap_2().child(pick).child(paths);
+                if p.staged && p.selected {
+                    let label = if p.commit {
+                        "Include staged ✓"
+                    } else {
+                        "Include staged"
+                    };
+                    row = row.child(
+                        button(("pick-staged", ix), label, true, cx)
+                            .aria_selected(p.commit)
+                            .on_click(cx.listener(move |d, _, _, cx| d.toggle(ix, true, cx))),
+                    );
+                }
+                row
+            });
+            body = body.child(help).child(
+                v_flex()
+                    .id("sync-picks")
+                    .max_h(px(270.))
+                    .overflow_y_scroll()
+                    .gap_2()
+                    .children(rows),
+            );
+            footer = footer.justify_end().child(
+                button("cancel-workspace-sync", "Cancel", true, cx)
+                    .on_click(cx.listener(|d, _, w, cx| d.close(w, cx))),
+            );
+            let preview = primary_button("preview-workspace-sync", "Preview plan", enabled, cx);
+            let preview = if enabled {
+                preview.on_click(cx.listener(|d, _, _, cx| d.read_plan(cx)))
+            } else {
+                preview
+            };
+            return body.child(footer.child(preview));
+        }
+        let mut next_phase = false;
         if let Some(plan) = &self.plan {
             let count = plan.steps.len();
-            let mut help = if plan.is_empty() {
+            next_phase = matches!(
+                plan.steps.first(),
+                Some(SyncStep::Pull { .. } | SyncStep::CommitStaged { .. })
+            );
+            let mut help = if next_phase {
+                "Only the steps below will run. Review the next phase after Gitok rechecks the repositories.".to_owned()
+            } else if plan.is_empty() {
                 "No pending pointer updates or pushes. Commit file changes separately.".to_owned()
             } else {
                 "Review each branch, push address and change. Only submodule pointers will be committed. Other staged files and local edits stay in place.".to_owned()
@@ -500,7 +718,10 @@ impl Render for SyncDialog {
                 })
                 .unwrap_or(false);
             let label = match step {
-                SyncStep::CommitPointers { .. } => "Stop after commit",
+                SyncStep::CommitPointers { .. } | SyncStep::CommitStaged { .. } => {
+                    "Stop after commit"
+                }
+                SyncStep::Pull { .. } => "Stop after pull",
                 SyncStep::Push { .. } => "Stop",
             };
             footer = footer.child(button("stop-sync", label, can_stop, cx).when(
@@ -526,8 +747,20 @@ impl Render for SyncDialog {
                 button("close-sync", label, true, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
             );
-            if self.phase == Phase::Stopped {
-                let label = if self.plan.is_none() {
+            if self.picks.is_some() && self.phase != Phase::Reading {
+                footer = footer.child(button("edit-sync", "Selection", true, cx).on_click(
+                    cx.listener(|d, _, _, cx| {
+                        d.plan = None;
+                        d.problem = None;
+                        d.phase = Phase::Selecting;
+                        cx.notify();
+                    }),
+                ));
+            }
+            if self.phase == Phase::Stopped || (self.phase == Phase::Complete && next_phase) {
+                let label = if self.phase == Phase::Complete {
+                    "Review next phase"
+                } else if self.plan.is_none() {
                     "Read again"
                 } else {
                     "Review remaining steps"
@@ -542,7 +775,9 @@ impl Render for SyncDialog {
             {
                 let blocked = self
                     .owner
-                    .read_with(cx, |app, _| app.sync_refusal(&self.root, plan))
+                    .read_with(cx, |app, _| {
+                        app.sync_refusal(&self.root, plan, self.picks.as_deref())
+                    })
                     .unwrap_or(Some("Repository unavailable"));
                 if let Some(reason) = blocked {
                     body = body.child(
@@ -552,7 +787,11 @@ impl Render for SyncDialog {
                             .child(reason),
                     );
                 }
-                let label = if plan
+                let label = if matches!(plan.steps.first(), Some(SyncStep::Pull { .. })) {
+                    "Pull reviewed commits"
+                } else if matches!(plan.steps.first(), Some(SyncStep::CommitStaged { .. })) {
+                    "Commit staged files"
+                } else if plan
                     .steps
                     .iter()
                     .any(|step| matches!(step, SyncStep::CommitPointers { .. }))

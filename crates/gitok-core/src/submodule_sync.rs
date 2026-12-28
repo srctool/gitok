@@ -85,6 +85,7 @@ pub struct SyncReview {
     destination: Destination,
     outgoing: Vec<String>,
     ahead: u32,
+    pull_tip: Option<String>,
     created: Option<OnceLock<String>>,
     pushed: Option<OnceLock<()>>,
 }
@@ -128,6 +129,18 @@ impl SyncReview {
         }
     }
 
+    fn verify_pull(&self, repo: &Path, tip: &str, upstream: &str) -> Result<(), GitError> {
+        self.verify(repo, &self.before.commit)?;
+        let status = crate::RepoStatus::read_at_root(repo)?;
+        if self.pull_tip.as_deref() != Some(tip)
+            || status.branch.upstream.as_deref() != Some(upstream)
+            || !status.staged.is_empty()
+        {
+            return Err(changed(repo));
+        }
+        git::check_tree_change(repo, tip, upstream)
+    }
+
     fn verify(&self, repo: &Path, expected: &str) -> Result<(), GitError> {
         if repository_root(repo)? != repo {
             return Err(changed(repo));
@@ -155,7 +168,11 @@ impl SyncReview {
         if now.oid.as_deref() != Some(expected)
             || now.push_config != self.before.push_config
             || (!sent && now.outgoing.unwrap_or(now.ahead) != self.ahead.saturating_add(created))
-            || now.behind > 0
+            || (now.behind > 0 && self.pull_tip.is_none())
+            || (self.pull_tip.is_some()
+                && (now.ahead != 0
+                    || now.behind == 0
+                    || Some(upstream_oid(repo)?) != self.pull_tip))
             || Destination::read(repo, self.branch(), &now.push_config)? != self.destination
         {
             return Err(changed(repo));
@@ -194,6 +211,18 @@ impl PointerUpdate {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncStep {
+    Pull {
+        repo: PathBuf,
+        upstream: String,
+        tip: String,
+        review: Arc<SyncReview>,
+    },
+    CommitStaged {
+        repo: PathBuf,
+        plan: Arc<crate::CommitPlan>,
+        group: crate::CommitGroup,
+        review: Arc<SyncReview>,
+    },
     CommitPointers {
         repo: PathBuf,
         pointers: Vec<PointerUpdate>,
@@ -212,13 +241,19 @@ pub enum SyncStep {
 impl SyncStep {
     pub fn repo(&self) -> &Path {
         match self {
-            Self::CommitPointers { repo, .. } | Self::Push { repo, .. } => repo,
+            Self::Pull { repo, .. }
+            | Self::CommitStaged { repo, .. }
+            | Self::CommitPointers { repo, .. }
+            | Self::Push { repo, .. } => repo,
         }
     }
 
     pub fn review(&self) -> &SyncReview {
         match self {
-            Self::CommitPointers { review, .. } | Self::Push { review, .. } => review,
+            Self::Pull { review, .. }
+            | Self::CommitStaged { review, .. }
+            | Self::CommitPointers { review, .. }
+            | Self::Push { review, .. } => review,
         }
     }
 }
@@ -245,6 +280,18 @@ impl SyncPlan {
             check_stop(cancel)?;
             let review = step.review();
             match step {
+                SyncStep::Pull {
+                    repo,
+                    tip,
+                    upstream,
+                    ..
+                } => {
+                    review.verify_pull(repo, tip, upstream)?;
+                }
+                SyncStep::CommitStaged { repo, plan, .. } => {
+                    review.verify(repo, &review.before.commit)?;
+                    plan.check(repo, Some(&review.before.commit))?;
+                }
                 SyncStep::CommitPointers { repo, pointers, .. } => {
                     review.verify(repo, &review.before.commit)?;
                     verify_pointers(repo, pointers, false, cancel)?;
@@ -261,6 +308,109 @@ impl SyncPlan {
         }
         Ok(())
     }
+}
+
+fn upstream_oid(repo: &Path) -> Result<String, GitError> {
+    let oid = git::read(repo, ["rev-parse", "--verify", "@{upstream}^{commit}"])?;
+    Ok(String::from_utf8_lossy(&oid).trim().to_owned())
+}
+
+/// Satu fase per persetujuan. Setelah HEAD berubah, baca lagi relasi
+/// gitlink dan tujuan push sebelum menawarkan langkah berikutnya.
+pub fn plan_workspace_sync(
+    selected: &[PathBuf],
+    commit_staged: &[PathBuf],
+) -> Result<SyncPlan, GitError> {
+    let mut all = Workspace::open_many(selected)?;
+    all.repos.retain(|r| selected.contains(&r.path));
+    for path in selected {
+        let Some(repo) = all.find(path) else {
+            return Err(changed(path));
+        };
+        match &repo.state {
+            RepoState::Failed(e) => return Err(e.clone()),
+            RepoState::Uninitialized => return Err(changed(path)),
+            RepoState::Ready(status) => {
+                if !status.conflicts.is_empty() || status.ongoing.is_some() || status.lock.is_some()
+                {
+                    return Err(GitError::Failed(format!(
+                        "Finish the operation or resolve conflicts in {} first.",
+                        path.display()
+                    )));
+                }
+                if status.branch.has_remote
+                    && status.branch.oid.is_some()
+                    && !status.branch.is_detached()
+                    && status.branch.push_config.problem().is_none()
+                    && status.branch.outgoing.is_none()
+                {
+                    return Err(GitError::Failed(format!(
+                        "{} has no verified push tracking branch. Fetch the destination or publish it separately first.",
+                        path.display()
+                    )));
+                }
+                if let Some(problem) = status.branch.push_config.problem() {
+                    return Err(GitError::Failed(format!("{} · {problem}", path.display())));
+                }
+            }
+        }
+    }
+    let mut steps = Vec::new();
+    for node in &all.repos {
+        let status = node.status().unwrap();
+        let branch = &status.branch;
+        if branch.behind == 0 {
+            continue;
+        }
+        if branch.ahead > 0 || !status.staged.is_empty() {
+            return Err(GitError::Failed(format!(
+                "{} needs a separate Pull. Review divergent commits or staged changes first.",
+                node.path.display()
+            )));
+        }
+        let upstream = branch.upstream.clone().ok_or_else(|| changed(&node.path))?;
+        let tip = upstream_oid(&node.path)?;
+        git::check_tree_change(&node.path, &tip, &upstream)?;
+        let review = Arc::new(review(node, branch, false, false, Some(tip.clone()))?);
+        steps.push(SyncStep::Pull {
+            repo: node.path.clone(),
+            upstream,
+            tip,
+            review,
+        });
+    }
+    if steps.is_empty() {
+        all.repos.sort_by_key(|node| Reverse(node.depth));
+        for node in &all.repos {
+            let status = node.status().unwrap();
+            if !commit_staged.contains(&node.path) || status.staged.is_empty() {
+                continue;
+            }
+            if status.staged.iter().any(|c| c.is_submodule) {
+                return Err(GitError::Failed(format!(
+                    "Review staged pointers in {} separately.",
+                    node.path.display()
+                )));
+            }
+            let plan = crate::CommitPlan::new(&node.path)?;
+            let paths = status.staged.iter().map(|c| c.path.clone()).collect();
+            let group = plan.group_for(&status.branch, &paths)?;
+            let review = Arc::new(review(node, &status.branch, false, false, None)?);
+            steps.push(SyncStep::CommitStaged {
+                repo: node.path.clone(),
+                plan: Arc::new(plan),
+                group,
+                review,
+            });
+        }
+    }
+    if steps.is_empty() {
+        return plan(&all);
+    }
+    Ok(SyncPlan {
+        steps,
+        repos: all.repos.into_iter().map(|node| node.path).collect(),
+    })
 }
 
 /// Tinjau dari bawah agar commit baru di tengah ikut dicatat oleh semua induk.
@@ -295,7 +445,7 @@ pub fn plan(workspace: &Workspace) -> Result<SyncPlan, GitError> {
                 repo.name()
             )));
         }
-        let review = Arc::new(review(repo, &status.branch, will_commit, will_push)?);
+        let review = Arc::new(review(repo, &status.branch, will_commit, will_push, None)?);
         involved.push(repo.path.clone());
         if update
             && let RepoKind::Submodule {
@@ -344,6 +494,7 @@ fn review(
     branch: &Branch,
     commit: bool,
     push: bool,
+    pull_tip: Option<String>,
 ) -> Result<SyncReview, GitError> {
     let name = repo.name();
     let before = branch.push_target().ok_or_else(|| {
@@ -356,7 +507,7 @@ fn review(
             "{name} has no remote to push to."
         )));
     }
-    if branch.behind > 0 {
+    if branch.behind > 0 && pull_tip.is_none() {
         return Err(GitError::Failed(format!(
             "Pull the remote changes in {name} first."
         )));
@@ -396,6 +547,7 @@ fn review(
         identity: repo.status().and_then(|s| s.identity.clone()),
         before,
         destination,
+        pull_tip,
         outgoing,
         ahead,
         created: commit.then(OnceLock::new),
@@ -504,6 +656,42 @@ pub fn run(step: &SyncStep, cancel: &Cancel) -> Result<String, GitError> {
     let repo = step.repo();
     let review = step.review();
     match step {
+        SyncStep::Pull { tip, upstream, .. } => {
+            review.verify_pull(repo, tip, upstream)?;
+            git::write_until(
+                repo,
+                ["fetch", "--quiet", "--no-recurse-submodules"],
+                Vec::new(),
+                cancel,
+                "Fetch cancelled.",
+            )?;
+            // Jangan gabungkan commit baru yang belum disetujui.
+            review.verify_pull(repo, tip, upstream)?;
+            check_stop(cancel)?;
+            git::write(
+                repo,
+                [
+                    "-c",
+                    "submodule.recurse=false",
+                    "merge",
+                    "--ff-only",
+                    "--no-autostash",
+                    "--no-edit",
+                    tip,
+                ],
+                Vec::new(),
+            )?;
+            if Branch::read(repo)?.oid.as_ref() != Some(tip) {
+                return Err(changed(repo));
+            }
+            Ok(tip.clone())
+        }
+        SyncStep::CommitStaged { plan, group, .. } => {
+            review.verify(repo, &review.before.commit)?;
+            plan.commit(repo, std::slice::from_ref(group), cancel)?
+                .pop()
+                .ok_or_else(|| changed(repo))
+        }
         SyncStep::CommitPointers {
             pointers, message, ..
         } => {

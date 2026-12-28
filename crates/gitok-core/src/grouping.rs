@@ -12,13 +12,13 @@ use crate::{
     proposal::Index,
 };
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitGroup {
     pub files: Vec<usize>,
     pub message: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct CommitPlan {
     branch: Branch,
     snapshot: Proposal,
@@ -135,7 +135,7 @@ impl CommitPlan {
         }
     }
 
-    fn check(&self, repo: &Path, head: Option<&str>) -> Result<(), GitError> {
+    pub(crate) fn check(&self, repo: &Path, head: Option<&str>) -> Result<(), GitError> {
         let state = RepoStatus::read(repo)?;
         if state.branch.head != self.branch.head
             || state.branch.oid.as_deref() != head

@@ -50,6 +50,7 @@ enum Choice {
     Git(Box<Action>),
     ToggleAll(Area),
     Review(Edit),
+    WorkspaceSync,
     SmartSync(PathBuf),
     File(PathBuf, Option<Area>),
     HistoryFile(PathBuf),
@@ -242,6 +243,7 @@ impl Gitok {
         if let Some(all) = self.project.workspace()
             && all.repos.len() > 1
         {
+            entries.push(Entry::new("Smart Workspace Sync", Choice::WorkspaceSync));
             if let Some(root) = self.sync_root() {
                 entries.push(
                     Entry::new("Smart Submodule Sync", Choice::SmartSync(root.to_owned()))
@@ -385,6 +387,7 @@ impl Palette {
                 Choice::Refresh => app.reload(window, owner),
                 Choice::Visit(forward) => app.revisit(forward, window, owner),
                 Choice::Page(page) => app.show_page(page, owner),
+                Choice::WorkspaceSync => app.workspace_sync(window, owner),
                 Choice::SmartSync(root) => app.review_sync(&root, window, owner),
                 Choice::Review(edit) => app.review(edit, window, owner),
                 Choice::Git(action) => app.act_here(Some(*action), window, owner),

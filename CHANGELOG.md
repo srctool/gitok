@@ -10,6 +10,9 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- **Smart Workspace Sync** meninjau Pull, commit file di staging, pembaruan
+  pointer dan Push untuk repo pilihan. Setujui setiap tahap secara terpisah.
+
 - **Changelists** menyimpan daftar file per repo dan branch. Pindahkan file
   antardaftar, kelompokkan sisa perubahan dengan saran lokal, lalu buat
   commit per daftar tanpa mengubah staging file lain.

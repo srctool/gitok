@@ -89,7 +89,7 @@ pub use status::{
 pub use submodule::update as update_submodule;
 pub use submodule_sync::{
     PointerUpdate, SyncPlan, SyncReview, SyncStep, plan as plan_submodule_sync,
-    run as run_submodule_sync,
+    plan_workspace_sync, run as run_submodule_sync,
 };
 pub use versions::{FileContent, commit_versions, reviewed_line, versions};
 pub use watch::{Changed, News, Watch};

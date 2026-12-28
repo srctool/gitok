@@ -13,7 +13,7 @@ use std::{
 };
 
 use gitok_core::{Area, Change, GitError, Stash};
-use gpui_kit::{Context, Task, Window};
+use gpui_kit::{Context, Task, Window, component::diff::DiffLinePosition};
 
 use super::{
     Gitok,
@@ -68,6 +68,7 @@ pub(super) struct Navigation {
     tab: Tab,
     trail: trail::Trail,
     saved: HashMap<PathBuf, Layout>,
+    pub(super) tabs: super::repo_tabs::RepoTabs,
     widths: Widths,
 }
 
@@ -76,7 +77,7 @@ struct Layout {
     page: Page,
     widths: Widths,
     top: usize,
-    file: Option<(Area, PathBuf)>,
+    file: Option<(Area, PathBuf, Option<DiffLinePosition>)>,
     log_limit: usize,
     all_branches: bool,
     filter: Option<gitok_core::GraphFilter>,
@@ -117,7 +118,7 @@ pub(super) struct Tab {
     pub(super) timeline: Option<Timeline>,
     /// File yang diff-nya sedang dibuka.
     pub(super) file: Option<OpenedFile>,
-    restore: Option<(Area, PathBuf)>,
+    restore: Option<(Area, PathBuf, Option<DiffLinePosition>)>,
     /// Yang sudah dipindahkan git, tetapi belum terbaca di tempat barunya.
     moved: Vec<(Area, PathBuf)>,
     pub(super) arrivals: Vec<Arrival>,
@@ -197,13 +198,17 @@ impl Navigation {
     /// Repo baru mengikuti tab aktif. Repo yang sudah dikunjungi punya
     /// posisi sendiri. Pembacaan sebelumnya selalu dibatalkan.
     pub(super) fn go_to(&mut self, repo: PathBuf) -> bool {
+        self.go_to_at(repo, None)
+    }
+
+    fn go_to_at(&mut self, repo: PathBuf, line: Option<DiffLinePosition>) -> bool {
         if self.repo.as_ref() == Some(&repo) {
             return false;
         }
         self.remember_visit();
         if let Some(previous) = self.repo.take() {
             let file = self.tab.file.as_ref().and_then(|file| match file.source {
-                Source::Area(area) => Some((area, file.change.path.clone())),
+                Source::Area(area) => Some((area, file.change.path.clone(), line)),
                 Source::Commit(_) | Source::Compare(_) => None,
             });
             self.saved.insert(
@@ -231,6 +236,7 @@ impl Navigation {
             self.tab.restore = layout.file;
             self.place().make_room(layout.top as isize);
         }
+        self.tabs.follow(&repo);
         self.repo = Some(repo);
         true
     }
@@ -400,7 +406,7 @@ impl Gitok {
         }
         self.panes.update(cx, |state, _| state.clear());
         self.file_panels.update(cx, |state, _| state.clear());
-        if let Some((area, path)) = self.navigation.tab.restore.take()
+        if let Some((area, path, line)) = self.navigation.tab.restore.take()
             && let Some(change) = self
                 .selected_repo()
                 .and_then(|repo| repo.status())
@@ -413,6 +419,9 @@ impl Gitok {
         {
             self.navigation.trail.restoring = true;
             self.open_file(Source::Area(area), change, cx);
+            if let (Some(line), Some(file)) = (line, &self.navigation.tab.file) {
+                file.resume_at(line);
+            }
             self.navigation.trail.restoring = false;
         }
     }
@@ -450,7 +459,13 @@ impl Gitok {
     pub(super) fn select(&mut self, repo: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.close_settings(cx);
         self.close_chooser(cx);
-        if self.navigation.go_to(repo) {
+        let line = self
+            .navigation
+            .tab
+            .file
+            .as_ref()
+            .and_then(|file| file.reading_position(cx));
+        if self.navigation.go_to_at(repo, line) {
             self.restore_layout(cx);
             self.clear_news();
             self.clear_names(window, cx);

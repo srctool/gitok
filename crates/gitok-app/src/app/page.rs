@@ -179,7 +179,8 @@ impl Gitok {
                 blank(format!("This repository could not be read. {error}"), cx).into_any_element()
             }
         };
-        page.child(self.render_heading(repo, cx))
+        page.children(self.render_repo_tabs(cx))
+            .child(self.render_heading(repo, cx))
             .when(repo.status().is_some(), |this| {
                 this.child(self.render_tabs(cx))
             })

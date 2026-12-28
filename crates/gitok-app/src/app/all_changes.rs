@@ -404,6 +404,23 @@ impl Entry {
         let entry = self.clone();
         let owner = owner.clone();
         let detail = format!("{area} · {target} · {}", short_path(&self.origin.repo));
+        let description = v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(h_flex().child(components::path(
+                &self.change.path,
+                self.change.kind == gitok_core::ChangeKind::Deleted,
+                cx,
+            )))
+            .child(
+                div()
+                    .truncate()
+                    .text_size(theme::SMALL)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(detail),
+            );
+        #[cfg(not(feature = "production"))]
+        let description = super::flows::measure(description, super::flows::OVERVIEW_FILE);
         let line = components::open_row(ix, active, label.clone(), cx)
             .track_focus(&focus.of(ix, cx))
             .h(px(46.))
@@ -411,23 +428,7 @@ impl Entry {
                 "{label} · {}",
                 self.origin.repo.display()
             )))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(h_flex().child(components::path(
-                        &self.change.path,
-                        self.change.kind == gitok_core::ChangeKind::Deleted,
-                        cx,
-                    )))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(theme::SMALL)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(detail),
-                    ),
-            )
+            .child(description)
             .when(self.area != Area::Conflicts, |row| {
                 let op = if self.area == Area::Staged {
                     "Unstage"
@@ -445,8 +446,6 @@ impl Entry {
                 let toggle = super::flows::measure(toggle, super::flows::OVERVIEW_TOGGLE);
                 row.child(toggle)
             });
-        #[cfg(not(feature = "production"))]
-        let line = super::flows::measure(line, super::flows::OVERVIEW_FILE);
         line.on_click(move |_, window, cx| {
             let _ = owner.update(cx, |app, cx| entry.activate(app, false, window, cx));
         })

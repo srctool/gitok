@@ -134,6 +134,18 @@ fn parse(patch: &Result<Patch, GitError>) -> Result<Vec<DiffFile>, String> {
     }
 }
 
+impl OpenedFile {
+    pub(super) fn reading_position(&self, cx: &App) -> Option<DiffLinePosition> {
+        let view = self.view.read(cx);
+        view.top_visible_line(self.steady)
+            .or_else(|| view.top_visible_line(DiffSide::Original))
+    }
+
+    pub(super) fn resume_at(&self, line: DiffLinePosition) {
+        self.anchor.set(Some(line));
+    }
+}
+
 impl Gitok {
     pub(super) fn full_screen(&self) -> bool {
         !self.is_covered()
@@ -149,11 +161,7 @@ impl Gitok {
         if let Some(file) = self.navigation.file_mut() {
             // Gunakan DiffState yang sama agar posisi gulir dan seleksi tetap
             // mengikuti baris sumber saat lebar panel berubah.
-            let view = file.view.read(cx);
-            let anchor = view
-                .top_visible_line(file.steady)
-                .or_else(|| view.top_visible_line(DiffSide::Original));
-            file.anchor.set(anchor);
+            file.anchor.set(file.reading_position(cx));
             file.full_screen = !file.full_screen;
             if !file.full_screen && file.display != DiffOptions::default() {
                 self.display_diff(DiffOptions::default(), cx);

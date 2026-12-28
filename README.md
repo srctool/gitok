@@ -274,6 +274,22 @@ Dasbor menghitung semua repo yang terbuka sekali per path. Klik nama untuk
 membuka repo. Gunakan tombol pilihan di sebelah kiri untuk memilih beberapa
 repo dan meninjau target Fetch atau Push yang memenuhi syarat.
 
+### Tab repo dan jendela baru
+
+Klik kanan repo lain di sidebar dan pilih **Open in New Tab**. Klik nama
+tab untuk kembali ke repo sebelumnya. Gitok mengingat draf commit, file
+yang dipilih di Changes, dan posisi baca diff. Jika dua repo bernama sama,
+tab juga menampilkan folder pembeda. Arahkan penunjuk ke tab untuk melihat
+path lengkap.
+
+Tombol **×** menutup tab. Repo tetap ada di sidebar, tempat Anda bisa
+memantau operasi Git yang sedang berjalan. Saat tersisa satu repo di baris
+tab, baris itu otomatis disembunyikan.
+
+Untuk bekerja di jendela terpisah, klik kanan repo dan pilih **Open in
+New Window**. Untuk worktree lain, pilih **New Window** di **Worktrees**.
+Setiap jendela menjalankan proses Gitok sendiri dengan antrean terpisah.
+
 ### All Changes
 
 Jika ada lebih dari satu repo terbuka, pilih **All Changes** di sebelah

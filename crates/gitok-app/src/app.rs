@@ -43,6 +43,7 @@ mod push_to;
 mod queue;
 mod remotes;
 mod replay;
+mod repo_tabs;
 mod repositories;
 mod resolver;
 mod revision;

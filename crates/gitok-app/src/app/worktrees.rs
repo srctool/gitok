@@ -201,7 +201,14 @@ fn render_row(
         })
         .when(!worktree.is_current && !worktree.is_missing, |this| {
             let (owner, path) = (owner.clone(), worktree.path.clone());
-            this.child(
+            let target = path.clone();
+            let app = owner.clone();
+            this.child(button("worktree-window", "New Window", true, cx).on_click(
+                move |_, _, cx| {
+                    let _ = app.update(cx, |this, cx| this.open_repo_window(target.clone(), cx));
+                },
+            ))
+            .child(
                 button("open-worktree", "Open", true, cx).on_click(move |_, window, cx| {
                     let _ =
                         owner.update(cx, |this, cx| this.open_worktree(path.clone(), window, cx));

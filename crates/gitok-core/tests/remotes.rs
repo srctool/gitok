@@ -763,15 +763,19 @@ fn checking_push_reads_the_original_push_url_without_changing_local_refs() {
     git(&repo, &["config", "remote.origin.pushurl", &fork]);
     save(&repo, "candidate", "local");
     let target = status(&repo).branch.push_target().unwrap();
-    let before = git(&repo, &["show-ref"]);
     let fetch_head = repo.join(".git/FETCH_HEAD");
     fs::write(&fetch_head, "mine\n").unwrap();
-    let check = || check_push(&repo, &target).unwrap();
+    let check = || {
+        // The intervening pushes can update remote-tracking refs.
+        let before = git(&repo, &["show-ref"]);
+        let result = check_push(&repo, &target).unwrap();
+        assert_eq!(git(&repo, &["show-ref"]), before);
+        assert_eq!(fs::read_to_string(&fetch_head).unwrap(), "mine\n");
+        result
+    };
     assert_eq!(check(), BranchMissing);
     git(&repo, &["push", &fork, "main"]);
     assert_eq!(check(), Found);
-    assert_eq!(git(&repo, &["show-ref"]), before);
-    assert_eq!(fs::read_to_string(&fetch_head).unwrap(), "mine\n");
     save(&repo, "later", "next");
     git(&repo, &["push", &fork, "main"]);
     assert_eq!(check(), Found);

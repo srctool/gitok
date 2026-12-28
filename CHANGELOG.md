@@ -10,6 +10,9 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- Buka repo di tab baru untuk berpindah tanpa kehilangan draf, pilihan
+  file atau posisi baca diff di Changes. Repo dan worktree juga dapat
+  dibuka di jendela terpisah.
 - **All Changes** menampilkan perubahan lintas proyek atau grup sidebar.
   Tinjau diff, stage dan unstage dari daftar. Setiap repo memiliki draf
   dan hasil commit sendiri.

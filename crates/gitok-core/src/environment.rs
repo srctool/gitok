@@ -398,12 +398,20 @@ mod tests {
     #[test]
     fn a_program_that_keeps_running_is_left_alone() {
         let temp = tempfile::TempDir::new().unwrap();
-        let (_temp, program) = shell("sleep 3; pwd > finished");
+        let (_temp, program) = shell(
+            r#"i=0
+while [ ! -f release ]; do
+    i=$((i+1))
+    [ "$i" -lt 200 ] || exit 1
+    sleep 0.1
+done
+pwd > finished"#,
+        );
         let mut command = Command::new(program);
         command.current_dir(temp.path());
-        let start = Instant::now();
         launch(command).unwrap();
-        assert!(start.elapsed() < Duration::from_millis(2900));
+        std::fs::write(temp.path().join("release"), b"").unwrap();
+        let start = Instant::now();
         let done = temp.path().join("finished");
         while !done.exists() {
             assert!(start.elapsed() < Duration::from_secs(20));

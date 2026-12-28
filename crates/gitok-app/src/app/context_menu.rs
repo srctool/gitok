@@ -52,6 +52,26 @@ impl Target {
         move |menu, _, cx| match &self {
             Self::Repo(path) => {
                 let mut menu = menu;
+                if owner
+                    .read_with(cx, |app, _| app.navigation.repo() != Some(path))
+                    .unwrap_or(false)
+                {
+                    let target = path.clone();
+                    menu = menu.item(item(
+                        &owner,
+                        cx,
+                        "Open in New Tab",
+                        move |app, window, cx| {
+                            app.open_repo_tab(&target, window, cx);
+                        },
+                    ));
+                }
+                let target = path.clone();
+                menu = menu.item(item(&owner, cx, "Open in New Window", move |app, _, cx| {
+                    if app.project.contains(&target) {
+                        app.open_repo_window(target.clone(), cx);
+                    }
+                }));
                 for page in [Page::Changes, Page::History, Page::Branches] {
                     let path = path.clone();
                     menu = menu.item(item(&owner, cx, page.title(), move |app, window, cx| {

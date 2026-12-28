@@ -331,6 +331,7 @@ impl Gitok {
         }
         let changed =
             previous.as_ref() != self.navigation.repo() || self.project.workspace().is_none();
+        self.navigation.tabs.retain(&workspace);
         self.project.workspace = Some(workspace);
         if let Some(view) = self.navigation.overview() {
             view.invalidate();

@@ -176,7 +176,9 @@ pub(super) const FIRST_LINE: usize = 13;
 pub(super) const APPLY_LINES: usize = 14;
 pub(super) const OVERVIEW_FILE: usize = 15;
 pub(super) const OVERVIEW_TOGGLE: usize = 16;
-const CONTROL_COUNT: usize = 17;
+pub(super) const OTHER_TAB: usize = 17;
+pub(super) const CLOSE_TAB: usize = 18;
+const CONTROL_COUNT: usize = 19;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {
@@ -3747,15 +3749,23 @@ async fn from_outside(flow: &mut Flow<'_>, repo: &Path) {
         write(&[line]);
         flow.pause(Duration::from_millis(100)).await;
     }
-    flow.pause(Duration::from_secs(2)).await;
+    let now = Workspace::open(repo).unwrap();
+    let expected = &now.root().status().unwrap().unstaged;
+    // Tunggu hasil pembacaan terakhir tanpa memicu refresh dari tes.
+    flow.until("the final external edit", |app| {
+        app.project
+            .workspace()
+            .and_then(|all| all.find(repo))
+            .and_then(|repo| repo.status())
+            .is_some_and(|status| &status.unstaged == expected)
+            && !app.project.is_reading()
+    })
+    .await;
     let (during_edits, _) = flow.slow_counts();
-    let shown = flow.status(repo).unstaged;
-    let now = Workspace::open(repo).ok();
-    let now = now.and_then(|all| all.root().status().map(|status| status.unstaged.clone()));
     flow.check(
         "builds are ignored, and many edits are read only a few times",
-        during_build == 0 && (1..=6).contains(&during_edits) && now.as_ref() == Some(&shown),
-        format_args!("read {during_build} times, then {during_edits}: {shown:?}"),
+        during_build == 0 && (1..=6).contains(&during_edits),
+        format_args!("read {during_build} times, then {during_edits}"),
     );
     fs::remove_dir_all(folder).expect("test folder");
     git(repo, &["checkout", "--quiet", "--", "external.txt"]);
@@ -5298,6 +5308,96 @@ async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
             && fs::read_to_string(a.join("same.txt")).unwrap() == "alpha unstaged\n"
             && subject(&a) == "Edit same.txt",
         format_args!("{} {kept:?} {cleared:?}", subject(&b)),
+    );
+    fs::write(a.join("same.txt"), "alpha line\n".repeat(120)).unwrap();
+    flow.reload().await;
+    flow.select(&a);
+    flow.with(|app, _, cx| app.show_page(Page::Changes, cx));
+    flow.open_file(Path::new("same.txt"));
+    let loaded = |app: &mut Gitok| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.patch_text().is_some())
+    };
+    flow.until("alpha patch", loaded).await;
+    flow.draw();
+    flow.with(|app, _, cx| {
+        use gpui_kit::component::diff::{DiffLinePosition, DiffSide};
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .unwrap()
+            .view
+            .update(cx, |view, cx| {
+                view.scroll_to_line(
+                    DiffLinePosition::new("same.txt", DiffSide::Modified, 40),
+                    cx,
+                );
+            });
+    });
+    flow.draw();
+    let position = |flow: &mut Flow<'_>| {
+        flow.with(|app, _, cx| {
+            app.navigation
+                .tab()
+                .file
+                .as_ref()?
+                .reading_position(cx)
+                .map(|line| line.line())
+        })
+    };
+    let before = position(flow);
+    flow.with(|app, window, cx| app.open_repo_tab(&b, window, cx));
+    flow.draw();
+    let beta = flow
+        .with(|app, _, _| app.navigation.repo() == Some(&b) && app.navigation.tab().file.is_none());
+    flow.write(&b, "Unfinished beta");
+    flow.click_control(OTHER_TAB);
+    flow.until("restored alpha patch", loaded).await;
+    let start = Instant::now();
+    loop {
+        flow.draw();
+        if position(flow) == before || start.elapsed() >= SLOW {
+            break;
+        }
+        flow.pause(PAUSE).await;
+    }
+    let after = position(flow);
+    flow.check(
+        "repository tabs restore the diff reading position",
+        before.is_some_and(|n| n > 1) && before == after,
+        format_args!("{before:?} -> {after:?}"),
+    );
+    let restored = flow.with(|app, _, _| {
+        app.navigation.repo() == Some(&a)
+            && app.navigation.tab().file.as_ref().is_some_and(|file| {
+                file.change.path == Path::new("same.txt")
+                    && file.source == Source::Area(Area::Unstaged)
+            })
+    });
+    let drafts = flow.message(&a) == "Keep alpha" && flow.message(&b) == "Unfinished beta";
+    flow.check(
+        "repository tabs restore the selected file and independent drafts",
+        beta && restored && drafts,
+        format_args!("beta {beta}, file {restored}, drafts {drafts}"),
+    );
+    flow.slow_down(&[" commit --quiet"]);
+    flow.with(|app, window, cx| app.commit(window, cx));
+    flow.slow_started().await;
+    flow.progress(&a).await;
+    flow.click_control(CLOSE_TAB);
+    flow.draw();
+    let running = flow
+        .with(|app, _, _| app.navigation.repo() == Some(&b) && app.operations.shown(&a).is_some());
+    flow.slow_finished().await;
+    let committed = subject(&a) == "Keep alpha" && flow.message(&b) == "Unfinished beta";
+    flow.check(
+        "closing a tab keeps its commit running in its original repository",
+        running && committed,
+        format_args!("running {running}, committed {committed}"),
     );
     flow.open_project(&repos.root).await;
 }

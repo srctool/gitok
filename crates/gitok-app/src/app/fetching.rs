@@ -2,6 +2,7 @@
 //! pengguna.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -26,6 +27,8 @@ pub(super) struct Fetching {
     running: Option<Running>,
     /// Kapan putaran terakhir selesai.
     last: Option<Instant>,
+    // Hanya catat upstream yang benar-benar diketahui saat Fetch berhasil.
+    reached: HashMap<(PathBuf, String), Instant>,
     /// Yang terakhir kali tidak bisa diambil, dan alasannya.
     problems: Vec<(PathBuf, SharedString)>,
 }
@@ -56,8 +59,35 @@ impl Fetching {
         problems.find_map(|(path, problem)| (path == repo).then_some(problem))
     }
 
-    /// `repo` baru saja berhasil dihubungi.
-    pub(super) fn has_reached(&mut self, repo: &Path) {
+    /// Waktu fetch Gitok untuk acuan yang sama di workspace ini.
+    pub(super) fn last_fetch(
+        &self,
+        repo: &Path,
+        reference: &str,
+        disk: Option<std::time::SystemTime>,
+    ) -> String {
+        let recorded = self
+            .reached
+            .get(&(repo.to_owned(), reference.to_owned()))
+            .map(Instant::elapsed);
+        let Some(age) = recorded
+            .into_iter()
+            .chain(disk.and_then(|time| time.elapsed().ok()))
+            .min()
+        else {
+            return "Last fetch unknown".into();
+        };
+        match age.as_secs() {
+            0..60 => "Fetched less than a minute ago".into(),
+            s if s < 3600 => format!("Fetched {} min ago", s / 60),
+            s => format!("Fetched {} h ago", s / 3600),
+        }
+    }
+
+    fn has_reached(&mut self, repo: &Path, upstream: Option<String>) {
+        if let Some(name) = upstream {
+            self.reached.insert((repo.to_owned(), name), Instant::now());
+        }
         self.problems.retain(|(path, _)| path != repo);
     }
 
@@ -87,6 +117,16 @@ impl Fetching {
 }
 
 impl Gitok {
+    pub(super) fn record_fetch(&mut self, repo: &Path) {
+        let upstream = self
+            .project
+            .workspace()
+            .and_then(|w| w.find(repo))
+            .and_then(|r| r.status())
+            .and_then(|s| s.branch.upstream.clone());
+        self.project.fetching.has_reached(repo, upstream);
+    }
+
     /// Mulai, atur ulang, atau hentikan sesuai pilihan di Settings.
     pub(super) fn follow_auto_fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let is_on = self.git_ready() && self.settings.auto_fetch().is_some();
@@ -164,12 +204,14 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) -> bool {
         let is_on = self.settings.auto_fetch().is_some();
+        let before = self.project.fetching.problems.clone();
+        if matches!(result, Ok(true)) {
+            self.record_fetch(&repo);
+        }
         let fetching = &mut self.project.fetching;
         fetching.running = None;
-        let before = fetching.problems.clone();
         let is_done = matches!(result, Ok(true));
         match result {
-            Ok(true) => fetching.has_reached(&repo),
             Err(error) if is_on => {
                 let message = gitok_core::redact_diagnostic(&brief(&error)).into();
                 if let Some((_, old)) = fetching.problems.iter_mut().find(|(path, _)| *path == repo)
@@ -179,7 +221,7 @@ impl Gitok {
                     fetching.problems.push((repo.clone(), message));
                 }
             }
-            Ok(false) | Err(_) => {}
+            Ok(_) | Err(_) => {}
         }
         let recovered = is_done
             && self

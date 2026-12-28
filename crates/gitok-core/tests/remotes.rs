@@ -605,6 +605,52 @@ fn a_queued_push_stops_if_its_destination_changes() {
 }
 
 #[test]
+fn previews_follow_pull_and_push_separately_without_touching_refs() {
+    use gitok_core::GraphFilter::{Incoming, Outgoing};
+    let remotes = Remotes::new(&["team", "fork"]);
+    let (other, repo) = remotes.pair("team");
+    git(&repo, &["remote", "add", "personal", &remotes.url("fork")]);
+    git(&repo, &["config", "branch.main.pushRemote", "personal"]);
+    assert!(
+        Outgoing
+            .log(&repo, 10)
+            .unwrap_err()
+            .to_string()
+            .contains("Fetch")
+    );
+    git(&repo, &["push", "personal", "main"]);
+    assert!(Outgoing.log(&repo, 10).unwrap().commits.is_empty());
+    save(&other, "team", "incoming");
+    push(&other).unwrap();
+    fetch(&repo).unwrap();
+    save(&repo, "first", "one");
+    let first = head(&repo);
+    save(&repo, "second", "two");
+    let refs = git(&repo, &["show-ref"]);
+    let (incoming, time) = Incoming.log_with_fetch_time(&repo, 10).unwrap();
+    assert!(time.is_some());
+    assert!(Outgoing.log_with_fetch_time(&repo, 10).unwrap().1.is_none());
+    assert_eq!(git(&repo, &["show-ref"]), refs);
+    git(&repo, &["fetch", "personal"]);
+    let refs = git(&repo, &["show-ref"]);
+    assert!(Incoming.log_with_fetch_time(&repo, 10).unwrap().1.is_none());
+    assert!(Outgoing.log_with_fetch_time(&repo, 10).unwrap().1.is_some());
+    assert_eq!(incoming.commits.len(), 1);
+    assert_eq!(incoming.commits[0].oid, head(&other));
+    assert!(Outgoing.log(&repo, 1).unwrap().has_more);
+    let outgoing = Outgoing.log(&repo, 10).unwrap();
+    assert_eq!(outgoing.commits.len(), 2);
+    assert_eq!(outgoing.commits[0].oid, head(&repo));
+    assert_eq!(outgoing.commits[1].oid, first);
+    git(
+        &repo,
+        &["config", "remote.personal.pushurl", &remotes.url("team")],
+    );
+    assert!(Outgoing.log(&repo, 10).is_err());
+    assert_eq!(git(&repo, &["show-ref"]), refs);
+}
+
+#[test]
 fn push_counts_and_sends_only_the_fork_branch() {
     let remotes = Remotes::new(&["team", "fork"]);
     let (_, repo) = remotes.pair("team");

@@ -168,12 +168,30 @@ impl Gitok {
 
     fn active_filter(&self, cx: &Context<Self>) -> Option<Div> {
         let filter = self.navigation.tab().filter.as_ref()?;
+        let mut title = filter_title(filter);
+        if matches!(filter, GraphFilter::Incoming | GraphFilter::Outgoing) {
+            let repo = self.selected_repo()?;
+            let branch = &repo.status()?.branch;
+            let remote = if matches!(filter, GraphFilter::Incoming) {
+                branch.upstream.clone()
+            } else {
+                branch.push_config.label()
+            };
+            if let Some(remote) = remote {
+                let disk = match &self.navigation.tab().listing {
+                    Some(Ok(Listing::History { fetched, .. })) => *fetched,
+                    _ => None,
+                };
+                let fetched = self.project.fetching.last_fetch(&repo.path, &remote, disk);
+                title = format!("{title} · {} · {remote} · {fetched}", branch.label());
+            }
+        }
         Some(
             h_flex()
                 .px_3()
                 .flex_none()
                 .gap_2()
-                .child(div().flex_1().truncate().child(filter_title(filter)))
+                .child(div().flex_1().child(title))
                 .child(
                     button("clear-graph", "Show All", true, cx)
                         .on_click(cx.listener(|app, _, _, cx| app.filter_graph(None, cx))),
@@ -204,7 +222,18 @@ impl Gitok {
             return v_flex()
                 .size_full()
                 .children(self.active_filter(cx))
-                .child(blank("No commits match this filter.", cx))
+                .child(blank(
+                    match tab.filter.as_ref() {
+                        Some(GraphFilter::Incoming) => {
+                            "No incoming commits in the last fetched history."
+                        }
+                        Some(GraphFilter::Outgoing) => {
+                            "No outgoing commits against the local tracking branch."
+                        }
+                        _ => "No commits match this filter.",
+                    },
+                    cx,
+                ))
                 .into_any_element();
         }
         if rows.is_empty() {
@@ -556,6 +585,8 @@ pub(super) fn filter_title(filter: &GraphFilter) -> String {
     let (action, item) = match filter {
         GraphFilter::Solo(item) => ("Solo", item),
         GraphFilter::Hide(item) => ("Hide", item),
+        GraphFilter::Incoming => return "Incoming from Pull source".into(),
+        GraphFilter::Outgoing => return "Outgoing to Push destination".into(),
     };
     let kind = match item.kind {
         RefKind::Remote => "remote",

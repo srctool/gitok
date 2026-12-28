@@ -244,7 +244,7 @@ impl Gitok {
             }
             // Push ke fork tidak membuktikan semua remote Fetch sudah pulih.
             if matches!(job.action, Action::Fetch) {
-                self.project.fetching.has_reached(repo);
+                self.record_fetch(repo);
             }
         }
         // Saat membuka proyek kita belum tahu apakah ia juga memuat repo ini.

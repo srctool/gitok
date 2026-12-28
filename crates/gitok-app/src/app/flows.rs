@@ -89,6 +89,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_PREVIEWS").is_some() {
+            sync(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_ALL_CHANGES").is_some() {
             all_changes(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -178,7 +182,9 @@ pub(super) const OVERVIEW_FILE: usize = 15;
 pub(super) const OVERVIEW_TOGGLE: usize = 16;
 pub(super) const OTHER_TAB: usize = 17;
 pub(super) const CLOSE_TAB: usize = 18;
-const CONTROL_COUNT: usize = 19;
+pub(super) const INCOMING: usize = 19;
+pub(super) const OUTGOING: usize = 20;
+const CONTROL_COUNT: usize = 21;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {
@@ -2672,6 +2678,86 @@ async fn sync(flow: &mut Flow<'_>, repos: &Repos) {
     save(auth, "here.txt", "from here\n");
     flow.reload().await;
     flow.select(auth);
+    flow.with(|app, window, cx| {
+        app.show_page(Page::Changes, cx);
+        app.act_here(Some(Action::Fetch), window, cx);
+    });
+    flow.idle().await;
+    let refs = git(auth, &["show-ref"]);
+    let upstream = flow.status(auth).branch.upstream.unwrap();
+    let recorded = flow.with(|app, _, _| {
+        let fetching = &app.project.fetching;
+        fetching
+            .last_fetch(auth, &upstream, None)
+            .starts_with("Fetched")
+            && fetching.last_fetch(auth, "another/main", None) == "Last fetch unknown"
+    });
+    flow.check(
+        "fetch time belongs to the fetched branch only",
+        recorded,
+        upstream,
+    );
+    for (control, oid, text) in [
+        (INCOMING, head(&friend), "from friend"),
+        (OUTGOING, head(auth), "from here"),
+    ] {
+        flow.click_control(control);
+        flow.listed().await;
+        flow.draw();
+        let found = flow.with(|app, _, cx| {
+            let Some(Ok(Listing::History { rows, .. })) = &app.navigation.tab().listing else {
+                return false;
+            };
+            let Some(commit) = rows.iter().find_map(|row| match row {
+                HistoryRow::Commit(c) if c.oid == oid => Some(c.clone()),
+                _ => None,
+            }) else {
+                return false;
+            };
+            app.open_details(commit, None, cx);
+            true
+        });
+        flow.check(
+            "preview opens the expected commit without pulling or pushing",
+            found && git(auth, &["show-ref"]) == refs,
+            &oid,
+        );
+        if found {
+            flow.until("preview commit details", |app| {
+                app.navigation
+                    .tab()
+                    .commit
+                    .as_ref()
+                    .is_some_and(|c| c.details.is_some())
+            })
+            .await;
+            flow.with(|app, _, cx| {
+                let opened = app.navigation.tab().commit.as_ref().unwrap();
+                let change = opened.details.as_ref().unwrap().as_ref().unwrap().changes[0].clone();
+                app.open_file(Source::Commit(opened.commit.clone()), change, cx);
+            });
+            flow.until("preview patch", |app| {
+                app.navigation
+                    .tab()
+                    .file
+                    .as_ref()
+                    .is_some_and(|f| f.patch_text().is_some())
+            })
+            .await;
+            let correct = flow.with(|app, _, _| {
+                app.navigation
+                    .tab()
+                    .file
+                    .as_ref()
+                    .unwrap()
+                    .patch_text()
+                    .unwrap()
+                    .contains(text)
+            });
+            flow.check("preview diff uses the selected commit", correct, text);
+        }
+        flow.with(|app, _, cx| app.show_page(Page::Changes, cx));
+    }
     flow.sync().await;
     let (error, remote) = (flow.error(), head(&repos.beside("auth.git")));
     flow.check(

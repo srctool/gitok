@@ -310,6 +310,19 @@ perbarui daftar dan tinjau ulang. Klik **Changes** untuk kembali ke satu repo.
 
 ### Fetch dan Push
 
+Klik **↓** di sebelah **Pull** untuk meninjau commit dari upstream yang
+belum ada di branch lokal. Klik **↑** di sebelah **Push** untuk meninjau
+commit lokal yang belum ada di tujuan Push. Di **History**, pilih commit
+lalu file untuk membaca diff. **Show All** menghapus filter.
+
+Pratinjau hanya membaca riwayat lokal. Periksa nama branch pembanding dan
+waktu Fetch di atas daftar. Gitok memakai catatan Fetch pada workspace
+aktif atau entri `FETCH_HEAD` yang cocok dengan branch, alamat, dan commit.
+Jika tertulis **Last fetch unknown**, jalankan Fetch untuk remote yang
+sesuai. Untuk fork yang berbeda dari sumber Pull, gunakan
+`git fetch <nama-remote-fork>`. Jika muncul **↑?**, klik untuk melihat
+informasi yang masih dibutuhkan atau pilih tujuan melalui **Remotes**.
+
 Gunakan **Fetch** untuk memperbarui data remote. Di **Fetch all** atau
 **Push all**, periksa daftar repo, pilih grup, Favorites, atau repo satu per
 satu, lalu konfirmasi. Setiap repo diproses sekali meski juga disematkan.

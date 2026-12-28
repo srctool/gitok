@@ -18,9 +18,7 @@ use super::{
     repositories::{branch_label, drift_label},
 };
 use crate::{
-    components::{
-        Pressable as _, blank, button, counted_button, hint, primary_button, ringed, room_for,
-    },
+    components::{Pressable as _, blank, button, counted_button, hint, primary_button, ringed},
     motion::Glow,
     platform::shortcuts,
     theme,
@@ -30,7 +28,7 @@ use crate::{
 pub(super) struct RemoteAction {
     id: &'static str,
     pub(super) name: &'static str,
-    count: Option<(char, u32)>,
+    count: Option<u32>,
     tip: SharedString,
     pub(super) action: Action,
 }
@@ -67,14 +65,14 @@ impl Gitok {
                 add(
                     "pull",
                     "Pull",
-                    Some(('↓', branch.behind)),
+                    Some(branch.behind),
                     "Integrate remote commits using the pull strategy in Settings".into(),
                     pull(false),
                 );
                 add(
                     "push",
                     "Push",
-                    branch.outgoing.map(|n| ('↑', n)),
+                    branch.outgoing,
                     target.push_config.summary().into(),
                     Action::Push(target.clone()),
                 );
@@ -87,7 +85,7 @@ impl Gitok {
                     } else {
                         "Publish"
                     },
-                    branch.outgoing.map(|n| ('↑', n)),
+                    branch.outgoing,
                     if target.push_config.sets_upstream() {
                         format!("{} · Set this destination as the Pull upstream. For a one-time push, use Remotes → Push to…",target.push_config.summary()).into()
                     } else {
@@ -274,15 +272,6 @@ impl Gitok {
         footer: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        // Tulisannya, dan yang terpanjang yang diberi tempat.
-        let label = |name: &str, arrow: char, count: u32| {
-            let with = |count| format!("{name} {arrow}{count}");
-            match count {
-                0 => (name.to_owned(), with(99)),
-                _ => (with(count), with(99)),
-            }
-        };
-        let fixed = |name: &str| (name.to_owned(), String::new());
         let mut buttons = Vec::new();
         let changes = self.navigation.page() == Page::Changes;
         for remote in self.remote_actions(repo, status) {
@@ -309,10 +298,48 @@ impl Gitok {
                 buttons.push(hint(review, reason.to_owned()));
                 continue;
             }
-            let (label, widest) = match remote.count {
-                Some((arrow, count)) => label(remote.name, arrow, count),
-                None => fixed(remote.name),
+            // Pratinjau harus tetap bisa dibuka saat Pull atau Push diblokir.
+            let incoming = remote.id == "pull";
+            let preview = if incoming || matches!(remote.action, Action::Push(_)) {
+                let (id, arrow, filter, title) = if incoming {
+                    (
+                        "incoming",
+                        '↓',
+                        gitok_core::GraphFilter::Incoming,
+                        "Preview incoming commits",
+                    )
+                } else {
+                    (
+                        "outgoing",
+                        '↑',
+                        gitok_core::GraphFilter::Outgoing,
+                        "Preview outgoing commits",
+                    )
+                };
+                let count = remote.count.map_or_else(|| "?".into(), |n| n.to_string());
+                let path = repo.path.clone();
+                let preview = button(id, format!("{arrow}{count}"), true, cx).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        if app.navigation.repo() == Some(&path) {
+                            app.show_page(Page::History, cx);
+                            app.filter_graph(Some(filter.clone()), cx);
+                        }
+                    }),
+                );
+                #[cfg(not(feature = "production"))]
+                let preview = super::flows::measure(
+                    preview,
+                    if incoming {
+                        super::flows::INCOMING
+                    } else {
+                        super::flows::OUTGOING
+                    },
+                );
+                Some(hint(preview, title))
+            } else {
+                None
             };
+            let label = remote.name.to_owned();
             let label = match &remote.action {
                 Action::Push(target) => match target.push_config.label() {
                     Some(destination) if destination.chars().count() <= 24 => {
@@ -333,9 +360,8 @@ impl Gitok {
                 _ => blocked.map_or(remote.tip, SharedString::from),
             };
             let path = repo.path.clone();
-            let button = button(remote.id, label, blocked.is_none(), cx)
-                .child(room_for(widest))
-                .when(blocked.is_none(), |this| {
+            let button =
+                button(remote.id, label, blocked.is_none(), cx).when(blocked.is_none(), |this| {
                     this.on_click(cx.listener(move |this, _, window, cx| {
                         this.act(path.clone(), action.clone(), window, cx);
                     }))
@@ -347,6 +373,7 @@ impl Gitok {
                 button
             };
             buttons.push(hint(button, tip));
+            buttons.extend(preview);
         }
         if footer == changes
             && let Some(target) = self.confirmed_pushes.get(&repo.path)

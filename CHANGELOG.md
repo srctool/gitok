@@ -10,6 +10,9 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- Klik angka **↓** atau **↑** untuk melihat daftar commit dan diff
+  sebelum Pull atau Push. Gitok menampilkan branch pembanding dan waktu
+  Fetch yang diketahui, termasuk saat Push menuju fork.
 - Buka repo di tab baru untuk berpindah tanpa kehilangan draf, pilihan
   file atau posisi baca diff di Changes. Repo dan worktree juga dapat
   dibuka di jendela terpisah.

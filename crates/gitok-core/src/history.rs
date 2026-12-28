@@ -1,6 +1,6 @@
 //! Riwayat commit dari HEAD.
 
-use std::path::Path;
+use std::{path::Path, time::SystemTime};
 
 use crate::{
     git::{self, GitError},
@@ -250,6 +250,9 @@ pub(crate) fn parse_change<'a>(
 pub enum GraphFilter {
     Solo(Ref),
     Hide(Ref),
+    /// Commit unik pada upstream Pull atau HEAD terhadap tujuan Push.
+    Incoming,
+    Outgoing,
 }
 
 impl Ref {
@@ -263,10 +266,96 @@ impl Ref {
     }
 }
 
+// FETCH_HEAD berlaku per worktree dan bisa ditimpa fetch remote lain.
+// Cocokkan hash, branch dan alamat sekaligus. Jangan tampilkan alamat.
+fn fetched_at(repo: &Path, label: &str, tip: &str) -> Option<SystemTime> {
+    let file = git::directory(repo).join("FETCH_HEAD");
+    let meta = file.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    let contents = std::fs::read_to_string(file).ok()?;
+    let remotes = crate::remotes(repo).ok()?;
+    let mut candidates = remotes.iter().filter_map(|remote| {
+        let branch = label.strip_prefix(&remote.name)?.strip_prefix('/')?;
+        Some((branch, &remote.fetch))
+    });
+    let (branch, url) = candidates.next()?;
+    if candidates.next().is_some() {
+        return None;
+    }
+    let address = url.trim_end_matches('/');
+    let short = address.strip_suffix(".git").unwrap_or(address);
+    let prefix = format!("branch '{branch}' of ");
+    let found = contents.lines().any(|line| {
+        let mut fields = line.splitn(3, '\t');
+        fields.next() == Some(tip)
+            && fields
+                .nth(1)
+                .and_then(|v| v.strip_prefix(&prefix))
+                .is_some_and(|source| source == address || source == short)
+    });
+    found.then(|| meta.modified().ok()).flatten()
+}
+
 impl GraphFilter {
+    fn remote_log(&self, repo: &Path, limit: usize) -> Result<(Log, Option<SystemTime>), GitError> {
+        let branch = crate::Branch::read(repo)?;
+        let head = branch
+            .oid
+            .as_deref()
+            .ok_or_else(|| GitError::Failed("Create a commit before comparing branches.".into()))?;
+        let incoming = matches!(self, Self::Incoming);
+        let tracking = if incoming {
+            "@{upstream}"
+        } else {
+            let push = &branch.push_config;
+            if let Some(problem) = push.problem() {
+                return Err(GitError::Failed(problem.to_owned()));
+            }
+            push.tracking_ref().ok_or_else(|| {
+                GitError::Failed(
+                    "Choose a push destination with a matching fetch ref in Remotes.".into(),
+                )
+            })?
+        };
+        let tip = git::read(repo, ["rev-parse", "--verify", "--end-of-options", &format!("{tracking}^{{commit}}")])
+            .map_err(|_| GitError::Failed(if incoming {
+                "Fetch the pull source or set an upstream branch first.".into()
+            } else {
+                "Fetch the push destination first. A new branch has no remote commits to compare yet.".into()
+            }))?;
+        let tip = String::from_utf8_lossy(&tip);
+        let (include, exclude) = if incoming {
+            (tip.trim(), head)
+        } else {
+            (head, tip.trim())
+        };
+        let count = format!("--max-count={}", limit.saturating_add(1));
+        let mut commits = commits(repo, &[&count, "--topo-order", include, "--not", exclude])?;
+        let has_more = commits.len() > limit;
+        commits.truncate(limit);
+        let label = if incoming {
+            branch.upstream
+        } else {
+            branch.push_config.label()
+        };
+        let fetched = label.and_then(|name| fetched_at(repo, &name, tip.trim()));
+        Ok((Log { commits, has_more }, fetched))
+    }
+
     pub fn log(&self, repo: &Path, limit: usize) -> Result<Log, GitError> {
+        self.log_with_fetch_time(repo, limit).map(|(log, _)| log)
+    }
+
+    pub fn log_with_fetch_time(
+        &self,
+        repo: &Path,
+        limit: usize,
+    ) -> Result<(Log, Option<SystemTime>), GitError> {
         let wanted = match self {
             Self::Solo(item) | Self::Hide(item) => item.full_name(),
+            Self::Incoming | Self::Outgoing => return self.remote_log(repo, limit),
         };
         let keep = |name: &str| (name == wanted) == matches!(self, Self::Solo(_));
         let refs = git::read(
@@ -296,7 +385,7 @@ impl GraphFilter {
             tips.extend_from_slice(b"HEAD\n");
         }
         if tips.is_empty() {
-            return Ok(Log::default());
+            return Ok((Log::default(), None));
         }
         let count = format!("--max-count={}", limit.saturating_add(1));
         let args = ["--topo-order", &count, "--stdin", "--"];
@@ -306,6 +395,6 @@ impl GraphFilter {
         for commit in &mut commits {
             commit.refs.retain(|item| keep(&item.full_name()));
         }
-        Ok(Log { commits, has_more })
+        Ok((Log { commits, has_more }, None))
     }
 }

@@ -21,6 +21,7 @@ pub(super) enum Listing {
         rows: Arc<Vec<HistoryRow>>,
         graph: Arc<history::Graph>,
         commits: usize,
+        fetched: Option<std::time::SystemTime>,
         has_more: bool,
     },
     Branches(Arc<Vec<BranchEntry>>),
@@ -70,18 +71,19 @@ impl Gitok {
                     Ok(match page {
                         Page::Changes | Page::History => {
                             // `git log` gagal di repo yang belum punya commit.
-                            let log = if let Some(filter) = filter {
-                                filter.log(&repo, limit)?
+                            let (log, fetched) = if let Some(filter) = filter {
+                                filter.log_with_fetch_time(&repo, limit)?
                             } else if has_commits {
-                                gitok_core::graph_log(&repo, limit, all_branches)?
+                                (gitok_core::graph_log(&repo, limit, all_branches)?, None)
                             } else {
-                                gitok_core::Log::default()
+                                (gitok_core::Log::default(), None)
                             };
                             let commits = log.commits.len();
                             let has_more = log.has_more;
                             let rows = history::rows(log);
                             Listing::History {
                                 commits,
+                                fetched,
                                 has_more,
                                 graph: Arc::new(history::Graph::new(&rows)),
                                 rows: Arc::new(rows),

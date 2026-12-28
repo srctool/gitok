@@ -3,7 +3,7 @@
 //! termasuk perubahan yang sengaja dibiarkan di luar pilihan.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -51,8 +51,13 @@ impl CommitPlan {
     }
 
     pub fn groups(&self) -> Vec<CommitGroup> {
+        Self::suggest_groups(self.changes())
+    }
+
+    /// Saran yang sama bisa dipakai sebelum staging, untuk menyusun changelist.
+    pub fn suggest_groups(changes: &[Change]) -> Vec<CommitGroup> {
         let mut buckets = BTreeMap::<(PathBuf, &str), Vec<usize>>::new();
-        for (ix, change) in self.changes().iter().enumerate() {
+        for (ix, change) in changes.iter().enumerate() {
             let path = &change.path;
             let folder = path.parent().unwrap_or(Path::new(""));
             let category = match path.extension().and_then(|e| e.to_str()) {
@@ -68,16 +73,48 @@ impl CommitPlan {
         buckets
             .into_values()
             .map(|files| {
-                let message = self.suggestion(&files);
+                let message = Self::describe_group(changes, &files);
                 CommitGroup { files, message }
             })
             .collect()
     }
 
     pub fn suggestion(&self, files: &[usize]) -> String {
+        Self::describe_group(self.changes(), files)
+    }
+
+    /// Petakan pilihan ke snapshot index. Jangan diam-diam mengurangi daftar
+    /// bila satu file hilang, berpindah atau belum di-stage.
+    pub fn group_for(
+        &self,
+        branch: &Branch,
+        paths: &BTreeSet<PathBuf>,
+    ) -> Result<CommitGroup, GitError> {
+        let files: Vec<_> = self
+            .changes()
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, change)| paths.contains(&change.path).then_some(ix))
+            .collect();
+        if self.branch.head != branch.head
+            || self.branch.oid != branch.oid
+            || paths.is_empty()
+            || files.len() != paths.len()
+        {
+            return Err(failed(
+                "The branch or staged files changed. Review the changelist again.",
+            ));
+        }
+        Ok(CommitGroup {
+            message: self.suggestion(&files),
+            files,
+        })
+    }
+
+    fn describe_group(source: &[Change], files: &[usize]) -> String {
         let changes = files
             .iter()
-            .filter_map(|&ix| self.changes().get(ix))
+            .filter_map(|&ix| source.get(ix))
             .cloned()
             .collect::<Vec<_>>();
         match changes.as_slice() {

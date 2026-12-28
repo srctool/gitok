@@ -901,7 +901,7 @@ fn all_changes_rechecks_branch_and_index_before_writing() {
     stage.review_changes(&before);
     git(&repo, &["switch", "-qc", "other"]);
     assert!(
-        matches!(stage.run(), Err(GitError::Failed(reason)) if reason.contains("Refresh All Changes"))
+        matches!(stage.run(), Err(GitError::Failed(reason)) if reason.contains("changed since review"))
     );
     drop(stage);
     assert!(status(&repo).staged.is_empty());
@@ -913,8 +913,24 @@ fn all_changes_rechecks_branch_and_index_before_writing() {
     fs::write(repo.join("same.txt"), "later").unwrap();
     git(&repo, &["add", "same.txt"]);
     assert!(
-        matches!(job.run(), Err(GitError::Failed(reason)) if reason.contains("Refresh All Changes"))
+        matches!(job.run(), Err(GitError::Failed(reason)) if reason.contains("changed since review"))
     );
     assert_eq!(status(&repo).branch.oid, before.branch.oid);
     assert_eq!(git(&repo, &["show", ":same.txt"]), "later");
+}
+
+#[test]
+fn reviewed_staging_stops_if_another_file_was_staged_while_waiting() {
+    let temp = repository();
+    let repo = gitok_core::repository_root(temp.path()).unwrap();
+    fs::write(repo.join("a.txt"), "reviewed").unwrap();
+    let before = status(&repo);
+    let mut job = Job::new(&repo, repo.clone(), Action::Stage(before.unstaged.clone()));
+    job.review_list(&before);
+    fs::write(repo.join("other"), "external edit").unwrap();
+    git(&repo, &["add", "other"]);
+    assert!(
+        matches!(job.run(), Err(GitError::Failed(reason)) if reason.contains("changed since review"))
+    );
+    assert_eq!(git(&repo, &["diff", "--cached", "--name-only"]), "other");
 }

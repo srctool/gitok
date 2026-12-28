@@ -572,6 +572,16 @@ impl Job {
         });
     }
 
+    // Stage list melewati file yang sudah di-stage sebagian. Pastikan
+    // keputusan itu masih berlaku ketika giliran daftar ini tiba.
+    pub(super) fn review_list(&mut self, status: &gitok_core::RepoStatus) {
+        self.reviewed_changes = Some(ReviewedChanges {
+            head: status.branch.head.clone(),
+            oid: status.branch.oid.clone(),
+            staged: Some(status.staged.clone()),
+        });
+    }
+
     pub(super) fn new(project: &Path, repo: PathBuf, action: Action) -> Self {
         Self {
             project: project.to_owned(),
@@ -717,9 +727,12 @@ impl Job {
         if let Some(review) = &self.reviewed_changes {
             let now = gitok_core::RepoStatus::read_at_root(&self.repo)?;
             let same_files = match &self.action {
-                Action::Stage(files) => files
-                    .iter()
-                    .all(|file| now.unstaged.contains(file) || now.conflicts.contains(file)),
+                Action::Stage(files) => {
+                    review.staged.as_ref().is_none_or(|s| s == &now.staged)
+                        && files
+                            .iter()
+                            .all(|file| now.unstaged.contains(file) || now.conflicts.contains(file))
+                }
                 Action::Unstage(files) => files.iter().all(|file| now.staged.contains(file)),
                 // Hunk memeriksa ulang isi patch saat dijalankan.
                 _ => review
@@ -729,7 +742,7 @@ impl Job {
             };
             if now.branch.head != review.head || now.branch.oid != review.oid || !same_files {
                 return Err(GitError::Failed(format!(
-                    "{} changed since review. Refresh All Changes and check the branch and files again.",
+                    "{} changed since review. Refresh and check the branch and files again.",
                     self.repo.display()
                 )));
             }

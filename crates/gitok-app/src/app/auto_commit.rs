@@ -202,6 +202,15 @@ impl Gitok {
         h_flex()
             .pt_1()
             .gap_2()
+            .children(
+                (!status.staged.is_empty() || !status.unstaged.is_empty()).then(|| {
+                    link("changelists", "Changelists…", cx).on_click(cx.listener(
+                        |app, _, window, cx| {
+                            app.open_lists(window, cx);
+                        },
+                    ))
+                }),
+            )
             .children((Scope::of(status) == Ok(Scope::Staged)).then(|| {
                 link("group-staged", "Group staged…", cx)
                     .on_click(cx.listener(|this, _, window, cx| this.group_staged(window, cx)))

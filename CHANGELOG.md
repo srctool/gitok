@@ -10,6 +10,9 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- **Changelists** menyimpan daftar file per repo dan branch. Pindahkan file
+  antardaftar, kelompokkan sisa perubahan dengan saran lokal, lalu buat
+  commit per daftar tanpa mengubah staging file lain.
 - Klik angka **↓** atau **↑** untuk melihat daftar commit dan diff
   sebelum Pull atau Push. Gitok menampilkan branch pembanding dan waktu
   Fetch yang diketahui, termasuk saat Push menuju fork.

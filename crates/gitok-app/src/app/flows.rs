@@ -89,6 +89,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_LISTS").is_some() {
+            changelists(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_PREVIEWS").is_some() {
             sync(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -117,6 +121,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         file_history(&mut flow, &repos).await;
         editing_history(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
+        changelists(&mut flow, &repos).await;
         commit_groups(&mut flow, &repos).await;
         appearance(&mut flow, &repos).await;
         palette(&mut flow, &repos).await;
@@ -2405,6 +2410,111 @@ async fn editing_history(flow: &mut Flow<'_>, repos: &Repos) {
         };
         flow.check(op.label(), ok, "history preview failed to apply");
     }
+    flow.open_project(&repos.root).await;
+}
+
+async fn changelists(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("changelists");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "login", "base");
+    for name in ["login", "README.md", "other"] {
+        fs::write(repo.join(name), "staged").unwrap();
+    }
+    git(&repo, &["add", "-A"]);
+    fs::write(repo.join("login"), "private edit").unwrap();
+    fs::write(repo.join("helper"), "new file").unwrap();
+    flow.open_project(&repo).await;
+    flow.write(&repo, "unrelated draft");
+    let initial = git(&repo, &["write-tree"]);
+    let view = flow.with(|app, w, cx| app.open_lists(w, cx).unwrap());
+    flow.with_window(|w, cx| {
+        view.update(cx, |v, cx| {
+            for (name, files) in [
+                ("Login", &["login", "helper", "README.md"][..]),
+                ("Docs", &["README.md"][..]),
+            ] {
+                v.name.update(cx, |input, cx| input.set_value(name, w, cx));
+                v.create(w, cx);
+                for path in files {
+                    v.assign(Path::new(path), cx);
+                }
+            }
+            v.suggest(cx);
+            v.select("Login".into(), cx);
+        })
+    });
+    flow.draw();
+    let settings = Settings::load(folders::settings()).0;
+    let saved = settings.changelists(&repo, "refs/heads/main");
+    flow.check(
+        "moving files and grouping unassigned changes preserves manual lists and the index",
+        saved.lists.len() == 3
+            && saved.lists["Login"].len() == 2
+            && saved.lists["Docs"].contains(Path::new("README.md"))
+            && settings
+                .changelists(&repo, "refs/heads/side")
+                .lists
+                .is_empty()
+            && settings
+                .changelists(&repos.root, "refs/heads/main")
+                .lists
+                .is_empty()
+            && git(&repo, &["write-tree"]) == initial,
+        format_args!("{saved:?}"),
+    );
+    flow.with_window(|w, cx| view.update(cx, |v, cx| v.proceed(true, w, cx)));
+    flow.idle().await;
+    flow.draw();
+    flow.check(
+        "Stage list adds new files and leaves partially staged files unchanged",
+        git(&repo, &["show", ":helper"]) == "new file"
+            && git(&repo, &["show", ":login"]) == "staged",
+        "unexpected staged content",
+    );
+    flow.with_window(|w, cx| view.update(cx, |v, cx| v.close(w, cx)));
+    for (name, count) in [("Login", 2), ("Docs", 1)] {
+        let view = flow.with(|app, w, cx| app.open_lists(w, cx).unwrap());
+        flow.with_window(|w, cx| {
+            view.update(cx, |v, cx| {
+                v.select(name.into(), cx);
+                v.proceed(false, w, cx);
+            })
+        });
+        let dialog = flow
+            .with(|app, _, _| app.group_dialog.as_ref().and_then(WeakEntity::upgrade))
+            .expect("list review");
+        let start = Instant::now();
+        while flow.with(|_, _, cx| dialog.read(cx).selected(cx).is_empty())
+            && start.elapsed() < PATIENCE
+        {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        flow.with_window(|w, cx| {
+            dialog.update(cx, |v, cx| {
+                let selected = v.selected(cx);
+                assert_eq!(selected.len(), 1);
+                assert_eq!(selected[0].files.len(), count);
+                v.edit_message(0, name, w, cx);
+                v.submit(w, cx);
+            })
+        });
+        flow.idle().await;
+    }
+    let log = git(&repo, &["log", "-2", "--format=%s"]);
+    let left = git(&repo, &["diff", "--cached", "--name-only"]);
+    let draft = flow.message(&repo);
+    flow.check(
+        "each list creates its own commit and keeps unrelated staging, draft and unstaged edits",
+        log.lines().eq(["Docs", "Login"])
+            && left == "other"
+            && draft == "unrelated draft"
+            && git(&repo, &["show", "HEAD:login"]) == "staged"
+            && fs::read(repo.join("login")).unwrap() == b"private edit"
+            && git(&repo, &["diff", "--name-only", "HEAD^", "HEAD"]) == "README.md",
+        format_args!("{log:?} {left:?} {draft:?}"),
+    );
     flow.open_project(&repos.root).await;
 }
 

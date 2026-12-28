@@ -42,13 +42,25 @@ pub(super) struct Groups {
 
 impl Gitok {
     pub(super) fn group_staged(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.review_groups(None, window, cx);
+    }
+
+    pub(super) fn review_groups(
+        &mut self,
+        list: Option<super::changelists::Selection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if window.has_active_dialog(cx) || self.operations.is_closing() {
             return;
         }
         let Some(repo) = self.selected_repo() else {
             return;
         };
-        let title = format!("Group staged changes · {}", repo.name());
+        let title = match &list {
+            Some(list) => format!("Review {} · {}", list.name, repo.name()),
+            None => format!("Group staged changes · {}", repo.name()),
+        };
         let repo = repo.path.clone();
         let owner = cx.entity();
         let view = cx.new(|cx: &mut Context<Groups>| {
@@ -56,12 +68,19 @@ impl Gitok {
             cx.observe(&owner, |_, _, cx| cx.notify()).detach();
             let load = cx.spawn_in(window, async move |view, cx| {
                 let result = cx
-                    .background_spawn(async move { CommitPlan::new(&path) })
+                    .background_spawn(async move {
+                        let plan = CommitPlan::new(&path)?;
+                        let groups = match list {
+                            Some(list) => vec![plan.group_for(&list.branch, &list.paths)?],
+                            None => plan.groups(),
+                        };
+                        Ok::<_, gitok_core::GitError>((plan, groups))
+                    })
                     .await;
                 let _ = view.update_in(cx, |view, window, cx| {
                     match result {
-                        Ok(plan) => {
-                            for mut group in plan.groups() {
+                        Ok((plan, groups)) => {
+                            for mut group in groups {
                                 group.message = view.suggestion(&plan, &group.files, group.message);
                                 view.add(group, window, cx);
                             }

@@ -161,6 +161,7 @@ struct Content {
     files_width: Option<f32>,
     split_diff: bool,
     reviews: Vec<Review>,
+    changelists: Vec<Changelists>,
     /// [`Agent::id`]; `None` berarti tanpa AI.
     agent: Option<String>,
     messages: MessageStyle,
@@ -180,6 +181,38 @@ struct Content {
     /// Milik versi Gitok lain. Disimpan kembali apa adanya.
     #[serde(flatten)]
     others: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Changelists {
+    pub repo: PathBuf,
+    pub branch: String,
+    pub lists: std::collections::BTreeMap<String, std::collections::BTreeSet<PathBuf>>,
+}
+
+impl Settings {
+    pub(crate) fn changelists(&self, repo: &Path, branch: &str) -> Changelists {
+        self.content
+            .changelists
+            .iter()
+            .find(|c| c.repo == repo && c.branch == branch)
+            .cloned()
+            .unwrap_or_else(|| Changelists {
+                repo: repo.to_owned(),
+                branch: branch.to_owned(),
+                lists: Default::default(),
+            })
+    }
+
+    pub(crate) fn save_changelists(&mut self, lists: Changelists) -> Result<(), String> {
+        let mut next = self.content.clone();
+        next.changelists
+            .retain(|c| c.repo != lists.repo || c.branch != lists.branch);
+        if !lists.lists.is_empty() {
+            next.changelists.push(lists);
+        }
+        self.save(next)
+    }
 }
 
 /// Penanda lokal tanpa isi patch. Urutan dari paling lama ditandai.

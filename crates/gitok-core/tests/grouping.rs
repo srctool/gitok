@@ -127,3 +127,33 @@ fn stop_between_groups_leaves_the_next_change_staged() {
         assert_eq!(git(repo, &["diff", "--cached", "--name-only"]), "docs/b.md");
     });
 }
+
+#[test]
+fn a_changelist_requires_the_reviewed_branch_and_every_selected_path() {
+    let dir = repository(&[("a", b"old"), ("b", b"old"), ("outside", b"old")]);
+    let repo = dir.path();
+    for file in ["a", "b", "outside"] {
+        write(repo, file, "staged");
+    }
+    git(repo, &["add", "-A"]);
+    let branch = common::status(repo).branch;
+    let paths = ["a".into(), "b".into()].into_iter().collect();
+    let plan = CommitPlan::new(repo).unwrap();
+    let group = plan.group_for(&branch, &paths).unwrap();
+    assert_eq!(group.files.len(), 2);
+    git(repo, &["switch", "-qc", "side"]);
+    let other = CommitPlan::new(repo).unwrap();
+    assert!(other.group_for(&branch, &paths).is_err());
+    git(repo, &["switch", "-q", "main"]);
+    git(repo, &["reset", "-q", "--", "b"]);
+    let changed = CommitPlan::new(repo).unwrap();
+    assert!(changed.group_for(&branch, &paths).is_err());
+    assert!(plan.commit(repo, &[group], &Cancel::default()).is_err());
+    assert_eq!(
+        git(repo, &["diff", "--cached", "--name-only"])
+            .lines()
+            .collect::<Vec<_>>(),
+        ["a", "outside"]
+    );
+    assert_eq!(common::status(repo).branch.oid, branch.oid);
+}

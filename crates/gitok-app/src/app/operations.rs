@@ -90,6 +90,17 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.enqueue_action(repo, action, None, window, cx);
+    }
+
+    pub(super) fn enqueue_action(
+        &mut self,
+        repo: PathBuf,
+        action: Action,
+        reviewed_list: Option<&gitok_core::RepoStatus>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Dialog lama bisa disetujui setelah proyeknya ditinggalkan.
         let Some(project) = self.project.workspace().and_then(|all| all.root_for(&repo)) else {
             return;
@@ -106,7 +117,9 @@ impl Gitok {
             return;
         }
         let mut job = Job::new(project, repo, action);
-        if self.navigation.tab().all_changes.is_some()
+        if let Some(status) = reviewed_list {
+            job.review_list(status);
+        } else if self.navigation.tab().all_changes.is_some()
             && let Some(status) = self
                 .project
                 .workspace()

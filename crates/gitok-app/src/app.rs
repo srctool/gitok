@@ -6,6 +6,7 @@ mod agent_worktree;
 mod all_changes;
 mod auto_commit;
 mod branches;
+mod changelists;
 mod changes;
 mod chooser;
 mod closing;

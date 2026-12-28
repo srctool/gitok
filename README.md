@@ -169,6 +169,29 @@ sendiri sebelum mengubah kode. Menutup dialog membatalkan permintaan aktif.
 
 ## Membagi perubahan menjadi beberapa commit
 
+### Changelists
+
+Di **Changes**, buka **Changelists…**. Ketik nama daftar lalu klik
+**Create**. Pilih daftar tujuan dan klik **Add** atau **Move here** pada
+file. Satu path hanya bisa masuk satu daftar. **Group unassigned** memakai
+saran lokal yang sama dengan **Group staged…** untuk file yang masih bebas.
+
+1. Tinjau file di bagian atas daftar. Klik **Diff** untuk membukanya di
+   Changes. Buka kembali **Changelists…** untuk melanjutkan.
+2. Jika ada file yang belum di-stage, pilih **Stage list** untuk menambahkan
+   file tersebut. Untuk file bertanda **Partial**, Gitok mempertahankan
+   pilihan staging Anda. Gunakan Changes untuk memilih baris lain.
+3. Klik **Review commit…**, periksa daftar file dan pesan, lalu konfirmasi
+   commit. Ulangi untuk daftar berikutnya. File di luar daftar tetap di
+   staging jika sudah di-stage sebelumnya.
+
+Gitok menyimpan nama daftar dan path di pengaturan lokal per repo dan
+branch. File yang bersih tidak ditampilkan. Jika path tersebut berubah
+lagi, file muncul kembali di daftar yang sama. **Remove** melepaskan file
+dari daftar. **Delete list** menghapus daftar tanpa mengubah file atau index.
+
+### Group staged
+
 Stage file atau bagian file yang akan diproses. Di tab **Changes**, buka
 **Group staged…**. Gitok mengusulkan kelompok berdasarkan folder, dokumentasi,
 tes, dan kode lain. Pengelompokan berlangsung di komputer Anda tanpa agent.

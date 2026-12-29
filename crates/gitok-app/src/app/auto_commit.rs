@@ -24,6 +24,7 @@ use super::{
 };
 use crate::{
     components::{button, hint, link},
+    settings::{CommitFormat, CommitTemplate, MessageStyle},
     theme,
 };
 
@@ -31,13 +32,21 @@ const CHANGED: &str = review_text::REPOSITORY_CHANGED;
 const CANCELLED: &str = review_text::COMPOSE_CANCELLED;
 const KEPT: &str = review_text::DRAFT_CHANGED;
 
+/// Snapshot the repository's selection when the job is queued. Only the
+/// language, basic format and global instructions are sent to the agent.
+#[derive(Default)]
+pub(super) struct AutoStyle {
+    messages: MessageStyle,
+    template: Option<CommitTemplate>,
+}
+
 /// Susun pesan untuk perubahan di `repo`. `scope` adalah cakupan yang dilihat
 /// pengguna saat menekan tombolnya.
 pub(super) fn compose(
     repo: &Path,
     scope: Scope,
     agent: Option<Agent>,
-    style: &crate::settings::MessageStyle,
+    options: &AutoStyle,
     cancel: &Cancel,
 ) -> Result<Outcome, GitError> {
     let proposal = match agent {
@@ -48,6 +57,7 @@ pub(super) fn compose(
     if proposal.scope() != scope {
         return Err(GitError::Failed(CHANGED.into()));
     }
+    let style = &options.messages;
     let message = match agent {
         None => Ok(style.local(proposal.changes(), proposal.plain_message())),
         Some(agent) => {
@@ -67,10 +77,14 @@ pub(super) fn compose(
     if cancel.is_requested() {
         return Err(GitError::Cancelled(CANCELLED));
     }
-    Ok(match message {
-        Ok(message) => Outcome::Composed(message),
+    Ok(match (message, &options.template) {
+        (Ok(message), Some(template)) => match template.format_generated(&message) {
+            Ok(formatted) => Outcome::Composed(formatted),
+            Err(error) => Outcome::NoMessage(error.into()),
+        },
+        (Ok(message), None) => Outcome::Composed(message),
         // Tidak beralih ke pesan tanpa AI: itu keputusan pengguna.
-        Err(error) => Outcome::NoMessage(error),
+        (Err(error), _) => Outcome::NoMessage(error),
     })
 }
 
@@ -92,11 +106,16 @@ impl Gitok {
         cx: &App,
     ) -> Option<Action> {
         let status = self.project.workspace()?.find(repo)?.status()?;
+        let template = self.settings.auto_template(repo).cloned();
+        let mut messages = self.settings.messages().clone();
+        if let Some(template) = &template {
+            messages.conventional = template.format != CommitFormat::Plain;
+        }
         Some(Action::Compose {
             // Bila tidak ada cakupannya, `rules` yang menolak dan menjelaskannya.
             scope: Scope::of(status).unwrap_or(Scope::Staged),
             agent,
-            style: self.settings.messages().clone().into(),
+            style: AutoStyle { messages, template }.into(),
             replaces: self.drafts.message(repo, cx).to_string(),
         })
     }

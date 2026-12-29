@@ -19,6 +19,19 @@ pub(crate) fn preview(count: usize, limit: usize) -> String {
     format!("Preview · {count}/{limit} title characters")
 }
 pub(crate) const TEMPLATE: &str = "Repository template";
+pub(crate) const CZG: &str = "Conventional (czg)";
+pub(crate) const GITMOJI: &str = "Gitmoji";
+pub(crate) const AUTO_TEMPLATE: &str = "Use for Auto Commit";
+pub(crate) const BAD_EMOJI: &str = "Give each Gitmoji type a different emoji.";
+pub(crate) const BREAKING_REQUIRED: &str =
+    "Describe the breaking change in the footer or clear the ! marker.";
+pub(crate) const DESCRIPTION: &str = "Breaking change description (optional)";
+pub(crate) const PLAIN_ALIAS: &str = "Aliases, one per line (release = Prepare release)";
+pub(crate) const GITMOJI_ALIAS: &str = "Aliases, one per line (release = 📦 Prepare release)";
+pub(crate) const COPY_NAME: &str = "Save as a new template (optional)";
+pub(crate) const BAD_NAME: &str = "Use a unique template name on one line.";
+pub(crate) const REMOVE_TEMPLATE: &str = "Remove template";
+pub(crate) const SAVE_HINT: &str = "Use message saves your template changes for this repository.";
 pub(crate) const BACK: &str = "Back to message";
 pub(crate) const TEMPLATE_FIELDS: [&str; 5] = [
     "Types with optional emoji, separated by commas (feat ✨, fix 🐛)",

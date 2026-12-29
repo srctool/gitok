@@ -358,9 +358,21 @@ Ulangi dengan `owner/repo` privat yang diizinkan. Tes membaca daftar issue dan P
 
 ### Panduan pesan commit
 
-Di Changes, buka **Guided message** untuk mengolah draf manual atau hasil Auto Commit. **Use message** hanya memperbarui draf. Tombol **Commit** tetap terpisah. Batas awal judul adalah 72 karakter termasuk tipe dan scope.
+Di **Changes → Guided message**, pilih template untuk draf manual atau hasil Auto Commit. Batas awal judul adalah 72 karakter, termasuk awalan dan scope. Pratinjau menunjukkan seluruh pesan yang akan masuk ke draf.
 
-Di **Repository template**, masukkan tipe seperti `feat ✨, fix, docs`, scope seperti `api, web`, dan alias seperti `release = feat(api): publish release`. Alias mengganti judul dan mempertahankan badan serta footer. Pola branch `^feat/([0-9]+)-` dengan awalan `PROJ-` menawarkan `Refs: PROJ-42` untuk branch `feat/42-login`. Pilih saran untuk memasukkannya ke footer yang dapat disunting. Pilihan disimpan secara lokal per repo saat memilih **Use message**.
+| Template | Contoh judul |
+| --- | --- |
+| **Conventional (czg)** · pilihan awal | `fix(api): handle expired tokens` |
+| **Gitmoji** | `🐛 (api): handle expired tokens` |
+| **Plain** | `handle expired tokens` |
+
+Untuk membuat variasi, pilih template asal, buka **Repository template**, lalu isi **Save as a new template**. Kosongkan nama jika ingin mengubah template yang dipilih. Pilih **Back to message** untuk meninjau hasilnya. **Remove template** hanya tersedia untuk salinan bernama.
+
+Pada template Conventional, coba tipe `feat ✨, fix, docs`, scope `api, web`, dan alias `release = feat(api): publish release`. Untuk Gitmoji, gunakan emoji berbeda untuk tiap tipe, misalnya `feat ✨, fix 🐛`. Alias hanya mengubah judul. Pola branch `^feat/([0-9]+)-` dengan awalan `PROJ-` menawarkan `Refs: PROJ-42` untuk branch `feat/42-login`. Pilih saran untuk memasukkannya ke footer yang dapat disunting.
+
+**Use message** memperbarui draf dan menyimpan template serta pilihan terakhir secara lokal untuk repo tersebut. **Cancel** mempertahankan draf dan pengaturan sebelumnya. Konfigurasi lama tetap tersedia di **Conventional (czg)**. Tombol **Commit** tetap terpisah.
+
+Aktifkan **Use for Auto Commit** untuk menerapkan template terpilih pada saran berikutnya di repo ini. Secara bawaan, Auto Commit mengikuti format global di **Settings → Commit message preferences**. Bahasa dan instruksi global tetap berlaku. Gitok menerapkan format secara lokal pada hasil agent. Jika tipe yang diusulkan tidak ada di template, Gitok memakai `chore` atau tipe pertama yang tersedia. Periksa pratinjau sebelum commit.
 
 Jalankan `GITOK_CHECK_GUIDE=1 cargo test -p gitok-app --test flows --locked -- run` untuk memeriksa dialog dengan repo sementara.
 

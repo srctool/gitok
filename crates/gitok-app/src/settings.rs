@@ -14,12 +14,15 @@ use serde_json::{Map, Value};
 use crate::platform::programs::Kind;
 
 mod format;
+mod templates;
+pub(crate) use templates::{CommitFormat, CommitTemplates, TemplateId};
 
 const FILE: &str = "settings.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct CommitTemplate {
+    pub format: CommitFormat,
     pub types: String,
     pub scopes: String,
     pub aliases: String,
@@ -32,6 +35,7 @@ pub(crate) struct CommitTemplate {
 impl Default for CommitTemplate {
     fn default() -> Self {
         Self {
+            format: CommitFormat::Conventional,
             types: "feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert".into(),
             scopes: String::new(),
             aliases: String::new(),
@@ -191,7 +195,7 @@ struct Content {
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
     github_cli: Option<PathBuf>,
-    templates: std::collections::BTreeMap<PathBuf, CommitTemplate>,
+    templates: std::collections::BTreeMap<PathBuf, CommitTemplates>,
     title_limits: std::collections::BTreeMap<PathBuf, usize>,
     github_sources: std::collections::BTreeMap<PathBuf, (String, String)>,
     appearance: Appearance,
@@ -393,7 +397,7 @@ impl Settings {
             .unwrap_or(72)
     }
 
-    pub(crate) fn commit_template(&self, repo: &Path) -> CommitTemplate {
+    pub(crate) fn commit_templates(&self, repo: &Path) -> CommitTemplates {
         self.content
             .templates
             .get(repo)
@@ -401,21 +405,29 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    pub(crate) fn auto_template(&self, repo: &Path) -> Option<&CommitTemplate> {
+        self.content
+            .templates
+            .get(repo)
+            .filter(|templates| templates.use_for_auto_commit)
+            .map(CommitTemplates::current)
+    }
+
     pub(crate) fn save_guide(
         &mut self,
         repo: &Path,
         limit: usize,
-        template: &CommitTemplate,
+        templates: &CommitTemplates,
     ) -> Result<(), String> {
-        if self.title_limit(repo) == limit && self.commit_template(repo) == *template {
+        if self.title_limit(repo) == limit && self.commit_templates(repo) == *templates {
             return Ok(());
         }
         let mut next = self.content.clone();
         next.title_limits.insert(repo.to_owned(), limit);
-        if template == &CommitTemplate::default() {
+        if templates == &CommitTemplates::default() {
             next.templates.remove(repo);
         } else {
-            next.templates.insert(repo.to_owned(), template.clone());
+            next.templates.insert(repo.to_owned(), templates.clone());
         }
         self.save(next)
     }

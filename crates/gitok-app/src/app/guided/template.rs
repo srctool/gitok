@@ -1,5 +1,5 @@
 use super::{Message, text};
-use crate::settings::CommitTemplate;
+use crate::settings::{CommitFormat, CommitTemplate};
 use regex::RegexBuilder;
 
 fn list(raw: &str) -> impl Iterator<Item = &str> {
@@ -7,6 +7,25 @@ fn list(raw: &str) -> impl Iterator<Item = &str> {
 }
 
 impl CommitTemplate {
+    pub(in crate::app) fn format_generated(&self, draft: &str) -> Result<String, &'static str> {
+        let mut message = self.parse(draft);
+        if self.format != CommitFormat::Plain {
+            // The generator may use a standard type absent from a custom list.
+            if draft.trim().lines().next() == Some(message.summary) {
+                message = Message::parse_with(draft, &Self::default());
+            }
+            if !self.kinds().any(|(kind, _)| kind == message.kind) {
+                message.kind = self
+                    .kinds()
+                    .find(|(kind, _)| *kind == "chore")
+                    .or_else(|| self.kinds().next())
+                    .ok_or(text::PICK_TYPE)?
+                    .0;
+            }
+        }
+        message.compose_with(self)
+    }
+
     pub(super) fn kinds(&self) -> impl Iterator<Item = (&str, &str)> {
         list(&self.types).map(|part| {
             part.split_once(char::is_whitespace)
@@ -36,6 +55,12 @@ impl CommitTemplate {
         {
             return Err(text::BAD_TYPES);
         }
+        if self.format == CommitFormat::Gitmoji {
+            let mut emojis = std::collections::HashSet::new();
+            if self.kinds().any(|(_, e)| e.is_empty() || !emojis.insert(e)) {
+                return Err(text::BAD_EMOJI);
+            }
+        }
         keys.clear();
         if self.scopes.contains(['\n', '\r', '(', ')']) || self.choices().any(|s| !keys.insert(s)) {
             return Err(text::BAD_SCOPE);
@@ -50,10 +75,10 @@ impl CommitTemplate {
             || self.shortcuts().any(|(k, v)| {
                 k.is_empty() || !keys.insert(k) || {
                     let m = self.parse(v);
-                    m.summary == v
+                    (self.format != CommitFormat::Plain && m.summary == v)
                         || m.summary.is_empty()
                         || self.check_scope(m.scope).is_err()
-                        || m.compose().is_err()
+                        || m.compose_with(self).is_err()
                 }
             })
         {
@@ -112,7 +137,23 @@ impl CommitTemplate {
     }
     pub(super) fn parse<'a>(&'a self, draft: &'a str) -> Message<'a> {
         let mut m = Message::parse_with(draft, self);
-        if let Some((_, emoji)) = self.kinds().find(|(k, _)| *k == m.kind)
+        if self.format == CommitFormat::Plain {
+            return m;
+        }
+        if self.format == CommitFormat::Gitmoji {
+            if let Some((symbol, title)) = m.summary.split_once(' ')
+                && let Some((kind, _)) = self.kinds().find(|(_, emoji)| *emoji == symbol)
+            {
+                m.kind = kind;
+                m.summary = title;
+                if let Some((scope, summary)) =
+                    title.strip_prefix('(').and_then(|s| s.split_once("): "))
+                {
+                    m.scope = scope;
+                    m.summary = summary;
+                }
+            }
+        } else if let Some((_, emoji)) = self.kinds().find(|(k, _)| *k == m.kind)
             && !emoji.is_empty()
             && let Some(rest) = m
                 .summary
@@ -128,6 +169,94 @@ impl CommitTemplate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::{CommitTemplates, TemplateId};
+
+    #[test]
+    fn generated_messages_use_the_selected_types_and_never_stack_prefixes() {
+        let mut templates = CommitTemplates::default();
+        templates.selected = TemplateId::Gitmoji;
+        let template = templates.current();
+        let expected = "📝 Update README.md\n\nRefs: #1";
+        for input in ["docs: Update README.md\n\nRefs: #1", expected] {
+            assert_eq!(template.format_generated(input), Ok(expected.into()));
+        }
+        let mut custom = template.clone();
+        custom.types = "ship 🚀, fix 🐛".into();
+        assert_eq!(
+            custom.format_generated("chore: Update files").unwrap(),
+            "🚀 Update files"
+        );
+        assert_eq!(
+            custom.format_generated("fix(api): save").unwrap(),
+            "🐛 (api): save"
+        );
+        templates.selected = TemplateId::Plain;
+        assert_eq!(
+            templates
+                .current()
+                .format_generated("Update files")
+                .unwrap(),
+            "Update files"
+        );
+    }
+
+    #[test]
+    fn switching_formats_preserves_body_breaking_description_and_references() {
+        let mut templates = CommitTemplates::default();
+        let trailers = "\n\nFirst line\nSecond line\n\nBREAKING CHANGE: new API\nRefs: #7, org/api#3\nFixes #9\nCloses: #10\nResolves: #11";
+        let original = format!("fix(api,ui)!: handle errors{trailers}");
+        let msg = Message::parse(&original);
+        for (id, title) in [
+            (TemplateId::Gitmoji, "🐛 (api,ui): handle errors"),
+            (TemplateId::Plain, "handle errors"),
+            (TemplateId::Czg, "fix(api,ui)!: handle errors"),
+        ] {
+            templates.selected = id;
+            let template = templates.current();
+            let draft = msg.compose_with(template).unwrap();
+            assert_eq!(draft, format!("{title}{trailers}"));
+            assert_eq!(
+                template.parse(&draft).compose_with(template).unwrap(),
+                draft
+            );
+        }
+    }
+
+    #[test]
+    fn gitmoji_requires_unique_symbols_and_round_trips_unscoped_titles() {
+        let mut templates = CommitTemplates::default();
+        templates.selected = TemplateId::Gitmoji;
+        let mut template = templates.current().clone();
+        template.aliases = "release = 📦 Prepare release".into();
+        template.validate().unwrap();
+        for (kind, emoji) in template.kinds() {
+            let draft = format!("{emoji} Prepare release");
+            let msg = template.parse(&draft);
+            assert_eq!(msg.kind, kind);
+            assert_eq!(msg.summary, "Prepare release");
+            assert_eq!(msg.compose_with(&template).unwrap(), draft);
+        }
+        for types in ["feat ✨, fix", "feat ✨, fix ✨"] {
+            template.types = types.into();
+            assert_eq!(template.validate(), Err(text::BAD_EMOJI));
+        }
+    }
+
+    #[test]
+    fn plain_titles_are_literal_and_switching_cannot_silently_drop_a_breaking_marker() {
+        let mut templates = CommitTemplates::default();
+        templates.selected = TemplateId::Plain;
+        let mut plain = templates.current().clone();
+        plain.aliases = "release = Prepare release".into();
+        plain.validate().unwrap();
+        let draft = "fix: keep this literal\n\nRefs: #12";
+        assert_eq!(plain.parse(draft).compose_with(&plain).unwrap(), draft);
+        assert_eq!(
+            Message::parse("fix!: remove flag").compose_with(&plain),
+            Err(text::BREAKING_REQUIRED)
+        );
+        assert_eq!(plain.parse("").compose_with(&plain), Err(text::REQUIRED));
+    }
 
     #[test]
     fn validates_custom_types_aliases_and_scopes() {

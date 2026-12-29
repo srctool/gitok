@@ -166,6 +166,9 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_GUIDE").is_some() {
+            // The full suite puts the fake agent on PATH in install_agents.
+            let program = format!("{}{}", Agent::Claude.id(), env::consts::EXE_SUFFIX);
+            fs::rename(repos.beside(&program), repos.beside("bin").join(program)).unwrap();
             guided_message(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
@@ -2881,6 +2884,7 @@ async fn changelists(flow: &mut Flow<'_>, repos: &Repos) {
 }
 
 async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
+    guided_templates(flow, repos).await;
     let repo = repos.beside("guided");
     fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "-qb", "main"]);
@@ -2985,8 +2989,8 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
     flow.check(
         "custom types, scope lists, aliases and emoji stay local to the repository",
         draft == "ship(api,ui): 🚀 release"
-            && saved.commit_template(&repo).prefix == "PROJ-"
-            && saved.commit_template(&repos.root).prefix == "#",
+            && saved.commit_templates(&repo).current().prefix == "PROJ-"
+            && saved.commit_templates(&repos.root).current().prefix == "#",
         format_args!("{draft:?}"),
     );
     flow.pause(Duration::from_millis(350)).await;
@@ -3067,6 +3071,141 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
     flow.write(&repo, "");
     flow.pause(Duration::from_millis(350)).await;
     flow.open_project(&repos.root).await;
+}
+
+async fn guided_templates(flow: &mut Flow<'_>, repos: &Repos) {
+    use crate::settings::TemplateId;
+    let repo = repos.beside("templates");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "base", "base");
+    fs::write(repo.join("README.md"), "new docs").unwrap();
+    git(&repo, &["add", "README.md"]);
+    flow.open_project(&repo).await;
+    flow.write(&repo, "fix(api): keep draft\n\nDetails\n\nRefs: #1");
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            guide.select_template(TemplateId::Plain, window, cx);
+            guide.select_template(TemplateId::Gitmoji, window, cx);
+            guide.begin_edit(window, cx);
+            guide
+                .copy_name
+                .update(cx, |input, cx| input.set_value("plain", window, cx));
+            guide.configure(cx);
+        })
+    });
+    flow.draw();
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            guide
+                .copy_name
+                .update(cx, |input, cx| input.set_value("Release", window, cx));
+            guide.options[3].update(cx, |input, cx| input.set_value("REL-", window, cx));
+            guide.configure(cx);
+            guide.toggle_auto_template(cx);
+        })
+    });
+    flow.draw();
+    flow.with_window(|window, cx| view.update(cx, |guide, cx| guide.apply(window, cx)));
+    flow.pause(Duration::from_millis(350)).await;
+    let saved = Settings::load(folders::settings()).0;
+    let templates = saved.commit_templates(&repo);
+    let draft = flow.message(&repo);
+    flow.check(
+        "switching templates preserves the scope and trailers and saves a separate named copy",
+        draft == "🐛 (api): keep draft\n\nDetails\n\nRefs: #1"
+            && templates.selected == TemplateId::Named("Release".into())
+            && templates.current().prefix == "REL-"
+            && templates.ids().count() == 4
+            && saved.auto_template(&repo) == Some(templates.current())
+            && saved.auto_template(&repos.root).is_none()
+            && saved.commit_templates(&repos.root).selected == TemplateId::Czg,
+        format_args!("{draft:?} {templates:?}"),
+    );
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            guide.select_template(TemplateId::Gitmoji, window, cx);
+            assert_eq!(guide.template.prefix, "#");
+            guide.select_template(TemplateId::Plain, window, cx);
+            guide.toggle_auto_template(cx);
+            guide.close(window, cx);
+        })
+    });
+    flow.pause(Duration::from_millis(350)).await;
+    let unchanged = flow.message(&repo);
+    flow.check(
+        "cancel preserves both the saved selection and the original draft",
+        unchanged == draft
+            && Settings::load(folders::settings())
+                .0
+                .commit_templates(&repo)
+                == templates,
+        format_args!("{unchanged:?}"),
+    );
+    flow.with(|app, window, cx| app.auto_commit(repo.clone(), None, window, cx));
+    flow.idle().await;
+    let generated = flow.message(&repo);
+    flow.check(
+        "local Auto Commit uses the selected template and preserves the issue decision once",
+        generated.starts_with("📝 ")
+            && generated.ends_with("README.md\n\nRefs: #1")
+            && generated.matches("Refs: #1").count() == 1,
+        format_args!("{generated:?}"),
+    );
+    flow.agent_answers(Duration::ZERO, 0, "docs(api): update examples");
+    flow.with(|app, window, cx| app.auto_commit(repo.clone(), Some(Agent::Claude), window, cx));
+    flow.idle().await;
+    let generated = flow.message(&repo);
+    let input = fs::read_to_string(flow.agent.with_extension("input")).unwrap_or_default();
+    flow.check(
+        "agent results use the repository format locally without sending template details",
+        generated == "📝 (api): update examples\n\nRefs: #1"
+            && input.contains("Conventional Commits")
+            && !input.contains("REL-")
+            && !input.contains("Release"),
+        format_args!("{generated:?}"),
+    );
+    flow.write(&repo, "🐛 (api): keep draft\n\nDetails\n\nRefs: #1");
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            guide.select_template(TemplateId::Plain, window, cx);
+            guide.toggle_auto_template(cx);
+        })
+    });
+    flow.draw();
+    flow.with_window(|window, cx| view.update(cx, |guide, cx| guide.apply(window, cx)));
+    let draft = flow.message(&repo);
+    let saved = Settings::load(folders::settings())
+        .0
+        .commit_templates(&repo);
+    flow.check(
+        "plain omits the header without losing the named template, body or footer",
+        draft == "keep draft\n\nDetails\n\nRefs: #1"
+            && saved.selected == TemplateId::Plain
+            && !saved.use_for_auto_commit
+            && saved.ids().any(|id| id == templates.selected),
+        format_args!("{draft:?} {saved:?}"),
+    );
+    flow.pause(Duration::from_millis(350)).await;
+    flow.write(&repo, "fix(api): keep prefix once\n\nRefs: #1");
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            guide.select_template(TemplateId::Czg, window, cx);
+            guide.apply(window, cx);
+        })
+    });
+    let draft = flow.message(&repo);
+    flow.check(
+        "switching a preformatted plain draft to czg does not repeat the prefix",
+        draft == "fix(api): keep prefix once\n\nRefs: #1",
+        format_args!("{draft:?}"),
+    );
+    flow.write(&repo, "");
+    flow.pause(Duration::from_millis(350)).await;
 }
 
 async fn commit_groups(flow: &mut Flow<'_>, repos: &Repos) {

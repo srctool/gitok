@@ -1,11 +1,12 @@
 //! The dialog owns a copy. Only an explicit apply can replace the original draft.
+mod presets;
 mod references;
 mod template;
 use super::Gitok;
-use crate::{components::choice_with_id, settings::CommitTemplate};
 use crate::{
-    components::{button, choice, primary_button},
+    components::{button, choice, choice_with_id, primary_button},
     i18n::{guided as text, navigation},
+    settings::{CommitFormat, CommitTemplate, CommitTemplates, TemplateId},
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -14,7 +15,7 @@ use gpui_kit::{
         ActiveTheme as _, WindowExt as _,
         dialog::DialogId,
         h_flex,
-        input::{Textarea, TextareaState},
+        input::{InputState, Textarea, TextareaState},
         v_flex,
     },
     div, px,
@@ -54,7 +55,9 @@ impl<'a> Message<'a> {
             breaking: "",
             footer: "",
         };
-        if let Some((prefix, summary)) = title.split_once(": ") {
+        if template.format != CommitFormat::Plain
+            && let Some((prefix, summary)) = title.split_once(": ")
+        {
             let header = prefix.trim_end_matches('!');
             let parts = header.split_once('(');
             let (kind, scope) = match parts {
@@ -88,21 +91,49 @@ impl<'a> Message<'a> {
         message
     }
 
+    #[cfg(test)]
     fn compose(&self) -> Result<String, &'static str> {
+        self.compose_with(&CommitTemplate::default())
+    }
+
+    fn compose_with(&self, template: &CommitTemplate) -> Result<String, &'static str> {
         if self.summary.is_empty() {
             return Err(text::REQUIRED);
         }
-        if self.scope.contains(['(', ')', '\n', '\r']) || self.summary.contains(['\n', '\r']) {
+        if self.summary.contains(['\n', '\r'])
+            || (template.format != CommitFormat::Plain
+                && self.scope.contains(['(', ')', '\n', '\r']))
+        {
             return Err(text::SINGLE);
         }
-        let mut result = self.kind.to_owned();
-        if !self.scope.is_empty() {
-            result.push_str(&format!("({})", self.scope))
+        if template.format != CommitFormat::Conventional && self.bang && self.breaking.is_empty() {
+            return Err(text::BREAKING_REQUIRED);
         }
-        if self.bang || !self.breaking.is_empty() {
-            result.push('!')
+        let mut result = String::new();
+        if template.format != CommitFormat::Plain {
+            template.check_scope(self.scope)?;
+            let (_, emoji) = template
+                .kinds()
+                .find(|(kind, _)| *kind == self.kind)
+                .ok_or(text::PICK_TYPE)?;
+            if template.format == CommitFormat::Conventional {
+                result.push_str(self.kind);
+                if !self.scope.is_empty() {
+                    result.push_str(&format!("({})", self.scope));
+                }
+                if self.bang || !self.breaking.is_empty() {
+                    result.push('!');
+                }
+                result.push_str(": ");
+            }
+            if !emoji.is_empty() {
+                result.push_str(emoji);
+                result.push(' ');
+            }
+            if template.format == CommitFormat::Gitmoji && !self.scope.is_empty() {
+                result.push_str(&format!("({}): ", self.scope));
+            }
         }
-        result.push_str(": ");
         result.push_str(self.summary);
         if !self.body.is_empty() {
             result.push_str("\n\n");
@@ -130,6 +161,8 @@ pub(super) struct Guide {
     original: String,
     dialog: Option<DialogId>,
     kind: String,
+    templates: CommitTemplates,
+    pub(super) copy_name: Entity<InputState>,
     pub(super) template: CommitTemplate,
     pub(super) options: [Entity<TextareaState>; 5],
     editing: bool,
@@ -156,7 +189,8 @@ impl Gitok {
         }
         let original = self.drafts.message(repo, cx).to_string();
         let limit = self.settings.title_limit(repo).to_string();
-        let template = self.settings.commit_template(repo);
+        let templates = self.settings.commit_templates(repo);
+        let template = templates.current().clone();
         let branch = self
             .project
             .workspace()?
@@ -182,14 +216,7 @@ impl Gitok {
                     msg.kind
                 }
                 .to_owned();
-            let options = [
-                &template.types,
-                &template.scopes,
-                &template.aliases,
-                &template.prefix,
-                &template.branch_pattern,
-            ]
-            .map(|value| {
+            let options = template.options().map(|value| {
                 let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 5));
                 input.update(cx, |state, cx| state.set_value(value.clone(), window, cx));
                 input
@@ -215,12 +242,14 @@ impl Gitok {
                 repo: repo.to_owned(),
                 kind,
                 options,
+                copy_name: cx.new(|cx| InputState::new(window, cx)),
                 editing: false,
                 lookup,
                 ticket: template.ticket(&branch),
                 branch,
                 bang: msg.bang,
                 fields,
+                templates,
                 template,
                 original,
                 dialog: None,
@@ -241,30 +270,6 @@ impl Gitok {
 }
 
 impl Guide {
-    pub(super) fn configure(&mut self, cx: &mut Context<Self>) {
-        let [types, scopes, aliases, prefix, branch_pattern] = self
-            .options
-            .each_ref()
-            .map(|f| f.read(cx).value().trim().to_string());
-        let next = CommitTemplate {
-            types,
-            scopes,
-            aliases,
-            prefix,
-            branch_pattern,
-            ..self.template
-        };
-        match next.validate() {
-            Err(e) => self.error = Some(e.to_owned()),
-            Ok(()) => {
-                self.ticket = next.ticket(&self.branch);
-                self.template = next;
-                self.editing = false;
-                self.error = None;
-            }
-        }
-        cx.notify()
-    }
     pub(super) fn alias(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         let msg = self.template.parse(value);
         self.kind = msg.kind.to_owned();
@@ -284,19 +289,6 @@ impl Guide {
             .ok()
             .filter(|n| *n > 0)
             .ok_or(text::LIMIT)?;
-        self.template.check_scope(scope)?;
-        let (_, emoji) = self
-            .template
-            .kinds()
-            .find(|(k, _)| *k == self.kind)
-            .ok_or(text::PICK_TYPE)?;
-        let decorated;
-        let summary = if emoji.is_empty() || summary.is_empty() {
-            summary
-        } else {
-            decorated = format!("{emoji} {summary}");
-            &decorated
-        };
         let message = Message {
             kind: &self.kind,
             bang: self.bang,
@@ -306,7 +298,7 @@ impl Guide {
             breaking,
             footer,
         }
-        .compose()?;
+        .compose_with(&self.template)?;
         Ok((message, limit))
     }
     pub(super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -318,7 +310,7 @@ impl Guide {
         let Ok((message, limit)) = self.preview(cx) else {
             return;
         };
-        if title_len(&message) > limit || self.dialog.is_none() {
+        if self.editing || title_len(&message) > limit || self.dialog.is_none() {
             return;
         }
         let result = self.owner.update(cx, |app, cx| {
@@ -328,7 +320,8 @@ impl Guide {
             {
                 return Err(text::CHANGED.to_owned());
             }
-            app.settings.save_guide(&self.repo, limit, &self.template)?;
+            app.settings
+                .save_guide(&self.repo, limit, &self.templates)?;
             if !app
                 .drafts
                 .fill(&self.repo, &self.original, &message, window, cx)
@@ -355,100 +348,51 @@ fn title_len(message: &str) -> usize {
 
 impl Render for Guide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.editing {
+            return self.edit_template(window, cx).into_any_element();
+        }
         let mut body = v_flex()
             .id("guided-fields")
             .max_h(window.viewport_size().height * 0.57)
             .overflow_y_scroll()
-            .gap_1();
-        if self.editing {
-            for (label, field) in text::TEMPLATE_FIELDS.into_iter().zip(&self.options) {
-                body = body
-                    .child(label)
-                    .child(Textarea::new(field).aria_label(label).text_sm());
-            }
-            return v_flex()
-                .text_sm()
-                .gap_2()
-                .child(body)
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap_1()
-                        .child(choice(text::CUSTOM, self.template.custom, cx).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.template.custom = !this.template.custom;
-                                cx.notify()
-                            }),
-                        ))
-                        .child(choice(text::MULTIPLE, self.template.multiple, cx).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.template.multiple = !this.template.multiple;
-                                cx.notify()
-                            }),
-                        )),
-                )
-                .children(
-                    self.error
-                        .clone()
-                        .map(|e| div().text_color(cx.theme().danger).child(e)),
-                )
-                .child(
-                    h_flex()
-                        .justify_end()
-                        .gap_2()
-                        .child(
-                            button("cancel-template", navigation::CANCEL, true, cx).on_click(
-                                cx.listener(|this, _, window, cx| this.close(window, cx)),
-                            ),
+            .gap_1()
+            .child(self.template_picker(cx));
+        let plain = self.template.format == CommitFormat::Plain;
+        if !plain {
+            body = body
+                .child(text::TYPE)
+                .child(h_flex().flex_wrap().gap_1().children(
+                    self.template.kinds().enumerate().map(|(i, (kind, emoji))| {
+                        let key = kind.to_owned();
+                        choice_with_id(
+                            ("guide-type", i),
+                            format!("{kind} {emoji}").trim().to_owned(),
+                            self.kind == kind,
+                            cx,
                         )
-                        .child(
-                            primary_button("guide-back", text::BACK, true, cx)
-                                .on_click(cx.listener(|this, _, _, cx| this.configure(cx))),
-                        ),
-                );
-        }
-        body =
-            body.child(
-                button("guide-options", text::TEMPLATE, true, cx).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.editing = true;
-                        this.error = None;
-                        cx.notify()
-                    },
-                )),
-            )
-            .child(text::TYPE)
-            .child(h_flex().flex_wrap().gap_1().children(
-                self.template.kinds().enumerate().map(|(i, (kind, emoji))| {
-                    let key = kind.to_owned();
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.kind = key.clone();
+                            cx.notify()
+                        }))
+                    }),
+                ));
+            let current = self.fields[0].read(cx).value();
+            body = body.child(h_flex().flex_wrap().gap_1().children(
+                self.template.choices().enumerate().map(|(i, name)| {
+                    let key = name.to_owned();
                     choice_with_id(
-                        ("guide-type", i),
-                        format!("{kind} {emoji}").trim().to_owned(),
-                        self.kind == kind,
+                        ("guide-scope", i),
+                        key.clone(),
+                        current.split(',').any(|s| s.trim() == name),
                         cx,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.kind = key.clone();
-                        cx.notify()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let value = this.template.toggle(&this.fields[0].read(cx).value(), &key);
+                        this.fields[0].update(cx, |state, cx| state.set_value(value, window, cx));
                     }))
                 }),
             ));
-        let current = self.fields[0].read(cx).value();
-        body = body.child(h_flex().flex_wrap().gap_1().children(
-            self.template.choices().enumerate().map(|(i, name)| {
-                let key = name.to_owned();
-                choice_with_id(
-                    ("guide-scope", i),
-                    key.clone(),
-                    current.split(',').any(|s| s.trim() == name),
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let value = this.template.toggle(&this.fields[0].read(cx).value(), &key);
-                    this.fields[0].update(cx, |state, cx| state.set_value(value, window, cx));
-                }))
-            }),
-        ));
+        }
         body = body.child(
             h_flex()
                 .flex_wrap()
@@ -492,7 +436,16 @@ impl Render for Guide {
                     )),
                 );
             }
-            if i == 3 {
+            if i == 0 && plain {
+                continue;
+            }
+            let conventional = self.template.format == CommitFormat::Conventional;
+            let label = if i == 3 && !conventional {
+                text::DESCRIPTION
+            } else {
+                label
+            };
+            if i == 3 && (conventional || self.bang) {
                 body = body.child(choice(text::BREAKING, self.bang, cx).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.bang = !this.bang;
@@ -547,6 +500,7 @@ impl Render for Guide {
                             .on_click(cx.listener(|this, _, window, cx| this.apply(window, cx))),
                     ),
             )
+            .into_any_element()
     }
 }
 

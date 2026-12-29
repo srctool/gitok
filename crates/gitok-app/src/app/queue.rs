@@ -49,7 +49,7 @@ pub(super) enum Action {
         scope: Scope,
         /// `None` berarti tanpa AI.
         agent: Option<Agent>,
-        style: Arc<crate::settings::MessageStyle>,
+        style: Arc<super::auto_commit::AutoStyle>,
         /// Isi kotaknya saat pengguna menekan tombolnya.
         replaces: String,
     },

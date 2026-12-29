@@ -49,6 +49,8 @@ use crate::{
 };
 
 mod end_to_end;
+#[cfg(feature = "frame-metrics")]
+mod frames;
 mod load;
 mod recovery;
 #[cfg(feature = "visual-tests")]
@@ -109,6 +111,15 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             }
             #[cfg(not(feature = "visual-tests"))]
             check::fail("enable --features visual-tests for GITOK_VISUAL");
+        }
+        if env::var_os("GITOK_FRAME_METRICS").is_some() {
+            #[cfg(feature = "frame-metrics")]
+            {
+                frames::run(&mut flow, &repos).await;
+                process::exit(i32::from(flow.failures > 0));
+            }
+            #[cfg(not(feature = "frame-metrics"))]
+            check::fail("enable --features frame-metrics for GITOK_FRAME_METRICS");
         }
         if env::var_os("GITOK_BENCHMARK").is_some() {
             benchmark(&mut flow, &repos).await;

@@ -44,6 +44,9 @@ jobs:
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
+      - name: Test benchmark summaries
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s scripts -p 'test_benchmark.py'
       - name: Lint
         run: cargo clippy -p gitok-core --all-targets --locked -- -D warnings
       - name: Test
@@ -86,6 +89,9 @@ jobs:
         run: |
           cargo clippy -p gitok-app --all-targets --locked -- -D warnings
           cargo clippy -p gitok-app --all-targets --features production --locked -- -D warnings
+      - name: Check optional frame metrics
+        if: runner.os == 'Linux'
+        run: cargo clippy -p gitok-app --bin gitok --features frame-metrics --locked -- -D warnings
       # Keduanya menulis program ke tempat yang sama. Dev terakhir, karena itulah
       # yang diunggah.
       - name: Test

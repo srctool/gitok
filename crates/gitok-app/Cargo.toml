@@ -16,6 +16,8 @@ path = "src/main.rs"
 production = []
 # Pengambilan gambar dari scene GPUI untuk tes regresi visual.
 visual-tests = ["gpui-kit/test-support"]
+# Histogram latensi input dan interval presentasi, khusus pengukuran Gitok Dev.
+frame-metrics = ["gpui-kit/profiler"]
 
 # Punya `main` sendiri, karena juga menyamar sebagai git.
 [[test]]

@@ -27,6 +27,37 @@ Ringkasan memakai satu nilai per proses. Untuk interaksi dan RAM, nilai itu adal
 - `fetch_draws_1s` menghitung render komponen utama selama satu detik saat fetch sengaja diperlambat. Jendela yang tertutup dapat berhenti digambar. Nilai nol tidak memberikan informasi FPS layar.
 - Dua detik setelah fetch selesai, aplikasi dibiarkan diam selama sembilan detik. Skrip membaca CPU kumulatif dan memori residen proses Gitok sebanyak empat kali dengan jeda dua detik. CPU dihitung terhadap satu inti. RAM memakai median dalam MB desimal. Di macOS resolusi waktu CPU dari `ps` adalah 0,01 detik, sehingga selisih 0,01 detik setara sekitar 0,17% selama enam detik.
 
+## Latensi input dan presentasi animasi
+
+Gunakan sesi desktop aktif. Biarkan jendela Gitok Dev di depan, tanpa mengetik atau menggerakkan mouse selama pengukuran. Profil ini memakai fitur opsional `frame-metrics` untuk mengaktifkan profiler GPUI. Jalankan tiga proses terpisah pada layar yang sama.
+
+```sh
+python3 scripts/benchmark.py --frames --release > frames-1.json
+python3 scripts/benchmark.py --frames --release > frames-2.json
+python3 scripts/benchmark.py --frames --release > frames-3.json
+python3 scripts/benchmark.py --summary frames-1.json frames-2.json frames-3.json
+```
+
+- Setelah satu putaran pemanasan, tes membuka palet sepuluh kali. Setiap sampel mengukur waktu dari input yang memicu perubahan hingga GPUI selesai mengirim frame ke sistem tampilan. Tes memeriksa fokus palet dan mengharuskan tepat satu sampel per pintasan. Penutupan palet dan jeda 350 ms antartindakan berada di luar pengukuran latensi.
+- Untuk animasi, tes mengizinkan gerak dan memperlambat fetch di repo sementara. Setelah jeda 200 ms, tes mengambil selisih histogram presentasi selama sekitar satu detik. Tidak ada render paksa di dalam interval tersebut. GPUI hanya menghitung interval animasi berturut-turut saat jendela aktif. Jumlah render komponen dapat berbeda dari jumlah presentasi.
+- `fetch_intervals_ns` menyimpan pasangan batas atas interval dalam nanodetik dan frekuensi. FPS dihitung dari jumlah interval dibagi total durasi interval dalam detik. P95 memakai peringkat terdekat ke atas dengan memperhitungkan frekuensi. Periksa juga durasi sampel dan total durasi interval untuk melihat seberapa banyak waktu yang terwakili. Interval pertama dapat dimulai sebelum pengambilan sampel.
+- `refresh_ns` mencatat interval layar yang dilaporkan GPUI, bila tersedia. Pada layar dengan refresh rate variabel, nilainya menggambarkan kemampuan maksimum. `draws` dan `draw_p95_ns` mencatat jumlah render serta durasi render p95 selama sampel animasi. Antrean input OS sebelum GPUI dan waktu hingga piksel benar-benar terlihat di panel tidak terukur.
+
+### Presentasi GPUI di macOS
+
+Gitok Dev 0.2.1, kode dasar `00eba8a` dengan fitur pengukuran, profil release, macOS 27.2.1, Apple M3 Pro, RAM 18 GiB, jendela 900 × 540. GPUI melaporkan 120 Hz. Dua proses menghasilkan [sampel pertama](macos-frames-1.json) dan [sampel kedua](macos-frames-2.json). Percobaan lain kehilangan fokus atau tidak mencatat satu frame per pintasan, sehingga belum ada proses ketiga yang valid.
+
+| Metrik | Proses 1 | Proses 2 |
+| --- | ---: | ---: |
+| Input palet median (ms) | 4,829 | 5,580 |
+| Input palet maksimum (ms) | 8,700 | 9,617 |
+| Interval animasi | 31 | 32 |
+| Interval p95 (ms) | 33,817 | 33,505 |
+| Render p95 (ms) | 1,630 | 1,156 |
+| Presentasi selama animasi aktif (FPS) | 29,992 | 29,994 |
+
+Seluruh 20 sampel palet di bawah 100 ms. Kedua proses berada di bawah target 60 FPS selama fetch. Durasi render p95 kurang dari 2 ms, sehingga pengukuran berikutnya perlu memisahkan waktu menunggu frame dari pekerjaan render.
+
 ## Uji beban proyek besar
 
 Untuk mengukur pemindaian dan scroll di jendela Gitok Dev, jalankan perintah berikut tiga kali dengan nama berkas berbeda. Gunakan `--release` untuk profil teroptimasi. Setiap proses membuat proyek baru di folder sementara.

@@ -94,6 +94,39 @@ def validate_stages(gui):
                            gui["launch_stages_us"]["open_window"])
 
 
+def frame_stats(gui):
+    """Summarize one GPUI run using the upper bound of each histogram bucket."""
+    inputs = gui["palette_ns"]
+    buckets = gui["fetch_intervals_ns"]
+
+    def positive(value):
+        return type(value) is int and value > 0
+
+    if not isinstance(inputs, list) or len(inputs) != 10 or not all(map(positive, inputs)):
+        raise ValueError("Diperlukan sepuluh sampel latensi input GPUI")
+    if not isinstance(buckets, list) or not buckets:
+        raise ValueError("Tidak ada interval presentasi GPUI")
+    if not positive(gui["sample_ns"]) or (gui["refresh_ns"] is not None
+                                         and not positive(gui["refresh_ns"])):
+        raise ValueError("Durasi sampel atau interval layar tidak valid")
+    previous = count = duration = 0
+    for upper, frequency in buckets:
+        if not positive(upper) or not positive(frequency) or upper <= previous:
+            raise ValueError("Histogram interval presentasi GPUI tidak valid")
+        previous = upper
+        count += frequency
+        duration += frequency * upper
+    cumulative = 0
+    for upper, frequency in buckets:
+        cumulative += frequency
+        if cumulative * 100 >= count * 95:
+            p95 = upper
+            break
+    return dict(median_ms=statistics.median(inputs) / 1e6, maximum_ms=max(inputs) / 1e6,
+                sample_ms=gui["sample_ns"] / 1e6, intervals=count, coverage_ms=duration / 1e6, p95_ms=p95 / 1e6,
+                fps=count * 1e9 / duration)
+
+
 def summary(paths):
     """Compare like-for-like runs without treating render counts as display FPS."""
     runs = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
@@ -101,6 +134,8 @@ def summary(paths):
     def config(run):
         metadata = {k: v for k, v in run.items() if k not in ("timestamp", "gui", "idle", "resources")}
         gui = run["gui"]
+        if run.get("scenario") == "frames":
+            return metadata, gui["version"], gui["viewport"], gui["refresh_ns"]
         if "resources" in run:
             return metadata, gui["version"], gui["viewport"], tuple(
                 gui[k] for k in ("changes", "commits", "submodules"))
@@ -128,6 +163,22 @@ def summary(paths):
         print(f"| {name} | < {limit} | {cells} | {counts}/{len(values)} |")
 
     gui = [run["gui"] for run in runs]
+    if first.get("scenario") == "frames":
+        stats = [frame_stats(g) for g in gui]
+        if gui[0]["refresh_ns"]:
+            print(f"Refresh layar yang dilaporkan GPUI {1e9 / gui[0]['refresh_ns']:.2f} Hz\n")
+        print("| Presentasi GPUI | Minimum | Median | Maksimum |")
+        print("| --- | ---: | ---: | ---: |")
+        for key, label in [("median_ms", "Input palet median (ms)"),
+                           ("maximum_ms", "Input palet maksimum (ms)"),
+                           ("sample_ms", "Durasi sampel (ms)"),
+                           ("intervals", "Interval animasi"),
+                           ("coverage_ms", "Durasi interval (ms)"),
+                           ("p95_ms", "Interval p95 (ms)"),
+                           ("fps", "Presentasi selama animasi aktif (FPS)")]:
+            values = [run[key] for run in stats]
+            print(f"| {label} | {distribution(values, key == 'intervals')} |")
+        return
     if "resources" in first:
         print("| Uji beban | Minimum | Median | Maksimum |")
         print("| --- | ---: | ---: | ---: |")
@@ -339,9 +390,13 @@ def main():
                         help="first launch condition for --version-probe (default: direct)")
     parser.add_argument("--binary", type=Path,
                         help="prebuilt release executable for --first standalone")
+    parser.add_argument("--frames", action="store_true",
+                        help="measure GPUI input latency and animation presentation intervals")
     parser.add_argument("--load", action="store_true",
                         help="measure a large workspace, scrolling, RSS and concurrent Git processes")
     args = parser.parse_args()
+    if args.frames and (args.load or args.summary or args.version_probe or args.reuse_release):
+        parser.error("--frames only supports --release")
     if args.load and (args.summary or args.version_probe or args.reuse_release):
         parser.error("--load only supports --release")
     if args.fixed_binary and not args.compare_launch:
@@ -398,13 +453,19 @@ def main():
     else:
         if args.release:
             command.append("--release")
+        if args.frames:
+            command.extend(["--features", "frame-metrics"])
         command.extend(["--", "run"])
     if args.load:
         with tempfile.TemporaryDirectory() as folder:
             report.update(load_test(command, Path(folder).resolve() / "trace.json"))
         print(json.dumps(report, indent=2))
         return
-    with subprocess.Popen(command, env=dict(os.environ, GITOK_BENCHMARK="1"),
+    env = dict(os.environ, GITOK_BENCHMARK="1")
+    if args.frames:
+        env["GITOK_FRAME_METRICS"] = "1"
+        report.update(scenario="frames", cache="fresh settings and fixture, OS caches retained")
+    with subprocess.Popen(command, env=env,
                           stdout=subprocess.PIPE, text=True) as child:
         for line in child.stdout:
             if line.startswith("GITOK_IDLE "):
@@ -413,11 +474,14 @@ def main():
                 report["gui"] = json.loads(line.split(" ", 1)[1])
             else:
                 print(line, end="", file=sys.stderr)
-        if child.wait() or "gui" not in report or "idle" not in report:
+        if child.wait() or "gui" not in report or (not args.frames and "idle" not in report):
             raise RuntimeError("incomplete GUI benchmark")
     if args.reuse_release:
         report["binary_blob"] = output("git", "hash-object", binary)
-    validate_stages(report["gui"])
+    if args.frames:
+        frame_stats(report["gui"])
+    else:
+        validate_stages(report["gui"])
     print(json.dumps(report, indent=2))
 
 

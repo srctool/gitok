@@ -62,6 +62,28 @@ Jika pemeriksaan gagal, pilihan sebelumnya tetap aktif.
   Pilih lagi nama agent untuk mengaktifkannya.
 - Pilih **No AI** untuk memakai pesan lokal. Commit manual tetap tersedia.
 
+### Data yang diteruskan ke agent
+
+Gitok menjalankan CLI pilihan Anda dalam folder sementara dan meneruskan
+permintaan lewat input standar. CLI dapat menghubungi penyedia model sesuai
+konfigurasinya. Periksa pengaturan penyimpanan data penyedia sebelum
+memakai kode privat. Folder sementara tidak membatasi seluruh akses CLI.
+
+| Aksi | Isi permintaan |
+| --- | --- |
+| Auto Commit dengan **No AI** | Gitok menyusun pesan lokal dari jenis perubahan dan nama file tanpa meminta pesan dari agent. |
+| Auto Commit dengan AI | Bahasa, gaya, instruksi khusus, daftar hingga 300 perubahan dan cuplikan diff. Batas potongan isi sekitar 8 KiB per file dan 64 KiB keseluruhan. |
+| Code review | Perubahan teks beserta lokasi baris, maksimal 100 perubahan dengan batas masukan diff 64 KiB. |
+| Agent task | Instruksi, path dan seluruh isi file teks yang dipilih di worktree, maksimal 64 KiB untuk file. |
+| Penulisan ulang laporan harian | Seluruh draf yang dikirim untuk ditulis ulang. Draf awal dapat memuat nama repo, branch, judul commit dan jumlah perubahan lokal. |
+
+Auto Commit dan Code review memakai perubahan staged jika ada. Jika tidak
+ada yang staged, keduanya memakai perubahan file terlacak di luar submodule.
+Untuk membatasi cakupan, stage hanya bagian yang boleh dikirim dan periksa
+diff staged, termasuk nama file, baris yang dihapus dan konteks di sekitarnya.
+Mengosongkan staging bisa memperluas cakupan. Bila ada rahasia di dalam
+cakupan, gunakan pesan lokal dan hindari mengirim konten itu ke agent.
+
 ## GitHub CLI opsional
 
 [Pasang GitHub CLI](https://cli.github.com/) jika ingin memakai panel

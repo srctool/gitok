@@ -584,7 +584,7 @@ Untuk pemulihan, pelajari [reflog di Tower](https://www.git-tower.com/help/guide
 
 ### Pengujian dan keandalan
 
-- [ ] `ENG-01` **Benchmark**: Catat hasil awal dan bandingkan dengan [target performa](#target-performa) pada perangkat acuan setiap OS. Simpan konfigurasi dan hasil agar pengujian bisa diulang. **Checkpoint 29 Desember 2026 pukul 09.02 WIB, sisa kuota lima jam 19%**. FEAT-48 masuk commit lokal `25ad928`. [Tiga pengukuran Gitok Dev macOS](docs/benchmarks/README.md) mencatat startup 1,42–2,03 detik. Render palet dan perpindahan repo, CPU serta RAM berada di bawah ambang awal. FPS belum terukur. Lulus 120 tes unit aplikasi (1 diabaikan), fmt dan Clippy workspace. **Mulai lagi di sini**. Commit skrip benchmark, kedua `flows.rs`, hasil di `docs/benchmarks/` dan bagian ENG-01 di NEXT.md secara terpisah dari perubahan lain. Jalankan `python3 scripts/benchmark.py --release` pada perangkat acuan macOS, Linux dan Windows. Verifikasi startup dingin dan waktu presentasi frame untuk latensi visual serta FPS sebelum mencentang target.
+- [ ] `ENG-01` **Benchmark**: Catat hasil awal dan bandingkan dengan [target performa](#target-performa) pada perangkat acuan setiap OS. Simpan konfigurasi dan hasil agar pengujian bisa diulang. **Checkpoint 29 Desember 2026 pukul 09.12 WIB, sisa kuota lima jam 17%**. Benchmark awal masuk commit lokal `c8563a1`. [Hasil macOS](docs/benchmarks/README.md) mencakup tiga proses per profil dev dan release. Startup release 1,34–2,01 detik, median 1,72 detik. CPU, RAM dan durasi render di bawah ambang awal. FPS layar belum terukur. Ringkasan `--summary` teruji pada kedua profil, konfigurasi campuran dan nilai batas. **Mulai lagi di sini**. Commit perubahan `scripts/benchmark.py`, README benchmark, tiga JSON release dan bagian ENG-01 di NEXT.md secara terpisah dari perubahan lain. Pisahkan waktu membuka jendela, pemeriksaan Git dan pembacaan proyek untuk menyelidiki startup. Ulangi benchmark teroptimasi di Linux dan Windows. Verifikasi startup dingin, latensi visual dan FPS pada perangkat acuan tiap OS.
 - [ ] `ENG-02` **Regresi visual**: Bandingkan tangkapan layar referensi pada tema terang dan gelap, berbagai skala layar, serta keadaan kosong, memuat, dan gagal.
 - [ ] `ENG-03` **Tes GUI end-to-end**: Otomatiskan alur buka repo, stage sebagian, commit, pindah branch, serta kegagalan Sync menggunakan repo dan remote sementara.
 - [ ] `ENG-04` **Pemulihan sesi**: Uji penghentian mendadak saat operasi berjalan. Pulihkan draft dan konteks yang masih valid, laporkan pekerjaan terputus, dan cocokkan ulang dengan status aktual Git.
@@ -603,7 +603,7 @@ Untuk pemulihan, pelajari [reflog di Tower](https://www.git-tower.com/help/guide
 
 ### Target performa
 
-Angka berikut merupakan sasaran awal untuk `ENG-01`. [Hasil awal macOS](docs/benchmarks/README.md) memakai Gitok Dev dengan profil dev. Catat OS, perangkat, versi Gitok, ukuran repo, dan kondisi cache untuk setiap hasil. Centang tiap metrik setelah targetnya terverifikasi pada perangkat acuan dan lampirkan hasil per OS.
+Angka berikut merupakan sasaran awal untuk `ENG-01`. [Hasil awal macOS](docs/benchmarks/README.md) memakai Gitok Dev dengan profil dev dan release. Catat OS, perangkat, versi Gitok, ukuran repo, dan kondisi cache untuk setiap hasil. Centang tiap metrik setelah targetnya terverifikasi pada perangkat acuan dan lampirkan hasil per OS.
 
 - [ ] `ENG-01.01` Startup dingin hingga jendela siap menerima input **< 1 detik**.
 - [ ] `ENG-01.02` Waktu dari input hingga respons visual pertama **< 100 ms**.

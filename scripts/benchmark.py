@@ -46,10 +46,53 @@ def idle(pid):
                 rss_bytes=samples, median_mb=statistics.median(samples) / 1_000_000)
 
 
+def summary(paths):
+    """Compare like-for-like runs without treating render counts as display FPS."""
+    runs = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+
+    def config(run):
+        metadata = {k: v for k, v in run.items() if k not in ("timestamp", "gui", "idle")}
+        gui = run["gui"]
+        return metadata, gui["version"], gui["viewport"], gui["fixture"]
+
+    first = runs[0]
+    for path, run in zip(paths, runs):
+        if config(run) != config(first):
+            raise ValueError(f"Konfigurasi {path} berbeda dari {paths[0]}")
+    print(f"Gitok {first['gui']['version']} ({first['profile']}, {first['base'][:7]})"
+          f" · {first['platform']} · {len(runs)} proses\n")
+    print("| Metrik | Target | Minimum | Median | Maksimum | Di bawah ambang |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: |")
+
+    def row(name, limit, values):
+        values = list(values)
+        counts = sum(value < limit for value in values)
+        numbers = [min(values), statistics.median(values), max(values)]
+        cells = " | ".join(f"{value:.3f}".replace(".", ",") for value in numbers)
+        print(f"| {name} | < {limit} | {cells} | {counts}/{len(values)} |")
+
+    gui = [run["gui"] for run in runs]
+    row("Startup (ms)", 1000, (g["startup_us"] / 1000 for g in gui))
+    row("Render palet (ms)", 100, (statistics.median(g["palette_us"]) / 1000 for g in gui))
+    print("| Animasi (FPS) | ≥ 60 | — | — | — | Belum terukur |")
+    row("CPU diam (%)", 1, (run["idle"]["cpu_percent"] for run in runs))
+    row("RAM diam (MB)", 150, (run["idle"]["median_mb"] for run in runs))
+    row("Render repo (ms)", 100, (statistics.median(g["cached_switch_us"]) / 1000 for g in gui))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release", action="store_true", help="use optimized Gitok Dev")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--release", action="store_true", help="use optimized Gitok Dev")
+    mode.add_argument("--summary", nargs="+", type=Path, metavar="JSON",
+                      help="summarize reports from the same configuration without running Gitok")
     args = parser.parse_args()
+    if args.summary:
+        try:
+            summary(args.summary)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        return
     os.chdir(Path(__file__).resolve().parents[1])
     report = dict(timestamp=datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                   platform=platform.platform(), cpu=platform.processor(), cores=os.cpu_count(),

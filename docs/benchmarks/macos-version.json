@@ -1,0 +1,32 @@
+{
+  "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+  "os": "macos",
+  "arch": "aarch64",
+  "direct_us": [
+    1089089,
+    34959,
+    24463,
+    15298,
+    15643,
+    10085
+  ],
+  "fixture_us": [
+    15439,
+    11743,
+    28195,
+    25298,
+    11868,
+    10487
+  ],
+  "standalone_us": [
+    72690,
+    17067,
+    16134,
+    14521,
+    12558,
+    15807
+  ],
+  "profile": "release",
+  "base": "7755e0409293cdb7a8495069f374c70393425372",
+  "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125"
+}

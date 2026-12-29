@@ -136,6 +136,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--release", action="store_true", help="use optimized Gitok Dev")
+    mode.add_argument("--version-probe", action="store_true",
+                      help="compare release --version launches inside and outside Cargo")
     mode.add_argument("--summary", nargs="+", type=Path, metavar="JSON",
                       help="summarize reports from the same configuration without running Gitok")
     args = parser.parse_args()
@@ -157,6 +159,23 @@ def main():
                       cpu=output("sysctl", "-n", "machdep.cpu.brand_string"),
                       memory_bytes=int(output("sysctl", "-n", "hw.memsize")))
     command = ["cargo", "test", "--locked", "-p", "gitok-app", "--test", "flows"]
+    if args.version_probe:
+        command.extend(["--release", "--", "run"])
+        data = json.loads(subprocess.check_output(
+            command, env=dict(os.environ, GITOK_BENCHMARK_VERSION="1"), text=True))
+        binary = data.pop("binary")
+        samples = []
+        for _ in data["direct_us"]:
+            start = time.perf_counter_ns()
+            version = subprocess.check_output([binary, "--version"])
+            samples.append((time.perf_counter_ns() - start) // 1000)
+            if version.decode().strip() != data["version"]:
+                raise RuntimeError("unexpected Gitok version")
+        report.update(data, profile="release", standalone_us=samples,
+                      cache="OS caches retained, standalone after paired runs",
+                      binary_blob=output("git", "hash-object", binary))
+        print(json.dumps(report, indent=2))
+        return
     if args.release:
         command.append("--release")
     command.extend(["--", "run"])

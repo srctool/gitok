@@ -106,3 +106,17 @@ Durasi di `gui.launch_stages_us` merinci tahap `gui.startup_stages_us.launch_to_
 Median peluncuran hingga callback jendela mencapai 604,295 ms. Pada ketiga proses, bagian terlama berlangsung dari pencatatan waktu di program tes hingga awal `main`. Interval ini mencakup pekerjaan program tes sebelum proses berjalan serta pemuatan executable. Untuk memisahkannya dari biaya GPUI, ukur juga peluncuran biner yang sama dengan `--version` melalui program tes dan secara langsung.
 
 Startup total berkisar 982,985–1.467,713 ms dengan median 1.039,946 ms. Hanya satu dari tiga proses berada di bawah satu detik. Cache OS tetap dipertahankan. Perbedaan dengan pengukuran sebelumnya belum membuktikan percepatan karena perubahan kali ini hanya menambahkan pencatatan waktu.
+
+## Peluncuran tanpa GUI di macOS
+
+Jalankan `python3 scripts/benchmark.py --version-probe > versi.json` untuk mengukur biner release dari pemanggilan proses sampai keluar setelah menampilkan versi. Kompilasi dan penyiapan repo tidak dihitung. Durasi ini mencakup eksekusi setelah masuk main, sehingga tidak setara dengan waktu sebelum main pada pengujian GUI.
+
+[Seri pertama](macos-version.json) dijalankan dalam dua langkah dan [seri kedua](macos-version-2.json) memakai perintah di atas. Keduanya memakai biner identik. Setiap median mencakup enam proses termasuk sampel pertama.
+
+| Kondisi | Seri 1 (ms) | Seri 2 (ms) |
+| --- | ---: | ---: |
+| Program tes dengan lingkungan bawaan Cargo | 20,053 | 5,156 |
+| Program tes dengan lingkungan repo sementara | 13,654 | 5,298 |
+| Python langsung di luar Cargo | 15,971 | 6,690 |
+
+Program tes bergantian membalik urutan pasangan. Peluncuran pertama tiap seri selalu memakai lingkungan bawaan Cargo dan memakan 1.089 serta 636 ms. Python menjalankan pengukuran langsung setelah seluruh pasangan selesai. Cache OS dipertahankan. Data belum memisahkan pengaruh urutan dari lingkungan proses. Ulangi dengan kondisi awal berbeda sebelum menarik kesimpulan.

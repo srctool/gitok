@@ -124,6 +124,43 @@ fn main() -> ExitCode {
         ("TERM", "dumb".into()),
     ];
     prepare(&root, &environment);
+    if env::var_os("GITOK_BENCHMARK_VERSION").is_some() {
+        // Bandingkan biner yang sama dengan dan tanpa lingkungan uji GUI.
+        // Penyiapan proyek dan kompilasi tidak masuk waktu peluncuran.
+        let mut direct = Vec::new();
+        let mut fixture = Vec::new();
+        let mut version = None;
+        for round in 0..6 {
+            for isolated in [round % 2 != 0, round % 2 == 0] {
+                let mut app = Command::new(&gitok);
+                app.arg("--version");
+                if isolated {
+                    app.envs(environment.iter().map(|(key, value)| (key, value)));
+                }
+                let start = std::time::Instant::now();
+                let output = app.output().unwrap();
+                let elapsed = start.elapsed().as_micros();
+                assert!(output.status.success(), "{output:?}");
+                let line = String::from_utf8(output.stdout).unwrap();
+                let line = line.trim();
+                assert!(line.contains(env!("CARGO_PKG_VERSION")));
+                assert_eq!(version.get_or_insert_with(|| line.to_owned()), line);
+                if isolated {
+                    fixture.push(elapsed);
+                } else {
+                    direct.push(elapsed);
+                }
+            }
+        }
+        println!(
+            "{}",
+            serde_json::json!({
+                "version": version, "os": env::consts::OS, "arch": env::consts::ARCH,
+                "direct_us": direct, "fixture_us": fixture, "binary": gitok,
+            })
+        );
+        return ExitCode::SUCCESS;
+    }
     let mut app = Command::new(gitok);
     app.arg("--check-flows")
         .arg(root.join("project"))

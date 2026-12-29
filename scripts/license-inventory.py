@@ -56,6 +56,7 @@ def check_sources(review, packages):
     ]:
         raise SystemExit("Review changed: update sources.csv")
     checked = {}
+    sources = {}
     for row, record in zip(entries, records):
         key = (row["crate"], row["version"])
         revision = row["revision"]
@@ -65,6 +66,7 @@ def check_sources(review, packages):
         if not revision or record["revision"] != revision:
             raise SystemExit(f"Revision mismatch: {key}")
         status = record["status"]
+        sources[key] = (status, [])
         if status == "revision-unavailable":
             if key != ("pathfinder_geometry", "0.5.1") or record["files"] or record["manifest_blob"]:
                 raise SystemExit(f"Unexpected source evidence: {key}")
@@ -91,9 +93,11 @@ def check_sources(review, packages):
                 checked[path] = git_blob(path) if path.is_file() else None
             if checked[path] != expected:
                 raise SystemExit(f"License mismatch: {path}")
+            sources[key][1].append(path)
+    return sources
 
 
-def inventory(check=False):
+def production_packages():
     metadata = json.loads(
         cargo("metadata", "--format-version", "1", "--features", "gitok-app/production")
     )
@@ -110,6 +114,10 @@ def inventory(check=False):
             if packages[key]["id"] not in metadata["workspace_members"]:
                 targets.setdefault(key, set()).add(target)
 
+    return {key: packages[key] for key in targets}, targets
+
+
+def inventory(packages, targets):
     output = io.StringIO()
     rows = csv.writer(output, lineterminator="\n")
     rows.writerow(["crate", "version", "declared_license", "root_license_files", *TARGETS])
@@ -141,8 +149,6 @@ def inventory(check=False):
             if lucide is not None:
                 raise ValueError("Multiple gpui-kit-assets versions")
             lucide = (folder / "LICENSE-LUCIDE").read_bytes()
-    if check:
-        check_sources(review.getvalue(), packages)
     if not lucide:
         raise ValueError("Missing Lucide license")
     return {
@@ -152,18 +158,90 @@ def inventory(check=False):
     }
 
 
+def accesskit_headers(folder):
+    """Pertahankan seluruh blok atribusi, termasuk kode turunan."""
+    for path in sorted((folder / "src").rglob("*.rs")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if not lines or not lines[0].startswith("// Copyright"):
+            continue
+        header = []
+        for line in lines:
+            if line and not line.startswith("// "):
+                break
+            header.append(line)
+        yield path.relative_to(folder).as_posix(), "\n".join(header).rstrip().encode()
+
+
+def notices(inventory_csv, packages, sources):
+    index = ["Gitok third-party notices (draft)",
+             "Production dependencies across all release targets.",
+             "Source review is incomplete. See entries marked REVIEW.", ""]
+    texts = {}
+
+    def reference(name, data):
+        if not data.strip() or b"\x00" in data:
+            raise ValueError(f"Invalid notice: {name}")
+        data.decode("utf-8")
+        number = texts.setdefault(data, len(texts) + 1)
+        index.append(f"  [{number}] {name}")
+
+    for row in csv.DictReader(io.StringIO(inventory_csv)):
+        key = (row["crate"], row["version"])
+        package = packages[key]
+        folder = Path(package["manifest_path"]).parent
+        index.append(f"{key[0]} {key[1]} ({row['declared_license']})")
+        if package["repository"]:
+            index.append(f"  {package['repository']}")
+        if row["root_license_files"]:
+            for name in row["root_license_files"].split(";"):
+                reference(name, (folder / name).read_bytes())
+        else:
+            status, paths = sources[key]
+            for path in paths:
+                reference(path.relative_to(OUTPUT).as_posix(), path.read_bytes())
+            if status != "source-file":
+                index.append(f"  REVIEW: {status}")
+        if key[0] == "gpui-kit-assets":
+            index.append("  REVIEW: LICENSE-LUCIDE covers icons. Check crate code separately.")
+        if key[0] == "accesskit" or key[0].startswith("accesskit_"):
+            for name, header in accesskit_headers(folder):
+                reference(name, header)
+        index.append("")
+
+    # Nomor mengacu ke isi yang sama persis, termasuk spasi dan akhir baris.
+    result = bytearray("\n".join(index).encode())
+    for data, number in texts.items():
+        result.extend(f"\n===== [{number}] =====\n".encode())
+        result.extend(data)
+        result.extend(b"\n")
+    return bytes(result)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Compare without writing")
+    parser.add_argument("--draft-notices", action="store_true",
+                        help="Check inventory and build a draft under target/")
     args = parser.parse_args()
-    for name, data in inventory(args.check).items():
+    packages, targets = production_packages()
+    generated = inventory(packages, targets)
+    for name, data in generated.items():
         path = OUTPUT / name
-        if args.check:
+        if args.check or args.draft_notices:
             if not path.is_file() or path.read_bytes() != data:
                 raise SystemExit(f"Outdated inventory: {name}")
         else:
             OUTPUT.mkdir(exist_ok=True)
             path.write_bytes(data)
+
+    if args.check or args.draft_notices:
+        sources = check_sources(generated["review.csv"].decode(), packages)
+        if args.draft_notices:
+            draft = notices(generated["cargo.csv"].decode(), packages, sources)
+            output = ROOT / "target" / "THIRD-PARTY-NOTICES.draft.txt"
+            output.parent.mkdir(exist_ok=True)
+            output.write_bytes(draft)
+            print(output)
 
 
 if __name__ == "__main__":

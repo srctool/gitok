@@ -1,0 +1,60 @@
+"""Tes generator pemberitahuan tanpa akses jaringan."""
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+
+notices = runpy.run_path(str(Path(__file__).with_name("license-inventory.py")))["notices"]
+HEADER = "crate,version,declared_license,root_license_files\n"
+
+
+class NoticeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.package = {"manifest_path": self.folder / "Cargo.toml", "repository": None}
+
+    def test_identical_bytes_share_one_reference_but_distinct_text_survives(self):
+        text = "Copyright Zoë\r\n".encode()
+        (self.folder / "LICENSE").write_bytes(text)
+        (self.folder / "COPYING").write_bytes(text)
+        (self.folder / "NOTICE").write_bytes(text.replace(b"\r", b""))
+        rows = HEADER + "a,1,MIT,LICENSE\nb,2,MIT,COPYING;NOTICE\n"
+        packages = {("a", "1"): self.package, ("b", "2"): self.package}
+        result = notices(rows, packages, {})
+        self.assertEqual(result.count(text), 1)
+        self.assertIn(b"[1] LICENSE", result)
+        self.assertIn(b"[1] COPYING", result)
+        self.assertIn(b"[2] NOTICE", result)
+        self.assertNotIn(str(self.folder).encode(), result)
+
+    def test_missing_evidence_is_visible(self):
+        key = ("mac", "0.1.1")
+        rows = HEADER + "mac,0.1.1,MIT/Apache-2.0,\n"
+        result = notices(rows, {key: self.package}, {key: ("no-root-file", [])})
+        self.assertIn(b"REVIEW: no-root-file", result)
+
+    def test_source_attribution_stops_before_code(self):
+        folder = self.folder / "src"
+        folder.mkdir()
+        (folder / "lib.rs").write_text(
+            "// Copyright 2021 Example\n\n// Derived from kurbo.\n\nfn private() {}",
+            encoding="utf-8",
+        )
+        rows = HEADER + "accesskit,1,MIT,\n"
+        key = ("accesskit", "1")
+        result = notices(rows, {key: self.package}, {key: ("no-root-file", [])})
+        self.assertIn(b"// Derived from kurbo.", result)
+        self.assertNotIn(b"fn private", result)
+
+    def test_invalid_notice_stops_generation(self):
+        for data in [b"", b"  ", b"text\0", b"\xff"]:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                (self.folder / "LICENSE").write_bytes(data)
+                notices(HEADER + "a,1,MIT,LICENSE\n", {("a", "1"): self.package}, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

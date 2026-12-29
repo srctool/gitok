@@ -74,6 +74,33 @@ tanpa mengambil ulang revisi atau menilai kelengkapan atribusi.
   geometry.rs menyebut kurbo dan executor.rs di accesskit_unix menyebut zbus.
   Pertahankan pemberitahuan dalam kode saat menyusun berkas distribusi.
 
+## Draf pemberitahuan pihak ketiga
+
+Jalankan dari akar repositori setelah memperbarui bukti sumber.
+
+```sh
+python3 scripts/test_license_inventory.py
+python3 scripts/license-inventory.py --draft-notices
+```
+
+Perintah kedua memeriksa inventaris dan bukti sebelum menulis
+`target/THIRD-PARTY-NOTICES.draft.txt`. Gunakan berkas ini untuk peninjauan
+internal. Paket rilis belum menyertakannya. Indeks mencakup gabungan empat
+target. Setiap nama berkas mengacu ke nomor teks di bagian bawah.
+Hanya isi yang identik per byte yang berbagi nomor.
+
+Pada tahap 4 terdapat 844 rujukan berkas dan 61 rujukan header kode
+AccessKit, dengan 311 teks unik. Generator menyalin blok komentar awal
+yang dimulai dengan `// Copyright` dari sumber Rust AccessKit, termasuk
+atribusi Chromium, kurbo dan zbus. Pengambilan ini belum mencakup komentar
+di tengah berkas atau atribusi dalam kode dependensi lain.
+
+Cari baris `REVIEW:` untuk 23 entri yang masih memerlukan pemeriksaan
+khusus. Selain 19 ringkasan objc2 dan tiga entri tanpa berkas asal,
+gpui-kit-assets menyertakan LICENSE-LUCIDE untuk ikon. Periksa juga
+lisensi kode crate itu sendiri. Tetap tinjau pemberitahuan lain, data
+sintaks, aset dan pustaka native sebelum memakai hasil untuk distribusi.
+
 ## Aset
 
 | Komponen | Bukti dan tindak lanjut |

@@ -1,3 +1,4 @@
+use gitok_core::Scope;
 use std::{fmt::Display, path::Path};
 
 pub(crate) fn unavailable(agent: &str, error: impl Display) -> String {
@@ -56,7 +57,11 @@ pub(crate) fn review_title(repo: &str) -> String {
     format!("Code review · {repo}")
 }
 
-pub(crate) fn review_scope(agent: &str, scope: &str) -> String {
+pub(crate) fn review_scope(agent: &str, scope: Scope) -> String {
+    let scope = match scope {
+        Scope::Staged => "staged changes only",
+        Scope::Tracked => "tracked changes only, excluding new files and submodules",
+    };
     format!("{agent} · {scope}")
 }
 
@@ -91,6 +96,18 @@ mod tests {
     #[test]
     fn local_composition_does_not_claim_to_send_a_diff() {
         assert_eq!(writer(None), "The message is written without AI");
+    }
+
+    #[test]
+    fn review_scope_identifies_the_agent_and_excluded_changes() {
+        assert_eq!(
+            review_scope("Zoë · 東京", Scope::Staged),
+            "Zoë · 東京 · staged changes only"
+        );
+        assert_eq!(
+            review_scope("Zoë · 東京", Scope::Tracked),
+            "Zoë · 東京 · tracked changes only, excluding new files and submodules"
+        );
     }
 
     #[test]

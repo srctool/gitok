@@ -74,6 +74,25 @@ induk. Pasangan hash itu menjadi rentang baru di repo anak. Tombol
 perbandingan di pratinjau Sync memakai hash yang direkam rencana dan
 tidak tersedia untuk commit yang masih harus dibuat.
 
+## Teks antarmuka
+
+Gitok memakai satu [katalog Inggris](../crates/gitok-app/src/i18n/en.rs)
+yang dipilih saat kompilasi. Pilihan bahasa pesan commit hanya berlaku
+untuk pesan yang dibuat. Gunakan konstanta untuk label tetap dan fungsi
+untuk kalimat yang memuat data. Misalnya, [Code Review](../crates/gitok-app/src/app/code_review.rs)
+meneruskan `Scope` ke [review_scope](../crates/gitok-app/src/i18n/en/agents.rs)
+agar katalog bisa menjelaskan perubahan mana yang dikirim ke agent.
+
+Pisahkan ID kontrol, argumen Git, dan nilai tersimpan dari label. Saat
+memulihkan sesi, [kunci operasi](../crates/gitok-app/src/i18n/job_keys.rs)
+tetap sama meski [teks tampilan](../crates/gitok-app/src/i18n/en/jobs.rs)
+berubah. Gunakan `Action::name()` untuk mencocokkan operasi dan
+`Action::label()` untuk menampilkannya.
+
+Tes unit katalog memeriksa tanggal UTC, angka, bentuk jamak, dan Unicode.
+Untuk menguji tab dengan label panjang di jendela sempit, jalankan
+`GITOK_CHECK_I18N=1 cargo test --locked -p gitok-app --test flows -- run`.
+
 ## Tampilan dan diff
 
 [Settings](../crates/gitok-app/src/settings.rs) menyimpan tema, ukuran teks,

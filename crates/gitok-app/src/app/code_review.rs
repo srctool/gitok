@@ -116,10 +116,6 @@ impl CodeReview {
 impl Render for CodeReview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.task.is_some();
-        let scope = match self.scope {
-            Scope::Staged => "staged changes only",
-            Scope::Tracked => "tracked changes only, excluding new files and submodules",
-        };
         let mut body = v_flex()
             .id("review-results")
             .gap_3()
@@ -198,7 +194,7 @@ impl Render for CodeReview {
                 div()
                     .text_size(theme::SMALL)
                     .text_color(cx.theme().muted_foreground)
-                    .child(messages::review_scope(self.agent.name(), scope)),
+                    .child(messages::review_scope(self.agent.name(), self.scope)),
             )
             .child(body)
             .child(actions)

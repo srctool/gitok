@@ -1,0 +1,27 @@
+AppImage runtime for x86_64
+https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef
+runtime-x86_64 SHA-256
+617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
+
+The runtime includes statically linked libraries. See LICENSE for the
+runtime notice and the files below for library notices and license terms.
+
+libfuse 3.15.0 (libfuse-LICENSE, libfuse-LGPL2.txt, libfuse-AUTHORS)
+https://github.com/libfuse/libfuse/tree/fuse-3.15.0
+Runtime build patch
+https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/patches/libfuse/mount.c.diff
+
+squashfuse 0.5.2 (squashfuse-LICENSE)
+https://github.com/vasi/squashfuse/tree/0.5.2
+
+musl 1.2.5 (musl-COPYRIGHT)
+https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT?h=v1.2.5
+
+Zstandard 1.5.6 (zstd-LICENSE)
+https://github.com/facebook/zstd/tree/v1.5.6
+
+zlib 1.3.2 (zlib-LICENSE)
+https://github.com/madler/zlib/tree/v1.3.2
+
+mimalloc (mimalloc-LICENSE, based on Alpine 3.21 mimalloc2 2.1.7)
+https://github.com/microsoft/mimalloc/tree/v2.1.7

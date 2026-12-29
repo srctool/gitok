@@ -40,7 +40,11 @@ mkdir -p "$payload" dist
 copy_notices "$payload"
 cp "$program" "$payload/gitok"
 cp assets/local.gitok.desktop "$payload/local.gitok.desktop"
-cp assets/icon.png "$payload/local.gitok.png"
+# Flatpak menolak ikon di atas 512 px. Pakai ukuran yang sama untuk hicolor.
+icon="$stage/icon.png"
+convert assets/icon.png -resize 512x512 -strip "$icon"
+test "$(identify -format '%wx%h' "$icon")" = 512x512
+cp "$icon" "$payload/local.gitok.png"
 chmod +x "$payload/gitok"
 
 tarball="dist/Gitok-$version-linux-x86_64.tar.gz"
@@ -56,7 +60,9 @@ appdir="$stage/AppDir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/lib"
 cp "$program" "$appdir/usr/bin/gitok"
 cp assets/local.gitok.desktop "$appdir/local.gitok.desktop"
-cp assets/icon.png "$appdir/local.gitok.png"
+cp "$icon" "$appdir/local.gitok.png"
+mkdir -p "$appdir/usr/share/metainfo"
+cp packaging/linux/local.gitok.metainfo.xml "$appdir/usr/share/metainfo/"
 cat > "$appdir/AppRun" <<'EOF'
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
@@ -68,7 +74,9 @@ license_dir=usr/share/licenses/gitok
 copy_notices "$appdir/$license_dir"
 python3 scripts/appimage_libraries.py "$program" "$appdir/usr/lib" "$stage/LIBRARIES.txt"
 cp "$stage/LIBRARIES.txt" "$appdir/$license_dir/"
-cp docs/licenses/upstream/type2-runtime/LICENSE "$appdir/$license_dir/RUNTIME.txt"
+runtime_docs=docs/licenses/upstream/type2-runtime
+(cd "$runtime_docs" && sha256sum -c SHA256SUMS)
+cp -R "$runtime_docs" "$appdir/$license_dir/type2-runtime"
 runtime="$stage/runtime-x86_64"
 curl -fsSL -o "$runtime" \
   https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
@@ -90,7 +98,7 @@ copy_notices "$debroot/usr/share/doc/gitok"
 cp "$notices/LICENSE" "$debroot/usr/share/doc/gitok/copyright"
 cp "$program" "$debroot/usr/bin/gitok"
 cp assets/local.gitok.desktop "$debroot/usr/share/applications/local.gitok.desktop"
-cp assets/icon.png "$debroot/usr/share/icons/hicolor/512x512/apps/local.gitok.png"
+cp "$icon" "$debroot/usr/share/icons/hicolor/512x512/apps/local.gitok.png"
 cp packaging/linux/local.gitok.metainfo.xml "$debroot/usr/share/metainfo/local.gitok.metainfo.xml"
 chmod 755 "$debroot/usr/bin/gitok"
 cat > "$debroot/DEBIAN/control" <<EOF
@@ -130,7 +138,7 @@ mkdir -p %{buildroot}/$license_dir
 cp "$notices/LICENSE" "$notices/THIRD-PARTY-NOTICES.txt" %{buildroot}/$license_dir/
 cp "$program" %{buildroot}/usr/bin/gitok
 cp "$PWD/assets/local.gitok.desktop" %{buildroot}/usr/share/applications/local.gitok.desktop
-cp "$PWD/assets/icon.png" %{buildroot}/usr/share/icons/hicolor/512x512/apps/local.gitok.png
+cp "$icon" %{buildroot}/usr/share/icons/hicolor/512x512/apps/local.gitok.png
 cp "$PWD/packaging/linux/local.gitok.metainfo.xml" %{buildroot}/usr/share/metainfo/local.gitok.metainfo.xml
 %files
 %license /$license_dir/LICENSE
@@ -151,7 +159,7 @@ flatpak_stage="$stage/flatpak"
 mkdir -p "$flatpak_stage"
 copy_notices "$flatpak_stage"
 cp "$program" "$flatpak_stage/gitok"
-cp assets/icon.png "$flatpak_stage/icon.png"
+cp "$icon" "$flatpak_stage/icon.png"
 cp packaging/linux/local.gitok.yml "$flatpak_stage/local.gitok.yml"
 sed "s/^Icon=local.gitok$/Icon=$flatpak_id/" assets/local.gitok.desktop \
   > "$flatpak_stage/$flatpak_id.desktop"
@@ -171,13 +179,17 @@ check="$stage/check"
 mkdir "$check"
 tar -C "$check" -xzf "$tarball"
 verify_notices "$check/$root"
+cmp "$icon" "$check/$root/local.gitok.png"
+icons=share/icons/hicolor/512x512/apps
 dpkg-deb -x "$deb" "$check/deb"
 verify_notices "$check/deb/usr/share/doc/gitok"
+cmp "$icon" "$check/deb/usr/$icons/local.gitok.png"
 cmp LICENSE "$check/deb/usr/share/doc/gitok/copyright"
 mkdir "$check/rpm"
 rpm2cpio "$rpm" > "$check/package.cpio"
 (cd "$check/rpm" && cpio --quiet -id < "$check/package.cpio")
 verify_notices "$check/rpm/$license_dir"
+cmp "$icon" "$check/rpm/usr/$icons/local.gitok.png"
 test "$("$check/$root/gitok" --version)" = "$expected"
 dpkg-deb --contents "$deb" > "$check/deb.list"
 grep -q './usr/bin/gitok' "$check/deb.list"
@@ -189,12 +201,13 @@ image_path="$PWD/$appimage"
 extracted="$check/squashfs-root/$license_dir"
 verify_notices "$extracted"
 cmp "$stage/LIBRARIES.txt" "$extracted/LIBRARIES.txt"
-cmp docs/licenses/upstream/type2-runtime/LICENSE "$extracted/RUNTIME.txt"
+diff -qr "$runtime_docs" "$extracted/type2-runtime"
 diff -qr "$appdir/usr/lib" "$check/squashfs-root/usr/lib"
 test "$("$appimage" --appimage-extract-and-run --version)" = "$expected"
 flatpak install --user -y "$flatpak"
 installed=$(flatpak info --user --show-location "$flatpak_id")
 verify_notices "$installed/files/share/licenses/gitok"
+test "$(identify -format '%wx%h' "$installed/files/$icons/$flatpak_id.png")" = 512x512
 # flatpak run membutuhkan bus sistem. Di lingkungan tanpa systemd, nyalakan dulu.
 if [ ! -S /run/dbus/system_bus_socket ]; then
     command -v dbus-daemon >/dev/null

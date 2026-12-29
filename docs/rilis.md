@@ -14,6 +14,8 @@ Jalankan `gh workflow run release.yml --ref main` untuk menguji sepuluh
 paket dari commit terbaru di main dengan versi yang ada di repo. Periksa
 langkah Package pada ketiga OS di GitHub Actions. Jalur main melewati
 penerapan versi tag, unggahan artefak, publikasi dan sinkronisasi versi.
+Untuk mengulang satu OS di main, tambahkan `-f platform=linux`,
+`-f platform=windows` atau `-f platform=macos`. Tag selalu membangun semua OS.
 Pengemasan memerlukan Python 3, Cargo dan Git untuk memeriksa
 [inventaris lisensi](licenses/README.md).
 
@@ -81,7 +83,7 @@ cocok. Di macOS, tanda tangan juga diperiksa. Di Windows, yang diperiksa juga
 nama produk dan bahwa programnya aplikasi GUI. Buka paketnya di folder lain,
 jalankan aplikasinya, lalu coba buka repo, stage, dan commit.
 
-Installer Windows dibuat dengan Inno Setup 6. Paket Linux membutuhkan `rpm`,
+Installer Windows dibuat dengan Inno Setup 6. Paket Linux membutuhkan `rpm`, `rpm2cpio`, `cpio`, ImageMagick,
 `flatpak`, `flatpak-builder`, `elfutils`, dan `dbus`.
 
 ## Bila rilis bermasalah

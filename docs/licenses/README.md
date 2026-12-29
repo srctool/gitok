@@ -142,7 +142,7 @@ di biner akhir sebelum distribusi.
 
 | Komponen | Bukti dan tindak lanjut |
 | --- | --- |
-| Ikon aplikasi | [Sumber SVG](../../assets/icon.svg) dan hasil konversi ICNS, ICO serta PNG ada di assets. Periksa asal desain dan atribusi. Varian icon-dev dipakai saat pengembangan. |
+| Ikon aplikasi | Sejak [c781a9e](https://github.com/srctool/gitok/commit/c781a9ef2cca0095b37c22d89147df3ab29724c5), kedua SVG menyematkan PNG yang identik dengan [icon.png](../../assets/icon.png). File icon-dev.png berbeda. ICNS dan ICO juga diperbarui pada commit itu. Riwayat ini belum mengidentifikasi pembuat desain. Paket Linux memakai salinan 512×512. |
 | Lucide dan Feather | [main.rs](../../crates/gitok-app/src/main.rs) memasang AllAssets dari gpui-kit-assets 1.1.0. Katalog native berisi 1.830 SVG. [LICENSE-LUCIDE](LICENSE-LUCIDE) disalin utuh dari crate, termasuk ISC Lucide dan MIT untuk ikon turunan Feather. |
 | Font | Repositori tidak melacak berkas TTF, TTC, OTF atau WOFF. [Komponen](../../crates/gitok-app/src/components.rs) memakai keluarga font tema. Periksa juga biner akhir. Berkas font pengujian dalam sumber dependensi belum membuktikan font itu dikirim. |
 | Tema dan sintaks | [Tema Gitok](../../crates/gitok-app/themes/gitok.json) ditanam oleh [theme.rs](../../crates/gitok-app/src/theme.rs). Jalur penyorotan memakai syntect 5.3.0 dan koleksi two-face di atas. |
@@ -162,10 +162,26 @@ utuh, sehingga font yang dikompresi atau diubah bisa luput.
 | macOS ZIP dan DMG | [build-app.sh](../../build-app.sh) menyalin kedua berkas ke Contents/Resources sebelum penandatanganan. [Skrip macOS](../../scripts/package-macos.sh) membandingkan hasil ekstraksi ZIP dan volume DMG dengan sumbernya. |
 | Windows ZIP, ZIP portable dan setup EXE | [Skrip Windows](../../scripts/package-windows.ps1) membandingkan hash di samping executable setelah ekstraksi dan instalasi. |
 | Linux tar.gz, DEB dan RPM | [Skrip Linux](../../scripts/package-linux.sh) membandingkan isi direktori utama tar, /usr/share/doc/gitok pada DEB dan /usr/share/licenses/gitok pada RPM setelah ekstraksi. |
-| Linux AppImage | Setelah ekstraksi, periksa /usr/share/licenses/gitok termasuk LIBRARIES.txt dari [pustaka yang disalin](../../scripts/appimage_libraries.py) dan RUNTIME.txt dari [runtime](https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef). Cocokkan kembali lisensi saat mengganti checksum runtime. |
+| Linux AppImage | Setelah ekstraksi, periksa /usr/share/licenses/gitok termasuk LIBRARIES.txt dari [pustaka yang disalin](../../scripts/appimage_libraries.py) dan direktori type2-runtime dari [runtime](https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef). Cocokkan kembali lisensi saat mengganti checksum runtime. |
 | Linux Flatpak | [Manifest](../../packaging/linux/local.gitok.yml) memasang berkas di /app/share/licenses/gitok. Skrip Linux membandingkan berkas setelah instalasi bundle. |
 
 Pada 29 Desember 2026 paket lokal macOS universal 0.2.1 lulus pemeriksaan
 ZIP, DMG dan tanda tangan ad hoc. Tidak ditemukan salinan utuh dari 14
 berkas font dependensi. Hasil ini hanya berlaku untuk build lokal tersebut.
 Lihat [prosedur verifikasi lintas OS](../rilis.md) untuk menguji semua paket.
+
+## Pustaka statis AppImage
+
+[Daftar sumber](upstream/type2-runtime/SOURCES.txt) mencatat revisi runtime
+dan enam pustaka statis. [Skrip build](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/scripts/common/install-dependencies.sh)
+menetapkan versi libfuse dan squashfuse. Simbol debug menunjukkan musl 1.2.5.
+Biner memuat string versi 1.5.6 dan 1.3.2 serta pesan mimalloc.
+[Makefile](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/src/runtime/Makefile)
+juga menautkan mimalloc. Versi mimalloc diambil dari indeks Alpine 3.21
+x86_64, sehingga belum terkonfirmasi langsung dari biner.
+
+Saat mengganti runtime, cocokkan ulang sumber, patch libfuse dan lisensi
+dengan build yang dikirim. Perbarui SHA256SUMS setelah memeriksa setiap
+berkas. Tinjau juga penyediaan sumber dan cara menautkan ulang libfuse
+sebelum publikasi. Pemeriksaan paket hanya memverifikasi isi dan integritas
+berkas pemberitahuan.

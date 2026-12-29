@@ -4,6 +4,12 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to verify on main (tags always build all platforms)
+        type: choice
+        default: all
+        options: [all, linux, windows, macos]
 
 permissions:
   contents: read
@@ -105,7 +111,9 @@ jobs:
   macos:
     name: macOS
     needs: prepare
-    if: needs.prepare.outputs.needed == 'true'
+    if: >-
+      needs.prepare.outputs.needed == 'true' &&
+      (github.ref_type == 'tag' || inputs.platform == 'all' || inputs.platform == 'macos')
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -135,7 +143,9 @@ jobs:
   windows:
     name: Windows
     needs: prepare
-    if: needs.prepare.outputs.needed == 'true'
+    if: >-
+      needs.prepare.outputs.needed == 'true' &&
+      (github.ref_type == 'tag' || inputs.platform == 'all' || inputs.platform == 'windows')
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -172,7 +182,9 @@ jobs:
   linux:
     name: Linux
     needs: prepare
-    if: needs.prepare.outputs.needed == 'true'
+    if: >-
+      needs.prepare.outputs.needed == 'true' &&
+      (github.ref_type == 'tag' || inputs.platform == 'all' || inputs.platform == 'linux')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -188,7 +200,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes build-essential cmake pkg-config \
             libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libfreetype-dev \
-            rpm rpm2cpio cpio flatpak flatpak-builder desktop-file-utils elfutils
+            rpm rpm2cpio cpio imagemagick flatpak flatpak-builder desktop-file-utils elfutils
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - name: Apply tag version
         if: github.ref_type == 'tag'

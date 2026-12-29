@@ -43,6 +43,17 @@ python3 scripts/benchmark.py --summary frames-1.json frames-2.json frames-3.json
 - `fetch_intervals_ns` menyimpan pasangan batas atas interval dalam nanodetik dan frekuensi. FPS dihitung dari jumlah interval dibagi total durasi interval dalam detik. P95 memakai peringkat terdekat ke atas dengan memperhitungkan frekuensi. Periksa juga durasi sampel dan total durasi interval untuk melihat seberapa banyak waktu yang terwakili. Interval pertama dapat dimulai sebelum pengambilan sampel.
 - `refresh_ns` mencatat interval layar yang dilaporkan GPUI, bila tersedia. Pada layar dengan refresh rate variabel, nilainya menggambarkan kemampuan maksimum. `draws` dan `draw_p95_ns` mencatat jumlah render serta durasi render p95 selama sampel animasi. Antrean input OS sebelum GPUI dan waktu hingga piksel benar-benar terlihat di panel tidak terukur.
 
+### Membandingkan callback frame dan presentasi
+
+Untuk memisahkan penjadwalan dari waktu menggambar, jalankan `python3 scripts/benchmark.py --pacing --release > pacing.json` lalu `python3 scripts/benchmark.py --summary pacing.json`. Gunakan kondisi desktop yang sama dengan `--frames`. Pengukuran ini mengganti pintasan palet dengan dua fase sebelum fetch.
+
+1. GPUI menjadwalkan callback berikut dari setiap callback tanpa meminta gambar ulang.
+2. Setiap callback juga meminta gambar ulang jendela dengan `refresh`.
+
+Setiap fase menyimpan waktu callback sejak awal fase dan durasi aktual dalam nanodetik. Frekuensi dihitung dari jumlah callback dibagi durasi. Nol berarti tidak ada callback selama fase tersebut. Angka ini mengukur penjadwalan, bukan presentasi. Lihat FPS pada fase fetch yang terpisah. Laporan menyimpan mode daya dan kondisi termal menurut GPUI. Skrip menolak penggabungan laporan jika kedua kondisi, mode uji, atau interval layar berbeda.
+
+Pada [satu proses macOS](macos-pacing-1.json) dengan binary release dan runner `flows` yang sudah dikompilasi, GPUI melaporkan layar 120 Hz, mode `LowPower` dan kondisi termal `Nominal`. Callback tanpa refresh mencapai 30,479 Hz, dengan refresh 29,556 Hz, dan animasi fetch 29,997 FPS. GPUI 0.3.0 menetapkan `WindowOptions::low_power_frame_interval` bawaan 33.333 µs. Angka ini konsisten dengan pengaturan tersebut. Hasil ini belum menguji sasaran 60 FPS pada mode daya normal. Jalankan ulang pada perangkat yang melaporkan mode daya normal dan bandingkan laporan secara terpisah.
+
 ### Presentasi GPUI di macOS
 
 Gitok Dev 0.2.1, kode dasar `00eba8a` dengan fitur pengukuran, profil release, macOS 27.2.1, Apple M3 Pro, RAM 18 GiB, jendela 900 × 540. GPUI melaporkan 120 Hz. Dua proses menghasilkan [sampel pertama](macos-frames-1.json) dan [sampel kedua](macos-frames-2.json). Percobaan lain kehilangan fokus atau tidak mencatat satu frame per pintasan, sehingga belum ada proses ketiga yang valid.
@@ -74,8 +85,25 @@ python3 scripts/benchmark.py --summary beban-1.json beban-2.json beban-3.json
 - Gitok lebih dulu membuka proyek kecil. Pengukuran buka proyek besar dan pindai ulang mencakup pembacaan workspace sampai gambar eksplisit selesai. Pemeriksaan kesiapan berjarak 50 ms. Waktu pembuatan proyek dan startup aplikasi dikecualikan.
 - History memuat halaman awal 200 commit. Tes kemudian menaikkan batas ke 10.000 dan membaca seluruh daftar sekali. Kedua waktu diukur terpisah.
 - Setiap daftar digulir 30 kali ke bawah dan 30 kali kembali ke atas. Tiap sampel mengukur waktu dari permintaan pindah baris sampai gambar eksplisit selesai. Tes memeriksa perubahan posisi dan memberi jeda 16 ms di luar sampel. Angka ini tidak mengukur FPS monitor. P95 memakai peringkat ke-57 dari 60 sampel terurut. Tabel merangkum statistik tiap proses.
-- RSS hanya mencakup proses Gitok. Pengambilan sampel dimulai 300 ms sebelum membuka proyek besar dan berlanjut hingga scroll selesai, dengan jeda 50 ms setelah tiap pembacaan. Puncak singkat dapat terlewat.
+- RSS hanya mencakup proses Gitok. Pengambilan sampel dimulai 300 ms sebelum membuka proyek besar dan berlanjut hingga akhir skenario, dengan jeda 50 ms setelah tiap pembacaan. Puncak singkat dapat terlewat.
 - Git berjalan langsung. Skrip menghitung sesi Git Trace2 dan interval yang bertumpang tindih dari `start` sampai `atexit`, termasuk proses anak Git. Penulisan trace ikut menambah beban. Trace mentah dihapus bersama folder sementara. JSON menyimpan jumlah proses, waktu render dan sampel RSS.
+
+### Stage dan commit di workspace besar
+
+Setelah scroll History, `--load` menyimpan draft induk dan memilih repo pertama, repo terakhir, induk, lalu repo terakhir. Tiap perpindahan diukur hingga render eksplisit pertama. Tes kemudian menambah satu file di submodule terakhir, melakukan stage dan commit melalui aksi Gitok, lalu kembali ke induk. Waktu stage dan commit mencakup pembacaan ulang status dan render. Tes memeriksa isi commit, kebersihan submodule, draft, HEAD dan indeks induk, serta 3.000 perubahan semula dan satu perubahan pointer submodule.
+
+Hasil Gitok Dev 0.2.1 pada basis `08762a8` dengan pengukuran REL-01, profil release, macOS 27.2.1, Apple M3 Pro, RAM 18 GiB, Git 2.51.0, jendela 900 × 540. Lihat [proses 1](macos-workflow-1.json), [proses 2](macos-workflow-2.json) dan [proses 3](macos-workflow-3.json). Gunakan `python3 scripts/benchmark.py --summary docs/benchmarks/macos-workflow-*.json` pada shell yang memperluas wildcard.
+
+| Uji beban | Minimum | Median | Maksimum |
+| --- | ---: | ---: | ---: |
+| Buka proyek (ms) | 3754,252 | 4328,796 | 5824,292 |
+| Pindai ulang (ms) | 2912,494 | 4174,919 | 5358,858 |
+| Pindah repo median (ms) | 2,525 | 2,559 | 2,873 |
+| Stage submodule (ms) | 3553,343 | 3661,267 | 3770,398 |
+| Commit submodule (ms) | 3200,987 | 4127,203 | 4898,998 |
+| Puncak RSS Gitok (MB) | 112,247 | 117,391 | 125,993 |
+
+Setiap proses mencatat 1.007 sesi Git saat membuka proyek dan 1.007 saat memindai ulang. Fase alur submodule mencatat 3.238 sesi dengan maksimum enam sesi bersamaan, termasuk pemeriksaan Git oleh tes. Tahap ini mencakup pemindaian setelah penambahan file serta pembacaan setelah stage dan commit. Pengukuran berikutnya perlu memisahkan biaya setiap pembacaan.
 
 ### Hasil macOS dengan profil release
 

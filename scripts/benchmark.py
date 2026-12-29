@@ -94,16 +94,28 @@ def validate_stages(gui):
                            gui["launch_stages_us"]["open_window"])
 
 
-def frame_stats(gui):
+def frame_stats(gui, pacing=False):
     """Summarize one GPUI run using the upper bound of each histogram bucket."""
-    inputs = gui["palette_ns"]
     buckets = gui["fetch_intervals_ns"]
 
     def positive(value):
         return type(value) is int and value > 0
 
-    if not isinstance(inputs, list) or len(inputs) != 10 or not all(map(positive, inputs)):
-        raise ValueError("Diperlukan sepuluh sampel latensi input GPUI")
+    if pacing:
+        measurements = {}
+        for key in ("callbacks", "redraw"):
+            duration = gui[key]["duration_ns"]
+            values = gui[key]["offsets_ns"]
+            if (not positive(duration) or duration < 1_000_000_000 or not isinstance(values, list)
+                    or not all(positive(v) and v <= duration for v in values)
+                    or any(a >= b for a, b in zip(values, values[1:]))):
+                raise ValueError("Sampel callback GPUI tidak valid")
+            measurements[key] = len(values) * 1e9 / duration
+    else:
+        inputs = gui["palette_ns"]
+        if not isinstance(inputs, list) or len(inputs) != 10 or not all(map(positive, inputs)):
+            raise ValueError("Diperlukan sepuluh sampel latensi input GPUI")
+        measurements = dict(median_ms=statistics.median(inputs) / 1e6, maximum_ms=max(inputs) / 1e6)
     if not isinstance(buckets, list) or not buckets:
         raise ValueError("Tidak ada interval presentasi GPUI")
     if not positive(gui["sample_ns"]) or (gui["refresh_ns"] is not None
@@ -122,7 +134,7 @@ def frame_stats(gui):
         if cumulative * 100 >= count * 95:
             p95 = upper
             break
-    return dict(median_ms=statistics.median(inputs) / 1e6, maximum_ms=max(inputs) / 1e6,
+    return dict(**measurements,
                 sample_ms=gui["sample_ns"] / 1e6, intervals=count, coverage_ms=duration / 1e6, p95_ms=p95 / 1e6,
                 fps=count * 1e9 / duration)
 
@@ -134,10 +146,11 @@ def summary(paths):
     def config(run):
         metadata = {k: v for k, v in run.items() if k not in ("timestamp", "gui", "idle", "resources")}
         gui = run["gui"]
-        if run.get("scenario") == "frames":
-            return metadata, gui["version"], gui["viewport"], gui["refresh_ns"]
+        if run.get("scenario") in ("frames", "pacing"):
+            return (metadata, gui["version"], gui["viewport"], gui["refresh_ns"],
+                    gui.get("power"), gui.get("thermal"))
         if "resources" in run:
-            return metadata, gui["version"], gui["viewport"], tuple(
+            return metadata, gui["version"], gui["viewport"], "workflow" in gui, tuple(
                 gui[k] for k in ("changes", "commits", "submodules"))
         validate_stages(gui)
         stages = ("startup_stages_us" in gui, "launch_stages_us" in gui, "window_stages_us" in gui)
@@ -163,15 +176,22 @@ def summary(paths):
         print(f"| {name} | < {limit} | {cells} | {counts}/{len(values)} |")
 
     gui = [run["gui"] for run in runs]
-    if first.get("scenario") == "frames":
-        stats = [frame_stats(g) for g in gui]
+    if first.get("scenario") in ("frames", "pacing"):
+        pacing = first["scenario"] == "pacing"
+        stats = [frame_stats(g, pacing) for g in gui]
+        if "power" in gui[0]:
+            print(f"Mode daya {gui[0]['power']}, kondisi termal {gui[0]['thermal']}")
         if gui[0]["refresh_ns"]:
             print(f"Refresh layar yang dilaporkan GPUI {1e9 / gui[0]['refresh_ns']:.2f} Hz\n")
         print("| Presentasi GPUI | Minimum | Median | Maksimum |")
         print("| --- | ---: | ---: | ---: |")
-        for key, label in [("median_ms", "Input palet median (ms)"),
-                           ("maximum_ms", "Input palet maksimum (ms)"),
-                           ("sample_ms", "Durasi sampel (ms)"),
+        if pacing:
+            metrics = [("callbacks", "Callback tanpa refresh (Hz)"),
+                       ("redraw", "Callback dengan refresh (Hz)")]
+        else:
+            metrics = [("median_ms", "Input palet median (ms)"),
+                       ("maximum_ms", "Input palet maksimum (ms)")]
+        for key, label in metrics + [("sample_ms", "Durasi sampel (ms)"),
                            ("intervals", "Interval animasi"),
                            ("coverage_ms", "Durasi interval (ms)"),
                            ("p95_ms", "Interval p95 (ms)"),
@@ -196,10 +216,18 @@ def summary(paths):
                      (statistics.median(s) / 1000 for s in samples))
             load_row(f"Scroll {page.title()} p95 (ms)",
                      (s[math.ceil(len(s) * .95) - 1] / 1000 for s in samples))
+        phases = [("open", "buka"), ("rescan", "pindai ulang"),
+                  ("interaction", "scroll dan riwayat")]
+        if "workflow" in gui[0]:
+            phases.append(("workflow", "alur submodule"))
+            operations = [g["workflow"] for g in gui]
+            load_row("Pindah repo median (ms)",
+                     (statistics.median(op["switch_us"]) / 1000 for op in operations))
+            for field, title in [("stage_us", "Stage"), ("commit_us", "Commit")]:
+                load_row(f"{title} submodule (ms)", (op[field] / 1000 for op in operations))
         resources = [run["resources"] for run in runs]
         load_row("Puncak RSS Gitok (MB)", (r["peak_rss_bytes"] / 1_000_000 for r in resources))
-        for phase, name in [("open", "buka"), ("rescan", "pindai ulang"),
-                            ("interaction", "scroll dan riwayat")]:
+        for phase, name in phases:
             load_row(f"Proses Git saat {name}", (r[phase]["processes"] for r in resources), counts=True)
             load_row(f"Puncak Git aktif saat {name}", (r[phase]["peak_active"] for r in resources), counts=True)
         return
@@ -355,18 +383,28 @@ def load_test(command, trace):
         if child.wait() or not gui or not monitor:
             raise RuntimeError("incomplete GUI load test")
         resources = monitor.result()
-    offsets = gui.pop("trace_offsets")
+    if "workflow" not in gui:
+        raise RuntimeError("missing submodule workflow")
+    resources.update(load_phases(trace, gui.pop("trace_offsets")))
+    return dict(gui=gui, resources=resources,
+                cache="fresh fixture and settings, warmed Gitok, OS caches retained")
+
+
+def load_phases(trace, offsets):
+    phases_seen = {}
+    phases = ["open", "rescan", "interaction", "workflow"]
+    if len(offsets) != len(phases) + 1:
+        raise RuntimeError("incomplete load test phases")
     with trace.open("rb") as stream:
-        for phase, begin, end in zip(("open", "rescan", "interaction"), offsets, offsets[1:]):
-            stream.seek(begin)
-            if end < begin:
+        for phase, begin, end in zip(phases, offsets, offsets[1:]):
+            if not 0 <= begin <= end <= trace.stat().st_size:
                 raise RuntimeError("Git trace was truncated")
+            stream.seek(begin)
             result = git_concurrency(stream.read(end - begin).splitlines())
             if phase != "interaction" and not result["peak_active"]:
                 raise RuntimeError(f"no Git processes during {phase}")
-            resources[phase] = result
-    return dict(gui=gui, resources=resources,
-                cache="fresh fixture and settings, warmed Gitok, OS caches retained")
+            phases_seen[phase] = result
+    return phases_seen
 
 
 def main():
@@ -390,13 +428,17 @@ def main():
                         help="first launch condition for --version-probe (default: direct)")
     parser.add_argument("--binary", type=Path,
                         help="prebuilt release executable for --first standalone")
-    parser.add_argument("--frames", action="store_true",
+    frames = parser.add_mutually_exclusive_group()
+    frames.add_argument("--pacing", action="store_true",
+                        help="compare GPUI frame callbacks with and without explicit redraws")
+    frames.add_argument("--frames", action="store_true",
                         help="measure GPUI input latency and animation presentation intervals")
     parser.add_argument("--load", action="store_true",
                         help="measure a large workspace, scrolling, RSS and concurrent Git processes")
     args = parser.parse_args()
-    if args.frames and (args.load or args.summary or args.version_probe or args.reuse_release):
-        parser.error("--frames only supports --release")
+    measure_frames = args.frames or args.pacing
+    if measure_frames and (args.load or args.summary or args.version_probe or args.reuse_release):
+        parser.error("--frames and --pacing can only be combined with --release")
     if args.load and (args.summary or args.version_probe or args.reuse_release):
         parser.error("--load only supports --release")
     if args.fixed_binary and not args.compare_launch:
@@ -453,7 +495,7 @@ def main():
     else:
         if args.release:
             command.append("--release")
-        if args.frames:
+        if measure_frames:
             command.extend(["--features", "frame-metrics"])
         command.extend(["--", "run"])
     if args.load:
@@ -462,9 +504,9 @@ def main():
         print(json.dumps(report, indent=2))
         return
     env = dict(os.environ, GITOK_BENCHMARK="1")
-    if args.frames:
-        env["GITOK_FRAME_METRICS"] = "1"
-        report.update(scenario="frames", cache="fresh settings and fixture, OS caches retained")
+    if measure_frames:
+        env["GITOK_FRAME_METRICS"] = "pacing" if args.pacing else "frames"
+        report.update(scenario=env["GITOK_FRAME_METRICS"], cache="fresh settings and fixture, OS caches retained")
     with subprocess.Popen(command, env=env,
                           stdout=subprocess.PIPE, text=True) as child:
         for line in child.stdout:
@@ -474,12 +516,12 @@ def main():
                 report["gui"] = json.loads(line.split(" ", 1)[1])
             else:
                 print(line, end="", file=sys.stderr)
-        if child.wait() or "gui" not in report or (not args.frames and "idle" not in report):
+        if child.wait() or "gui" not in report or (not measure_frames and "idle" not in report):
             raise RuntimeError("incomplete GUI benchmark")
     if args.reuse_release:
         report["binary_blob"] = output("git", "hash-object", binary)
-    if args.frames:
-        frame_stats(report["gui"])
+    if measure_frames:
+        frame_stats(report["gui"], args.pacing)
     else:
         validate_stages(report["gui"])
     print(json.dumps(report, indent=2))

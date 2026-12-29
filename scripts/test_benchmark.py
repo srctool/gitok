@@ -33,6 +33,19 @@ class Frames(unittest.TestCase):
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     frame_stats({**self.gui, field: value})
 
+    def test_callback_rate_uses_observed_time(self):
+        self.gui.pop("palette_ns")
+        self.gui.update(callbacks=dict(duration_ns=1_020_000_000,
+                                       offsets_ns=list(range(1, 1_020_000_000, 10_000_000))),
+                        redraw=dict(duration_ns=1_020_000_000, offsets_ns=[]))
+        rates = frame_stats(self.gui, pacing=True)
+        self.assertEqual(rates["callbacks"], 100)
+        self.assertEqual(rates["redraw"], 0)
+        for invalid in ([0], [1, 1], [5, 4], [1_020_000_001], [True]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.gui["callbacks"]["offsets_ns"] = invalid
+                frame_stats(self.gui, pacing=True)
+
     def test_distinct_displays_cannot_be_pooled(self):
         report = dict(scenario="frames", profile="release", base="abc", platform="macOS",
                       gui=self.gui)
@@ -41,7 +54,31 @@ class Frames(unittest.TestCase):
             a.write_text(json.dumps(report))
             summary([a])
             self.assertIn("95,238", out.getvalue())
-            self.gui["refresh_ns"] = None
-            b.write_text(json.dumps(report))
-            with self.assertRaises(ValueError):
-                summary([a, b])
+            for field, value in [("refresh_ns", None), ("thermal", "Fair"), ("power", "Balanced")]:
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    b.write_text(json.dumps({**report, "gui": {**self.gui, field: value}}))
+                    summary([a, b])
+
+
+class LoadPhases(unittest.TestCase):
+    def test_workflow_is_counted_separately(self):
+        from benchmark import load_phases
+
+        def event(kind, sid, timestamp):
+            return (json.dumps(dict(event=kind, sid=sid, time=timestamp)) + "\n").encode()
+
+        phase = event("start", 1, 1) + event("atexit", 1, 2)
+        workflow = event("start", 2, 3) + event("start", 3, 4)
+        workflow += event("atexit", 3, 5) + event("atexit", 2, 6)
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "trace.json"
+            trace.write_bytes(phase * 2 + workflow)
+            end = trace.stat().st_size
+            offsets = [0, len(phase), 2 * len(phase), 2 * len(phase), end]
+            results = load_phases(trace, offsets)
+            self.assertEqual(results["open"]["processes"], 1)
+            self.assertEqual(results["interaction"]["processes"], 0)
+            self.assertEqual(results["workflow"], dict(processes=2, peak_active=2))
+            for invalid in (offsets[:-1], offsets[:-1] + [end + 1], offsets[:-1] + [0]):
+                with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                    load_phases(trace, invalid)

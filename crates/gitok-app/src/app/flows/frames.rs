@@ -1,4 +1,6 @@
 //! Ukur presentasi GPUI tanpa memaksa render di dalam interval sampel.
+use std::{cell::RefCell, rc::Rc, time::Instant};
+
 use super::{
     Action, Duration, Flow, ReduceMotionPreference, Repos, check, set_reduce_motion_preference,
     shortcuts,
@@ -9,9 +11,41 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
         window.activate_window();
         window.viewport_size()
     });
+    let pacing = std::env::var("GITOK_FRAME_METRICS").as_deref() == Ok("pacing");
+    flow.pause(Duration::from_millis(350)).await;
+    let refresh = flow.with_window(|w, cx| w.refresh_interval(cx));
+    let state = |w: &gpui_kit::Window, cx: &gpui_kit::App| {
+        if !w.is_window_active() || w.refresh_interval(cx) != refresh {
+            check::fail("keep Gitok active on the same display");
+        }
+        (
+            format!("{:?}", cx.power_mode()),
+            format!("{:?}", cx.thermal_state()),
+        )
+    };
+    let conditions = flow.with_window(|w, cx| state(w, cx));
+    let mut report = serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"), "viewport": format!("{size:?}"),
+        "refresh_ns": refresh.map(|d| d.as_nanos()),
+        "power": conditions.0, "thermal": conditions.1,
+    });
+    if pacing {
+        report["callbacks"] = measure_callbacks(flow, false).await;
+        report["redraw"] = measure_callbacks(flow, true).await;
+    } else {
+        report["palette_ns"] = palette(flow).await;
+    }
+    flow.pause(Duration::from_millis(350)).await;
+    fetch(flow, repos, &mut report).await;
+    if flow.with_window(|w, cx| state(w, cx)) != conditions {
+        check::fail("power mode or thermal state changed during measurement");
+    }
+    println!("GITOK_RESULT {report}");
+}
+
+async fn palette(flow: &mut Flow<'_>) -> serde_json::Value {
     let mut palette_ns = Vec::new();
     let settle = Duration::from_millis(350);
-    flow.pause(settle).await;
     // Siapkan fokus dan pintasan sebelum mengambil selisih histogram.
     flow.press(shortcuts::PALETTE);
     flow.pause(settle).await;
@@ -49,6 +83,45 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
         }
     }
 
+    serde_json::json!(palette_ns)
+}
+
+// Satu rantai callback selama satu detik. Jangan memanggil refresh pada fase kontrol.
+async fn measure_callbacks(flow: &mut Flow<'_>, redraw: bool) -> serde_json::Value {
+    // Simpan referensi lemah agar callback tertunda tidak berpindah ke fase berikutnya.
+    fn schedule(
+        window: &gpui_kit::Window,
+        times: std::rc::Weak<RefCell<Vec<Instant>>>,
+        redraw: bool,
+    ) {
+        window.on_next_frame(move |w, _| {
+            let Some(samples) = times.upgrade() else {
+                return;
+            };
+            if !w.is_window_active() {
+                check::fail("Gitok lost focus during the callback benchmark");
+            }
+            samples.borrow_mut().push(Instant::now());
+            if redraw {
+                w.refresh();
+            }
+            schedule(w, times, redraw);
+        });
+    }
+    let times = Rc::new(RefCell::new(Vec::with_capacity(256)));
+    let start = Instant::now();
+    flow.with_window(|w, _| schedule(w, Rc::downgrade(&times), redraw));
+    flow.pause(Duration::from_secs(1)).await;
+    let elapsed = start.elapsed();
+    let offsets: Vec<_> = times
+        .borrow()
+        .iter()
+        .map(|time| (*time - start).as_nanos())
+        .collect();
+    serde_json::json!({"duration_ns": elapsed.as_nanos(), "offsets_ns": offsets})
+}
+
+async fn fetch(flow: &mut Flow<'_>, repos: &Repos, report: &mut serde_json::Value) {
     flow.with(|_, _, cx| set_reduce_motion_preference(ReduceMotionPreference::Allow, cx));
     flow.slow_down(&["project ", " fetch "]);
     flow.select(&repos.root);
@@ -57,7 +130,7 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
     flow.pause(Duration::from_millis(200)).await;
     let refresh = flow.with_window(|w, cx| w.refresh_interval(cx));
     let before = flow.with_window(|w, _| w.frame_duration_snapshot());
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     flow.pause(Duration::from_secs(1)).await;
     let elapsed = start.elapsed();
     let after = flow.with_window(|w, cx| {
@@ -90,13 +163,10 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
             )
         })
         .collect();
-    println!(
-        "GITOK_RESULT {}",
-        serde_json::json!({
-            "version": env!("CARGO_PKG_VERSION"), "viewport": format!("{size:?}"),
-            "refresh_ns": refresh.map(|d| d.as_nanos()), "sample_ns": elapsed.as_nanos(),
-            "draws": draws.len(), "draw_p95_ns": (!draws.is_empty()).then(|| draws.value_at_quantile(0.95)),
-            "palette_ns": palette_ns, "fetch_intervals_ns": buckets,
-        })
-    );
+    report["sample_ns"] = serde_json::json!(elapsed.as_nanos());
+    report["draws"] = draws.len().into();
+    report["draw_p95_ns"] = (!draws.is_empty())
+        .then(|| draws.value_at_quantile(0.95))
+        .into();
+    report["fetch_intervals_ns"] = serde_json::json!(buckets);
 }

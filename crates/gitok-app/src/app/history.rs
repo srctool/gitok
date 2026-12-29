@@ -2,8 +2,8 @@
 
 mod graph;
 
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{controls, history as history_text};
 pub(super) use graph::Graph;
 use std::{collections::HashMap, sync::Arc};
 
@@ -185,7 +185,7 @@ impl Gitok {
                     _ => None,
                 };
                 let fetched = self.project.fetching.last_fetch(&repo.path, &remote, disk);
-                title = format!("{title} · {} · {remote} · {fetched}", branch.label());
+                title = history_text::tracking(&title, &branch.label(), &remote, &fetched);
             }
         }
         Some(
@@ -298,11 +298,11 @@ impl Gitok {
                         )
                         .aria_label(controls::SHOW_PREVIOUS_GRAPH_LANES),
                     )
-                    .child(
-                        div()
-                            .text_size(theme::SMALL)
-                            .child(format!("{}-{end} / {width}", start + 1)),
-                    )
+                    .child(div().text_size(theme::SMALL).child(history_text::lanes(
+                        start + 1,
+                        end,
+                        width,
+                    )))
                     .child(
                         shift(
                             "lanes-right",
@@ -343,7 +343,7 @@ impl Gitok {
             return;
         }
         let question = Question {
-            title: format!("Check out {}?", commit.short_oid()),
+            title: history_text::checkout(commit.short_oid()),
             description: review_text::CHECKOUT_DESCRIPTION.into(),
             button: review_text::CHECK_OUT_COMMIT,
         };
@@ -436,16 +436,12 @@ impl Gitok {
             _ => None,
         };
         let dim = cx.theme().muted_foreground;
-        let date = format!("{} {}", commit.day, commit.time);
+        let date = history_text::date(&commit.day, &commit.time);
         let (title, facts) = match (&opened.comparison, &opened.stash) {
             (Some(comparison), _) => {
                 let range = &comparison.pair;
                 (
-                    format!(
-                        "{} → {}",
-                        range.before().short_oid(),
-                        range.after().short_oid()
-                    ),
+                    history_text::comparison(range.before().short_oid(), range.after().short_oid()),
                     vec![
                         range.before().subject.clone(),
                         range.after().subject.clone(),
@@ -456,7 +452,7 @@ impl Gitok {
             (_, None) => {
                 let mut facts = vec![commit.author.clone(), date];
                 if commit.is_merge() {
-                    facts.push("merge, compared to the branch it went into".into());
+                    facts.push(history_text::MERGE_BASE_HINT.into());
                 }
                 (commit.subject.clone(), facts)
             }
@@ -602,12 +598,12 @@ pub(super) fn filter_title(filter: &GraphFilter) -> String {
         GraphFilter::Outgoing => return review_text::OUTGOING_TO_PUSH_DESTINATION.into(),
     };
     let kind = match item.kind {
-        RefKind::Remote => "remote",
-        RefKind::Tag => "tag",
-        RefKind::Head if item.name == "HEAD" => "detached",
-        _ => "branch",
+        RefKind::Remote => history_text::REMOTE,
+        RefKind::Tag => history_text::TAG,
+        RefKind::Head if item.name == "HEAD" => history_text::DETACHED,
+        _ => history_text::BRANCH,
     };
-    format!("{action} {kind} {}", item.name)
+    history_text::filter(action, kind, &item.name)
 }
 
 fn render_row(
@@ -655,7 +651,7 @@ fn render_row(
     };
     let (owner, target) = (owner.clone(), commit.clone());
     let menu = MenuTarget::Commit(commit.clone()).menu(&owner);
-    let label = format!("{}, {}, {}", commit.subject, commit.author, commit.time);
+    let label = history_text::commit_label(&commit.subject, &commit.author, &commit.time);
     components::open_row(ix, false, label, cx)
         .child(row_hint(summary(commit)))
         .child(graph.draw(ix, start, cx))
@@ -725,7 +721,7 @@ fn summary(commit: &Commit) -> String {
     .into_iter()
     .chain(names.map(|item| item.name.as_str()))
     .map(str::to_owned)
-    .chain((hidden > 0).then(|| format!("+{hidden}")))
+    .chain((hidden > 0).then(|| history_text::hidden(hidden)))
     .collect::<Vec<_>>()
     .join("  ·  ")
 }
@@ -739,7 +735,7 @@ fn chips(commit: &Commit, limit: usize, cx: &App) -> Vec<Div> {
             .flex_none()
             .text_size(theme::TINY)
             .text_color(cx.theme().muted_foreground)
-            .child(format!("+{hidden}"))
+            .child(history_text::hidden(hidden))
     });
     shown.chain(rest).collect()
 }

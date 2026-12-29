@@ -209,6 +209,34 @@ pub(crate) fn push_failed(name: &str, turn: impl std::fmt::Display, left: &str) 
     }
 }
 
+pub(crate) fn unresolved(name: &str, count: usize, path: &std::path::Path) -> String {
+    format!(
+        "{name} · {} unresolved · {}",
+        super::number(count),
+        path.display()
+    )
+}
+
+pub(crate) fn show_repo(name: &str) -> String {
+    format!("Show {name}")
+}
+
+pub(crate) fn failure_details(name: &str, step: &str, text: &str) -> String {
+    format!("{name} · {step} failed\n{text}")
+}
+
+pub(crate) fn failure_preview(
+    name: &str,
+    step: &str,
+    first: &str,
+    summary: Option<&str>,
+) -> String {
+    match summary {
+        Some(summary) => format!("{name} · {summary}\n{first}"),
+        None => format!("{name} · {step} failed — {first}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

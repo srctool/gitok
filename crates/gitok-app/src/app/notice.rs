@@ -138,12 +138,8 @@ impl Gitok {
         let node = self.project.workspace()?.find(path)?;
         let status = node.status()?;
         let first = status.conflicts.first()?;
-        let mut line = format!(
-            "{} · {} unresolved · {}",
-            node.name(),
-            status.conflicts.len(),
-            first.path.display()
-        );
+        let mut line =
+            operations_text::unresolved(&node.name(), status.conflicts.len(), &first.path);
         if let Some(reason) = explanation {
             line.push('\n');
             line.push_str(reason);
@@ -204,23 +200,16 @@ impl Gitok {
             } => {
                 let name = repo.file_name().unwrap_or_default().to_string_lossy();
                 let details = operation_details(&name, step, &text);
-                let shown = if let Some(check) = push.as_ref() {
-                    let summary = check.summary();
-                    if expanded {
-                        format!("{summary}\n{details}")
-                    } else {
-                        format!(
-                            "{name} · {summary}\n{}",
-                            text.lines().next().unwrap_or_default()
-                        )
+                let summary = push.as_ref().map(|check| check.summary());
+                let shown = if expanded {
+                    match summary {
+                        Some(summary) => {
+                            gitok_core::redact_diagnostic(&format!("{summary}\n{details}"))
+                        }
+                        None => details.clone(),
                     }
-                } else if expanded {
-                    details.clone()
                 } else {
-                    format!(
-                        "{name} · {step} failed — {}",
-                        text.lines().next().unwrap_or_default()
-                    )
+                    operation_preview(&name, step, &text, summary.as_deref())
                 };
                 let toggle = if expanded {
                     operations_text::HIDE_DETAILS
@@ -393,11 +382,13 @@ impl Gitok {
                 } else {
                     project_name(&project)
                 };
-                outlined(button("show-failed", format!("Show {name}"), true, cx), cx).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        this.show_job(&project, &repo, window, cx);
-                    }),
+                outlined(
+                    button("show-failed", operations_text::show_repo(&name), true, cx),
+                    cx,
                 )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.show_job(&project, &repo, window, cx);
+                }))
             });
         let again = here.then(|| match failure.batch {
             Batch::Fetch => {
@@ -621,12 +612,35 @@ fn render_choices(repo: PathBuf, cx: &mut Context<Gitok>) -> AnyElement {
 
 /// Tampilan lengkap dan clipboard menerima string yang sama.
 fn operation_details(name: &str, step: &str, text: &str) -> String {
-    gitok_core::redact_diagnostic(&format!("{name} · {step} failed\n{text}"))
+    gitok_core::redact_diagnostic(&operations_text::failure_details(name, step, text))
+}
+
+fn operation_preview(name: &str, step: &str, text: &str, summary: Option<&str>) -> String {
+    let first = text.lines().next().unwrap_or_default();
+    gitok_core::redact_diagnostic(&operations_text::failure_preview(
+        name, step, first, summary,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_redacts_credentials_and_omits_later_lines() {
+        for summary in [None, Some("Remote rejected the push")] {
+            let preview = operation_preview(
+                "東京",
+                "push",
+                "Accès refusé: https://me:dummy_password@example.invalid/repo\nother details",
+                summary,
+            );
+            assert!(preview.contains("東京"));
+            assert!(preview.contains("Accès refusé"));
+            assert!(!preview.contains("dummy_password"));
+            assert!(!preview.contains("other details"));
+        }
+    }
 
     #[test]
     fn clipboard_and_expanded_notice_share_only_redacted_details() {

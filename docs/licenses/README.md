@@ -52,8 +52,9 @@ Beberapa versi berbagi salinan jika isi berkas sama.
 | --- | ---: | --- |
 | source-file | 22 | Manifest cocok dengan revisi asal. Berkas lisensi tersedia di akar repositori. |
 | summary | 19 | [Penjelasan objc2](upstream/objc2/LICENSE.md) mencantumkan pilihan lisensi, tautan dan catatan Apple SDK. Periksa atribusi per crate sebelum membuat pemberitahuan. |
-| no-root-file | 2 | Manifest mac 0.1.1 dan seahash 4.1.0 cocok. Tidak ditemukan teks lisensi terpisah di akar repositori pada revisi terkait. |
-| revision-unavailable | 1 | API repositori servo/pathfinder tidak menemukan revisi pathfinder_geometry 0.5.1. Dua kandidat lain berbeda dari sumber Cargo. Jangan gunakan berkas pathfinder_simd sebagai pengganti tanpa pemeriksaan. |
+| no-root-file | 1 | mac 0.1.1 menyebut MIT/Apache-2.0 di manifest dan README. Draf menyertakan teks standar Apache-2.0 dari LICENSE Gitok. |
+| matched-source | 1 | Revisi metadata pathfinder_geometry 0.5.1 tidak ditemukan. Manifest dan [sembilan berkas Rust](pathfinder_geometry-0.5.1.json) cocok dengan [direktori geometry pada commit rilis](https://github.com/servo/pathfinder/tree/1cd5966d3d7c3d395b6886d1ed63eb7b306f9be3/geometry). Kolom revision di sources.csv mencatat commit pembanding. |
+| upstream-fix | 1 | Untuk seahash 4.1.0, manifest cocok pada revisi paket. [Teks MIT](upstream/seahash/LICENSE) berasal dari [commit berikutnya yang menambahkan lisensi](https://gitlab.redox-os.org/redox-os/seahash/-/commit/3088c5c912b70b586d27bf553fbe964e025a2c89). |
 
 Untuk memperbarui bukti, periksa revisi di repositori asal dan cocokkan
 Cargo.toml pada path_in_vcs dengan Cargo.toml.orig di paket. Periksa juga
@@ -89,17 +90,23 @@ internal. Paket rilis belum menyertakannya. Indeks mencakup gabungan empat
 target. Setiap nama berkas mengacu ke nomor teks di bagian bawah.
 Hanya isi yang identik per byte yang berbagi nomor.
 
-Pada tahap 4 terdapat 844 rujukan berkas dan 61 rujukan header kode
-AccessKit, dengan 311 teks unik. Generator menyalin blok komentar awal
-yang dimulai dengan `// Copyright` dari sumber Rust AccessKit, termasuk
-atribusi Chromium, kurbo dan zbus. Pengambilan ini belum mencakup komentar
-di tengah berkas atau atribusi dalam kode dependensi lain.
+Pada tahap 5 terdapat 864 rujukan berkas dan 70 rujukan header kode
+AccessKit serta Pathfinder, dengan 320 teks unik. Generator mengambil
+blok komentar awal yang memuat baris hak cipta. Pemeriksaan ini belum
+mencakup komentar di tengah berkas atau atribusi kode dependensi lain.
 
-Cari baris `REVIEW:` untuk 23 entri yang masih memerlukan pemeriksaan
-khusus. Selain 19 ringkasan objc2 dan tiga entri tanpa berkas asal,
-gpui-kit-assets menyertakan LICENSE-LUCIDE untuk ikon. Periksa juga
-lisensi kode crate itu sendiri. Tetap tinjau pemberitahuan lain, data
-sintaks, aset dan pustaka native sebelum memakai hasil untuk distribusi.
+Untuk 15 entri objc2 yang menawarkan Zlib, Apache-2.0 atau MIT, draf
+menyertakan teks standar Apache-2.0 bersama ringkasan upstream. Empat
+entri bertanda `REVIEW:` hanya mendeklarasikan MIT, yaitu block2 0.6.2,
+objc2 0.6.5, objc2-encode 4.1.0 dan objc2-foundation 0.3.2. Periksa
+[perubahan lisensi](https://github.com/madsmtm/objc2/commit/cfb199226661ec6e4939fcd7cd7531b3c5453076)
+dan [diskusi pengelola](https://github.com/madsmtm/objc2/issues/23)
+sebelum menetapkan atribusi untuk versi tersebut.
+
+Draf memisahkan [pemberitahuan Apache-2.0](upstream/gpui-kit/LICENSE-APACHE)
+untuk kode gpui-kit-assets 1.1.0 dari teks lisensi ikonnya. Manifest dan
+kedua berkas cocok dengan [revisi GPUI Kit](https://github.com/longbridge/gpui-kit/tree/69b14e8f8481e4e675b179c38dfff33e29b304f5).
+Tetap tinjau data sintaks, aset dan pustaka native sebelum distribusi.
 
 ## Aset
 

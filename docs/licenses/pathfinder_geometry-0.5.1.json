@@ -1,0 +1,11 @@
+{
+  "src/angle.rs": "1fa9e09eea9efc913a39b590ecce7dc5cb54ecfb",
+  "src/lib.rs": "59d04061f456c98cd3958bc8a911092d6aea5e38",
+  "src/line_segment.rs": "2cc06be3070e0ab0e1077348bc23f47de5480db5",
+  "src/rect.rs": "858c27123f6ddafdb807ddb917fbccd36e206346",
+  "src/transform2d.rs": "8b1398523ed667e703895755d1f117ba2babb54b",
+  "src/transform3d.rs": "94d36485784e32f401df80e107829d031d205242",
+  "src/unit_vector.rs": "5a36d1d1f3159ac31e7e51407145103ef564e252",
+  "src/util.rs": "1add973be9438bc211d93e26cfd9f221dbfcd29f",
+  "src/vector.rs": "cd2c28cf08332a93fcde8841e2a6be6160941d28"
+}

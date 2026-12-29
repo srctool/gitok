@@ -31,10 +31,47 @@ class NoticeTests(unittest.TestCase):
         self.assertNotIn(str(self.folder).encode(), result)
 
     def test_missing_evidence_is_visible(self):
-        key = ("mac", "0.1.1")
-        rows = HEADER + "mac,0.1.1,MIT/Apache-2.0,\n"
+        key = ("mac", "0.1.2")
+        rows = HEADER + "mac,0.1.2,MIT/Apache-2.0,\n"
         result = notices(rows, {key: self.package}, {key: ("no-root-file", [])})
         self.assertIn(b"REVIEW: no-root-file", result)
+
+    def test_apache_option_requires_reviewed_declaration(self):
+        for name, version, status, declared, allowed in [
+            ("mac", "0.1.1", "no-root-file", "MIT/Apache-2.0", True),
+            ("dispatch2", "0.3.1", "summary", "Zlib OR Apache-2.0 OR MIT", True),
+            ("objc2-app-kit", "0.3.2", "summary", "Zlib OR Apache-2.0 OR MIT", True),
+            ("objc2-app-kit", "0.3.3", "summary", "Zlib OR Apache-2.0 OR MIT", False),
+            ("objc2-foundation", "0.3.2", "summary", "MIT", False),
+        ]:
+            with self.subTest(name=name, version=version):
+                key = (name, version)
+                rows = HEADER + f"{name},{version},{declared},\n"
+                result = notices(rows, {key: self.package}, {key: (status, [])})
+                self.assertEqual(b"Apache-2.0 option" in result, allowed)
+                self.assertEqual(b"REVIEW:" in result, not allowed)
+
+    def test_assets_keep_code_and_icon_notices_separate(self):
+        (self.folder / "LICENSE-LUCIDE").write_bytes(b"Icon attribution")
+        for version in ["1.1.0", "1.2.0"]:
+            key = ("gpui-kit-assets", version)
+            rows = HEADER + f"gpui-kit-assets,{version},Apache-2.0,LICENSE-LUCIDE\n"
+            result = notices(rows, {key: self.package}, {})
+            self.assertIn(b"Icon attribution", result)
+            self.assertEqual(b"Crate code (Apache-2.0)" in result, version == "1.1.0")
+            self.assertEqual(b"REVIEW:" in result, version != "1.1.0")
+
+    def test_geometry_header_can_start_with_a_filename(self):
+        folder = self.folder / "src"
+        folder.mkdir()
+        (folder / "vector.rs").write_text(
+            "// vector.rs\n//\n// Copyright 2019 Example\n\n//! API docs", encoding="utf-8"
+        )
+        key = ("pathfinder_geometry", "0.5.1")
+        rows = HEADER + "pathfinder_geometry,0.5.1,MIT/Apache-2.0,\n"
+        result = notices(rows, {key: self.package}, {key: ("matched-source", [])})
+        self.assertIn(b"Copyright 2019 Example", result)
+        self.assertNotIn(b"API docs", result)
 
     def test_source_attribution_stops_before_code(self):
         folder = self.folder / "src"

@@ -46,6 +46,16 @@ def git_blob(path):
     ).strip()
 
 
+def check_geometry(folder):
+    expected = json.loads((OUTPUT / "pathfinder_geometry-0.5.1.json").read_bytes())
+    actual = {
+        path.relative_to(folder).as_posix(): git_blob(path)
+        for path in (folder / "src").rglob("*.rs")
+    }
+    if not actual or actual != expected:
+        raise SystemExit("Pathfinder geometry source mismatch")
+
+
 def check_sources(review, packages):
     """Bandingkan bukti yang ditinjau manual dengan paket dan salinan lokal."""
     with (OUTPUT / "sources.csv").open(encoding="utf-8", newline="") as source:
@@ -63,25 +73,29 @@ def check_sources(review, packages):
         if not revision and key == ("mac", "0.1.1"):
             # Commit "Release 0.1.1." cocok dengan seluruh sumber paket.
             revision = "66afc663b68a65633ea165c742b5a9c6734581c2"
+        folder = Path(packages[key]["manifest_path"]).parent
+        status = record["status"]
+        if status == "matched-source":
+            if (key != ("pathfinder_geometry", "0.5.1")
+                    or revision != "a5e98fac00f433fe2ff4b2135383d82491b8bfc5"):
+                raise SystemExit(f"Unexpected alternate revision: {key}")
+            revision = "1cd5966d3d7c3d395b6886d1ed63eb7b306f9be3"
+            check_geometry(folder)
+        if status == "upstream-fix" and key != ("seahash", "4.1.0"):
+            raise SystemExit(f"Unexpected license correction: {key}")
         if not revision or record["revision"] != revision:
             raise SystemExit(f"Revision mismatch: {key}")
-        status = record["status"]
         sources[key] = (status, [])
-        if status == "revision-unavailable":
-            if key != ("pathfinder_geometry", "0.5.1") or record["files"] or record["manifest_blob"]:
-                raise SystemExit(f"Unexpected source evidence: {key}")
-            continue
-        folder = Path(packages[key]["manifest_path"]).parent
         manifest = folder / "Cargo.toml.orig"
         if not manifest.exists():
             manifest = folder / "Cargo.toml"
         if git_blob(manifest) != record["manifest_blob"]:
             raise SystemExit(f"Manifest mismatch: {key}")
-        if status == "no-root-file" and not record["files"] and key in {
-            ("mac", "0.1.1"), ("seahash", "4.1.0")
-        }:
+        if status == "no-root-file" and not record["files"] and key == ("mac", "0.1.1"):
+            if git_blob(folder / "README.md") != "8669166f6ef2b0c7029cb2d5ba042ac885e20081":
+                raise SystemExit("Unexpected mac 0.1.1 license declaration")
             continue
-        if status not in ("summary", "source-file") or not record["files"]:
+        if status not in ("summary", "source-file", "upstream-fix", "matched-source") or not record["files"]:
             raise SystemExit(f"Invalid license record: {key}")
         repo = row["repository"].rsplit("/", 1)[-1]
         for item in record["files"].split(";"):
@@ -149,6 +163,15 @@ def inventory(packages, targets):
             if lucide is not None:
                 raise ValueError("Multiple gpui-kit-assets versions")
             lucide = (folder / "LICENSE-LUCIDE").read_bytes()
+    if ("gpui-kit-assets", "1.1.0") in packages:
+        assets = Path(packages[("gpui-kit-assets", "1.1.0")]["manifest_path"]).parent
+        if git_blob(assets / "Cargo.toml.orig") != "7af04bde12cf6df9d3486a9b14a56f2c20816e5a":
+            raise SystemExit("Unexpected gpui-kit-assets manifest")
+        if git_blob(assets / "LICENSE-LUCIDE") != "718bb3f0e44153809972abed31839375804bf652":
+            raise SystemExit("Unexpected gpui-kit-assets icon notice")
+        code_license = OUTPUT / "upstream/gpui-kit/LICENSE-APACHE"
+        if git_blob(code_license) != "1e9e81e7dc6d9c0a7490c9c5debd67697284ee25":
+            raise SystemExit("Unexpected gpui-kit-assets code notice")
     if not lucide:
         raise ValueError("Missing Lucide license")
     return {
@@ -158,18 +181,32 @@ def inventory(packages, targets):
     }
 
 
-def accesskit_headers(folder):
+def source_headers(folder):
     """Pertahankan seluruh blok atribusi, termasuk kode turunan."""
     for path in sorted((folder / "src").rglob("*.rs")):
         lines = path.read_text(encoding="utf-8").splitlines()
-        if not lines or not lines[0].startswith("// Copyright"):
+        if not lines or not lines[0].startswith("//"):
             continue
         header = []
         for line in lines:
-            if line and not line.startswith("// "):
+            if line and line != "//" and not line.startswith("// "):
                 break
             header.append(line)
+        if not any(line.startswith("// Copyright") for line in header):
+            continue
         yield path.relative_to(folder).as_posix(), "\n".join(header).rstrip().encode()
+
+
+def apache_option(key, status, declared):
+    # Batasi ke deklarasi dan versi yang sudah diperiksa.
+    if key == ("mac", "0.1.1"):
+        return status == "no-root-file" and declared == "MIT/Apache-2.0"
+    if status != "summary" or declared != "Zlib OR Apache-2.0 OR MIT":
+        return False
+    name, version = key
+    return key == ("dispatch2", "0.3.1") or (
+        name.startswith("objc2-") and version == "0.3.2"
+    )
 
 
 def notices(inventory_csv, packages, sources):
@@ -199,12 +236,22 @@ def notices(inventory_csv, packages, sources):
             status, paths = sources[key]
             for path in paths:
                 reference(path.relative_to(OUTPUT).as_posix(), path.read_bytes())
-            if status != "source-file":
+            if status == "upstream-fix":
+                index.append("  License added upstream in 3088c5c912b70b586d27bf553fbe964e025a2c89.")
+            elif status == "matched-source":
+                index.append("  Matching source tree: 1cd5966d3d7c3d395b6886d1ed63eb7b306f9be3.")
+            elif apache_option(key, status, row["declared_license"]):
+                reference("Apache-2.0 option (standard text)", (ROOT / "LICENSE").read_bytes())
+            elif status != "source-file":
                 index.append(f"  REVIEW: {status}")
         if key[0] == "gpui-kit-assets":
-            index.append("  REVIEW: LICENSE-LUCIDE covers icons. Check crate code separately.")
-        if key[0] == "accesskit" or key[0].startswith("accesskit_"):
-            for name, header in accesskit_headers(folder):
+            if key[1] == "1.1.0" and row["declared_license"] == "Apache-2.0":
+                license_path = OUTPUT / "upstream/gpui-kit/LICENSE-APACHE"
+                reference("Crate code (Apache-2.0)", license_path.read_bytes())
+            else:
+                index.append("  REVIEW: verify crate code separately from icons.")
+        if key[0] in ("accesskit", "pathfinder_geometry") or key[0].startswith("accesskit_"):
+            for name, header in source_headers(folder):
                 reference(name, header)
         index.append("")
 

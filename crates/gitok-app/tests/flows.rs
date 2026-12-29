@@ -70,6 +70,28 @@ fn main() -> ExitCode {
         Some("git") => return pretend_to_be_git(),
         Some("guide-gh") => {
             let request = std::io::read_to_string(io::stdin()).unwrap();
+            let endpoint = env::args().nth(4).unwrap_or_default();
+            let marker = program.with_file_name("pr-attempt");
+            if request.contains("fromOwner") {
+                assert!(!request.contains("Unsent title"));
+                let oid = fs::read_to_string(program.with_file_name("pr-head")).unwrap();
+                println!(
+                    "{}",
+                    serde_json::json!({"data":{"viewer":{"login":"tester"},"base":{"nameWithOwner":"team/app","ref":{"target":{"oid":"a".repeat(40)}}},"head":{"nameWithOwner":"author/app","ref":{"target":{"oid":oid}}}}})
+                );
+                return ExitCode::SUCCESS;
+            }
+            if endpoint.starts_with("repos/team/app/compare/") {
+                println!("diff --git a/readme b/readme");
+                return ExitCode::SUCCESS;
+            }
+            if endpoint == "repos/team/app/pulls" {
+                let body: serde_json::Value = serde_json::from_str(&request).unwrap();
+                assert_eq!(body["title"], "Unsent title");
+                assert_eq!(body["draft"], true);
+                fs::File::create_new(marker).unwrap();
+                return ExitCode::FAILURE;
+            }
             if request.contains("databaseId")
                 && request.contains(r#""login":"ada""#)
                 && !request.contains("release")

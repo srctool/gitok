@@ -21,7 +21,7 @@ pub(crate) const REVIEW_PUSH_TARGET: &str = "Review push target";
 pub(crate) const PREVIEW_INCOMING: &str = "Preview incoming commits";
 pub(crate) const PREVIEW_OUTGOING: &str = "Preview outgoing commits";
 pub(crate) const OPEN_PR: &str = "Open pull request…";
-pub(crate) const OPEN_PR_CONFIRM: &str = "Open pull request on GitHub?";
+pub(crate) const OPEN_PR_CONFIRM: &str = "Compose pull request";
 pub(crate) const OPEN_ON_GITHUB: &str = "Open on GitHub";
 pub(crate) const REFRESH: &str = "Refresh";
 pub(crate) const NOT_INITIALIZED: &str = "Not initialized";
@@ -184,7 +184,7 @@ pub(crate) fn palette_heading(title: &str, repo: Option<&str>) -> String {
 }
 
 pub(crate) fn pull_request(source: &str, destination: &str) -> String {
-    format!("From {source}\nInto {destination}\n\nReview the comparison and submit on GitHub.")
+    format!("From {source}\nInto {destination}")
 }
 
 pub(crate) fn waiting(progress: &str, waiting: usize) -> String {

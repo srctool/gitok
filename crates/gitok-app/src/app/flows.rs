@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_COMPOSER").is_some() {
+            pull_composer(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_PULL_WORKTREE").is_some() {
             pull_worktree(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -242,6 +246,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         cleanup_branches(&mut flow, &repos).await;
         workspace_branches(&mut flow, &repos).await;
         pull_worktree(&mut flow, &repos).await;
+        pull_composer(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -8647,5 +8652,89 @@ async fn pull_worktree(flow: &mut Flow<'_>, repos: &Repos) {
         ready,
     );
     flow.with_window(|w, cx| w.close_dialog(cx));
+    flow.open_project(&repos.root).await;
+}
+
+async fn pull_composer(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("compose-pr");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "file", "base");
+    git(
+        &repo,
+        &["remote", "add", "origin", "https://github.com/team/app.git"],
+    );
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.pushurl",
+            "https://github.com/author/app.git",
+        ],
+    );
+    git(&repo, &["config", "branch.main.remote", "origin"]);
+    git(&repo, &["config", "branch.main.merge", "refs/heads/main"]);
+    git(
+        &repo,
+        &["config", "remote.origin.push", "main:refs/heads/topic"],
+    );
+    flow.open_project(&repo).await;
+    let fake = PathBuf::from(env::var_os(FAKE_PROGRAMS).unwrap())
+        .with_file_name(format!("guide-gh{}", env::consts::EXE_SUFFIX));
+    let marker = fake.with_file_name("pr-attempt");
+    fs::write(fake.with_file_name("pr-head"), head(&repo)).unwrap();
+    let (view, url, old) = flow.with(|app, w, cx| {
+        let previous = app.settings.github_cli().map(Path::to_owned);
+        app.settings.set_github_cli(Some(fake)).unwrap();
+        let target = app
+            .project
+            .workspace()
+            .unwrap()
+            .find(&repo)
+            .unwrap()
+            .status()
+            .unwrap()
+            .branch
+            .push_target()
+            .unwrap();
+        let link = target.push_config.pull_request().unwrap().clone();
+        app.confirmed_pushes.insert(repo.clone(), target.clone());
+        let url = link.url.clone();
+        (
+            app.compose_pull(repo.clone(), target, link, w, cx).unwrap(),
+            url,
+            previous,
+        )
+    });
+    flow.with_window(|w, cx| view.update(cx, |v, cx| v.test_review(w, cx)));
+    for step in 0..2 {
+        let start = Instant::now();
+        while flow.with_window(|_, cx| view.read(cx).test_busy()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        if step == 0 {
+            let clean = !marker.exists();
+            let reviewed = flow.with_window(|_, cx| view.update(cx, |v, cx| v.test_send(cx)));
+            flow.check(
+                "preview reads the comparison before submission",
+                clean && reviewed,
+                reviewed,
+            );
+        }
+    }
+    let draft = Settings::load(folders::settings()).0.pull_draft(&url);
+    flow.check(
+        "failed PR creation retains the reviewed draft",
+        marker.exists()
+            && draft.title == "Unsent title"
+            && draft.draft
+            && draft.body == "Fixes #42",
+        marker.exists(),
+    );
+    flow.with(|app, w, cx| {
+        w.close_dialog(cx);
+        app.settings.set_github_cli(old).unwrap();
+    });
     flow.open_project(&repos.root).await;
 }

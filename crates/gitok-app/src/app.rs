@@ -45,6 +45,7 @@ mod page;
 mod palette;
 mod preferences;
 mod project;
+mod pull_composer;
 mod push_check;
 mod push_to;
 mod queue;

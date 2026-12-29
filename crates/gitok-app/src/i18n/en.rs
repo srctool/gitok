@@ -164,3 +164,5 @@ mod tests {
         assert_eq!(progress("Fetching", Some(3601)), "Fetching... 60:01");
     }
 }
+
+pub(crate) mod pull_composer;

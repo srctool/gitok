@@ -207,6 +207,7 @@ struct Content {
     diff_theme: Scheme,
     reviews: Vec<Review>,
     changelists: Vec<Changelists>,
+    pull_drafts: std::collections::BTreeMap<String, gitok_core::hosting::PullDraft>,
     /// [`Agent::id`]; `None` berarti tanpa AI.
     agent: Option<String>,
     messages: MessageStyle,
@@ -237,6 +238,31 @@ pub(crate) struct Changelists {
 }
 
 impl Settings {
+    pub(crate) fn pull_draft(&self, url: &str) -> gitok_core::hosting::PullDraft {
+        self.content
+            .pull_drafts
+            .get(url)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn save_pull_draft(
+        &mut self,
+        url: &str,
+        draft: Option<gitok_core::hosting::PullDraft>,
+    ) -> Result<(), String> {
+        if self.content.pull_drafts.get(url) == draft.as_ref() {
+            return Ok(());
+        }
+        let mut next = self.content.clone();
+        if let Some(draft) = draft {
+            next.pull_drafts.insert(url.into(), draft);
+        } else {
+            next.pull_drafts.remove(url);
+        }
+        self.save(next)
+    }
+
     pub(crate) fn changelists(&self, repo: &Path, branch: &str) -> Changelists {
         self.content
             .changelists
@@ -699,6 +725,24 @@ mod tests {
 
     fn load(folder: &Path) -> (Settings, Option<String>) {
         Settings::load(Some(folder.to_owned()))
+    }
+
+    #[test]
+    fn pull_drafts_survive_reopening_and_are_scoped_to_the_comparison() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let load = || Settings::load(Some(folder.path().to_owned())).0;
+        let draft = gitok_core::hosting::PullDraft {
+            title: "Unsent".into(),
+            draft: true,
+            ..Default::default()
+        };
+        load()
+            .save_pull_draft("base...one", Some(draft.clone()))
+            .unwrap();
+        assert_eq!(load().pull_draft("base...one"), draft);
+        assert_eq!(load().pull_draft("base...two"), Default::default());
+        load().save_pull_draft("base...one", None).unwrap();
+        assert_eq!(load().pull_draft("base...one"), Default::default());
     }
 
     #[test]

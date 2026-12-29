@@ -374,25 +374,15 @@ impl Gitok {
             && status.branch.label() == target.branch
             && let Some(link) = target.push_config.pull_request().cloned()
         {
-            use gpui_kit::component::WindowExt as _;
-            buttons.push(button("open-pr", text::OPEN_PR, true, cx).on_click(
-                move |_, window, cx| {
-                    let link = link.clone();
-                    window.open_alert_dialog(cx, move |alert, _, _| {
-                        let url = link.url.clone();
-                        alert
-                            .title(text::OPEN_PR_CONFIRM)
-                            .description(text::pull_request(&link.from, &link.to))
-                            .confirm()
-                            .ok_text(text::OPEN_ON_GITHUB)
-                            .centered()
-                            .on_ok(move |_, _, cx| {
-                                cx.open_url(&url);
-                                true
-                            })
-                    });
-                },
-            ));
+            let repo = repo.path.clone();
+            let target = target.clone();
+            buttons.push(
+                button("open-pr", text::OPEN_PR, true, cx).on_click(cx.listener(
+                    move |app, _, window, cx| {
+                        app.compose_pull(repo.clone(), target.clone(), link.clone(), window, cx);
+                    },
+                )),
+            );
         }
         let row = h_flex().flex_none().gap(px(6.)).children(buttons);
         if !footer && changes {

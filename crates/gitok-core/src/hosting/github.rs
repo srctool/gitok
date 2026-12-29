@@ -1,7 +1,9 @@
 //! gh menangani autentikasi. Jangan teruskan stderr, token, atau isi
 //! respons yang gagal ke pesan kesalahan pengguna.
+mod composer;
 use super::*;
 use crate::{Cancel, RemoteEntry, environment, process};
+pub use composer::{PublishedPull, PullDraft, PullPreview};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{process::Stdio, time::Duration};

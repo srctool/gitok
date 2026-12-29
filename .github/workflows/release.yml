@@ -142,6 +142,15 @@ jobs:
             APPIMAGE_EXTRACT_AND_RUN=1 cargo test --locked -p gitok-core --lib \
               update::install::tests::built_package_verifies_and_rolls_back -- --ignored --exact
           done
+      - name: Check production windows with and without GitHub CLI
+        if: github.ref == 'refs/heads/main'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          for suffix in macos-universal.zip; do
+            export GITOK_TEST_ARCHIVE="dist/Gitok-$version-$suffix"
+            cargo test --locked -p gitok-core --lib \
+              update::install::tests::packaged_window_does_not_require_gh -- --ignored --exact
+          done
       - name: Test manual update and rollback
         if: github.ref == 'refs/heads/main' && inputs.rollback
         run: bash scripts/ci-rollback.sh
@@ -190,6 +199,15 @@ jobs:
             export GITOK_TEST_ARCHIVE="dist/Gitok-$version-$suffix"
             APPIMAGE_EXTRACT_AND_RUN=1 cargo test --locked -p gitok-core --lib \
               update::install::tests::built_package_verifies_and_rolls_back -- --ignored --exact
+          done
+      - name: Check production windows with and without GitHub CLI
+        if: github.ref == 'refs/heads/main'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          for suffix in windows-x64.zip windows-x64-portable.zip; do
+            export GITOK_TEST_ARCHIVE="dist/Gitok-$version-$suffix"
+            cargo test --locked -p gitok-core --lib \
+              update::install::tests::packaged_window_does_not_require_gh -- --ignored --exact
           done
       - name: Test manual update and rollback
         if: github.ref == 'refs/heads/main' && inputs.rollback
@@ -240,6 +258,16 @@ jobs:
             export GITOK_TEST_ARCHIVE="dist/Gitok-$version-$suffix"
             APPIMAGE_EXTRACT_AND_RUN=1 cargo test --locked -p gitok-core --lib \
               update::install::tests::built_package_verifies_and_rolls_back -- --ignored --exact
+          done
+      - name: Check production windows with and without GitHub CLI
+        if: github.ref == 'refs/heads/main'
+        run: |
+          sudo apt-get install --yes xvfb xauth mesa-vulkan-drivers
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          for suffix in linux-x86_64.tar.gz; do
+            export GITOK_TEST_ARCHIVE="dist/Gitok-$version-$suffix"
+            env -u WAYLAND_DISPLAY xvfb-run --auto-servernum cargo test --locked -p gitok-core --lib \
+              update::install::tests::packaged_window_does_not_require_gh -- --ignored --exact
           done
       - name: Test manual update and rollback
         if: github.ref == 'refs/heads/main' && inputs.rollback

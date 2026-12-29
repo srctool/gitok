@@ -853,6 +853,99 @@ mod tests {
             .unwrap();
     }
 
+    /// Jalankan hanya paket yang dibangun sendiri. Dua peluncuran pada instalasi
+    /// yang sama menguji PATH sebelum dan setelah gh tersedia.
+    #[test]
+    #[ignore = "opens production windows from a trusted local package"]
+    fn packaged_window_does_not_require_gh() {
+        let (root, prepared) = trusted_local_package();
+        let home = root.path().join("isolated home");
+        let repo = root.path().join("test project");
+        let bin = root.path().join("optional tools");
+        fs::create_dir(&home).unwrap();
+        fs::create_dir(&bin).unwrap();
+        let git = environment::find_program("git").unwrap();
+        let configure = |cmd: &mut Command| {
+            cmd.env("HOME", &home)
+                .env("USERPROFILE", &home)
+                .env("APPDATA", home.join("Roaming"))
+                .env("LOCALAPPDATA", home.join("Local"))
+                .env("XDG_CONFIG_HOME", home.join(".config"))
+                .env("XDG_DATA_HOME", home.join(".local/share"))
+                .env("XDG_CACHE_HOME", home.join(".cache"))
+                .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("TERM", "dumb")
+                .env_remove("SHELL")
+                .env_remove("GH_TOKEN")
+                .env_remove("GITHUB_TOKEN");
+        };
+        let mut init = Command::new(&git);
+        configure(&mut init);
+        assert!(
+            init.args(["init", "-q"])
+                .arg(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&git, bin.join("git")).unwrap();
+        #[cfg(windows)]
+        let path = env::join_paths([bin.as_path(), git.parent().unwrap()]).unwrap();
+        #[cfg(not(windows))]
+        let path = bin.as_os_str().to_owned();
+        let called = home.join("gh-called");
+        assert!(environment::find_in_path("gh", &path).is_none());
+        prepared
+            .replace(|install| {
+                for available in [false, true] {
+                    if available {
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let gh = bin.join("gh");
+                            fs::write(
+                                &gh,
+                                "#!/bin/sh\necho called > \"$HOME/gh-called\"\nexit 1\n",
+                            )
+                            .unwrap();
+                            fs::set_permissions(gh, fs::Permissions::from_mode(0o755)).unwrap();
+                        }
+                        #[cfg(windows)]
+                        fs::write(
+                            bin.join("gh.cmd"),
+                            "@echo called > \"%HOME%\\gh-called\"\r\n@exit /b 1\r\n",
+                        )
+                        .unwrap();
+                    }
+                    assert_eq!(environment::find_in_path("gh", &path).is_some(), available);
+                    let mut app = Command::new(install.executable());
+                    configure(&mut app);
+                    app.env("PATH", &path).arg("--check-window").arg(&repo);
+                    environment::detach(&mut app);
+                    environment::own_group(&mut app);
+                    let result = crate::process::run(
+                        app,
+                        &[],
+                        None,
+                        Some(std::time::Duration::from_secs(90)),
+                    )
+                    .unwrap();
+                    assert!(
+                        !result.timed_out && result.output.status.success(),
+                        "window failed with gh={available}"
+                    );
+                    assert!(
+                        String::from_utf8_lossy(&result.output.stdout).contains("Window drawn.")
+                    );
+                    assert!(!called.exists(), "startup unexpectedly called gh");
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
     #[test]
     #[ignore = "extracts and runs a trusted local package from the release build"]
     fn built_package_verifies_and_rolls_back() {

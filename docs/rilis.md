@@ -90,6 +90,22 @@ memerlukan versi arsip yang sama dengan versi workspace.
 GITOK_TEST_ARCHIVE=dist/Gitok-0.2.1-macos-universal.zip cargo test --locked -p gitok-core --lib update::install::tests::built_package_verifies_and_rolls_back -- --ignored --exact
 ```
 
+Verifikasi manual di `main` juga menjalankan `packaged_window_does_not_require_gh`
+pada ZIP macOS, kedua ZIP Windows, dan tar.gz Linux. Tes membuka dua
+jendela pada instalasi production sementara. PATH pertama menyediakan
+Git tanpa GitHub CLI. PATH kedua menambahkan `gh` tiruan yang menandai
+setiap pemanggilan. Kedua proses harus melaporkan jendela tergambar
+dan keluar tanpa memanggil `gh`. Tes ini hanya mencakup startup. Untuk
+menguji pemulihan setelah instalasi Git dan pemuatan repo, gunakan
+[matriks GUI Dev](pengembangan.md).
+
+Jalankan dari sesi grafis menggunakan paket tepercaya untuk OS yang
+sedang dipakai. Linux CI memakai Xvfb dan driver Vulkan perangkat lunak.
+
+```sh
+GITOK_TEST_ARCHIVE=dist/Gitok-0.2.1-macos-universal.zip cargo test --locked -p gitok-core --lib update::install::tests::packaged_window_does_not_require_gh -- --ignored --exact
+```
+
 Skrip berhenti dengan galat bila kanal atau nomor versi di dalam paket tidak
 cocok. Di macOS, tanda tangan juga diperiksa. Di Windows, yang diperiksa juga
 nama produk dan bahwa programnya aplikasi GUI. Buka paketnya di folder lain,

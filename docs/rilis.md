@@ -106,8 +106,13 @@ python3 scripts/check-rollback.py dist/Gitok-0.2.0-macos-universal.zip dist/Gito
 Gunakan dua arsip tar.gz di Linux atau dua ZIP x64 di Windows.
 Tambahkan `--portable` untuk dua ZIP portable. Uji ini mencakup arsip
 terpotong, kegagalan penggantian, pemasangan versi baru dan pemulihan versi
-lama sambil membandingkan settings.json. Installer dan manajer paket
-memerlukan pengujian pemulihan tersendiri.
+lama sambil membandingkan settings.json dan settings.json.bak.
+
+Di runner Windows, [tes Inno Setup](../scripts/ci-windows-rollback.ps1)
+juga memasang versi lama, mencoba tujuan yang tidak valid, lalu memasang
+versi baru dan versi lama di lokasi yang sama. Tes memeriksa versi produk
+dan hash pengaturan sampai proses uninstall selesai. Uji pemulihan khusus
+manajer paket Linux masih terpisah dari simulasi arsip.
 
 ## Bila rilis bermasalah
 

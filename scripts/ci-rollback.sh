@@ -21,6 +21,7 @@ case "$RUNNER_OS" in
         pwsh -NoProfile -File scripts/package-windows.ps1
         verify windows-x64.zip
         verify windows-x64-portable.zip --portable
+        pwsh -NoProfile -File scripts/ci-windows-rollback.ps1 -OldVersion "$old" -NewVersion "$new"
         ;;
     Linux)
         ./scripts/package-linux.sh

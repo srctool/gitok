@@ -56,9 +56,10 @@ def exercise(root, previous, candidate, portable=False):
     backup = root / "previous"
     extract(previous, root / "original").rename(active)
     config = active / "data" if portable else home / folder
-    config.mkdir(parents=True, exist_ok=True)
+    config.mkdir(parents=True)
     settings = config / "settings.json"
-    settings.write_bytes(b'{"rollback": "preserve"}\n')
+    settings.write_bytes(b'{"split_diff":true}\n')
+    (config / "settings.json.bak").write_bytes(b'{"split_diff":false}\n')
     snapshot = root / "settings-backup"
     shutil.copytree(config, snapshot)
 
@@ -68,8 +69,9 @@ def exercise(root, previous, candidate, portable=False):
         result = subprocess.check_output([app / binary, "--version"], env=env, text=True)
         if result.strip() != f"Gitok {expected} (local.gitok)":
             raise ValueError(f"Unexpected production version: {result!r}")
-        if settings.read_bytes() != (snapshot / "settings.json").read_bytes():
-            raise ValueError("Settings changed during package replacement")
+        for saved in snapshot.iterdir():
+            if saved.read_bytes() != (config / saved.name).read_bytes():
+                raise ValueError(f"{saved.name} changed during package replacement")
 
     verify(active, old)
     # Unduhan terputus. Jangan timpa instalasi dengan arsip yang belum lengkap.
@@ -85,6 +87,8 @@ def exercise(root, previous, candidate, portable=False):
         raise ValueError("Truncated package was accepted")
 
     staged = extract(candidate, root / "staged")
+    if portable and (staged / "data").exists():
+        raise ValueError("Portable package must not supply user data")
     verify(staged, new)
     # Simulasikan sumber yang hilang saat aplikasi lama sudah dipindahkan.
     active.rename(backup)
@@ -95,7 +99,7 @@ def exercise(root, previous, candidate, portable=False):
     verify(active, old)
 
     if portable:
-        shutil.copytree(snapshot, staged / "data", dirs_exist_ok=True)
+        shutil.copytree(snapshot, staged / "data")
     active.rename(backup)
     staged.rename(active)
     verify(active, new)

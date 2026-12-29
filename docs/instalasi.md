@@ -84,6 +84,39 @@ diff staged, termasuk nama file, baris yang dihapus dan konteks di sekitarnya.
 Mengosongkan staging bisa memperluas cakupan. Bila ada rahasia di dalam
 cakupan, gunakan pesan lokal dan hindari mengirim konten itu ke agent.
 
+### Mengecualikan file dari permintaan AI
+
+Auto Commit dengan AI, Code review dan Agent task membatalkan seluruh
+permintaan bila ada file yang dilindungi dalam cakupannya. Gitok memeriksa
+nama lama dan baru saat file dipindahkan. Nama bawaan mencakup `.env`,
+`.env.*`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.ssh`, `.aws`,
+`id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa`, `credentials.json`,
+`secrets.json` dan ekstensi `.key`, `.pem`, `.p12`, `.pfx`. Pemeriksaan
+nama bawaan mengabaikan perbedaan huruf besar dan kecil.
+
+Tambahkan pola lokal ke berkas yang ditunjukkan oleh
+`git rev-parse --git-path info/attributes`. Untuk berbagi aturan dengan
+tim, gunakan `.gitattributes` di repo. Contoh berikut melindungi seluruh
+isi folder private di akar repo dan semua file berekstensi .vault.
+
+```gitattributes
+private/** gitok-sensitive
+*.vault gitok-sensitive
+```
+
+Periksa aturan Git dengan `git check-attr gitok-sensitive -- private/data.txt`.
+Nilai `set` berarti file dilindungi. Aturan bawaan tetap berlaku walaupun
+atribut tidak disetel. Gitok memeriksa nama file, sehingga rahasia dalam
+file lain, judul commit, draf laporan dan instruksi yang diketik sendiri
+tetap perlu Anda periksa. Jika proses agent gagal, Gitok menampilkan
+status keluar dan menyembunyikan keluaran yang mungkin mengulang diff.
+
+Saat membuat pesan **No AI**, Gitok memblokir transport Git dan pengambilan
+otomatis objek dari remote. Jika objek belum tersedia di partial clone,
+operasi bisa gagal. Pembatasan ini hanya berlaku untuk perintah Git yang
+menyusun pesan. Program eksternal seperti filter yang dikonfigurasi sendiri
+di repo tetap mengikuti pengaturan Anda.
+
 ## GitHub CLI opsional
 
 [Pasang GitHub CLI](https://cli.github.com/) jika ingin memakai panel

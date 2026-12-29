@@ -135,7 +135,7 @@ fn an_answer_that_cannot_be_used_is_an_error() {
         let empty = Fake::new("echo; echo '  '", "echo.");
         assert_eq!(empty.ask(agent), Err(AgentError::Empty(agent)));
 
-        // Claude dan Hermes menulis alasannya di stdout, OpenCode di stderr.
+        // Agent bisa mengulang masukan melalui stdout maupun stderr.
         for (unix, windows) in [
             ("echo 'invalid key'; exit 1", "echo invalid key\nexit /b 1"),
             (
@@ -144,9 +144,17 @@ fn an_answer_that_cannot_be_used_is_an_error() {
             ),
         ] {
             let failing = Fake::new(unix, windows);
-            let expected = AgentError::Failed(agent, "invalid key".into());
-            assert_eq!(failing.ask(agent), Err(expected));
+            let failure = failing.ask(agent).unwrap_err();
+            assert!(matches!(failure, AgentError::Failed(..)));
+            assert!(failure.to_string().contains("exited with"));
+            assert!(!format!("{failure:?}").contains("invalid key"));
         }
+        let echo = Fake::new(
+            r#"cat "$here/input" >&2; cat "$here/input"; exit 2"#,
+            "type \"%~dp0input\" 1>&2\ntype \"%~dp0input\"\nexit /b 2",
+        );
+        let failure = echo.ask(agent).unwrap_err();
+        assert!(!format!("{failure:?} {failure}").contains("+line"));
         let silent = Fake::new("exit 7", "exit /b 7");
         let Err(AgentError::Failed(_, reason)) = silent.ask(agent) else {
             panic!("{agent:?}");

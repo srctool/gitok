@@ -60,6 +60,12 @@ pub struct Proposal {
 }
 
 impl Proposal {
+    /// Untuk mode No AI, jangan izinkan Git mengambil objek yang hilang
+    /// dari remote, termasuk pada partial clone.
+    pub fn local(repo: &Path) -> Result<Self, GitError> {
+        git::offline(|| Self::new(repo))
+    }
+
     /// Area stage milik pengguna tidak disentuh.
     pub fn new(repo: &Path) -> Result<Self, GitError> {
         let status = RepoStatus::read(repo)?;
@@ -115,9 +121,18 @@ impl Proposal {
         message
     }
 
+    pub(crate) fn check_agent_files(&self, repo: &Path) -> Result<(), &'static str> {
+        let paths = self.changes.iter().flat_map(|change| {
+            std::iter::once(change.path.as_path()).chain(change.original.as_deref())
+        });
+        crate::agent_privacy::check(repo, paths)
+    }
+
     /// Daftar perubahan dan isinya, untuk dibaca agent. Yang terlalu panjang
     /// dipotong, dan potongannya disebutkan.
     pub fn details(&self, repo: &Path) -> Result<String, GitError> {
+        self.check_agent_files(repo)
+            .map_err(|reason| GitError::Failed(reason.into()))?;
         const LISTED: usize = 300;
         let mut text = String::from("Changed files:\n");
         for change in self.changes.iter().take(LISTED) {

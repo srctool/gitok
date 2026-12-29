@@ -58,7 +58,7 @@ pub enum Agent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentError {
     NotInstalled(Agent),
-    /// Isinya alasan dari agent itu sendiri.
+    /// Hanya status proses atau galat I/O. Keluaran agent bisa memuat diff.
     Failed(Agent, String),
     TimedOut(Agent, Duration),
     Empty(Agent),
@@ -228,13 +228,17 @@ impl Agent {
         if ran.timed_out {
             return Err(AgentError::TimedOut(self, timeout));
         }
-        let answer = plain_text(&ran.output.stdout);
         if !ran.output.status.success() {
-            let reasons = [answer, plain_text(&ran.output.stderr)];
-            let reason = reasons.into_iter().find(|text| !text.is_empty());
-            let reason = reason.unwrap_or_else(|| format!("It exited with {}.", ran.output.status));
-            return Err(AgentError::Failed(self, shorten(reason)));
+            // CLI dapat mengulang seluruh prompt di stdout maupun stderr.
+            return Err(AgentError::Failed(
+                self,
+                format!(
+                    "It exited with {}. Check the agent configuration and try again.",
+                    ran.output.status
+                ),
+            ));
         }
+        let answer = plain_text(&ran.output.stdout);
         match without_fence(&answer) {
             "" => Err(AgentError::Empty(self)),
             message => Ok(message.to_owned()),
@@ -345,16 +349,6 @@ fn without_fence(text: &str) -> &str {
         .map_or(text, |(_, message)| message.trim())
 }
 
-/// Cukup untuk mengenali masalahnya tanpa memenuhi jendela.
-fn shorten(mut reason: String) -> String {
-    const LONGEST: usize = 600;
-    if reason.len() > LONGEST {
-        reason.truncate(reason.floor_char_boundary(LONGEST));
-        reason.push_str("...");
-    }
-    reason
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,12 +374,5 @@ mod tests {
         ] {
             assert_eq!(without_fence(&plain_text(output.as_bytes())), expected);
         }
-    }
-
-    #[test]
-    fn long_reasons_are_cut_between_letters() {
-        assert_eq!(shorten("é".into()), "é");
-        let reason = shorten("é".repeat(1000));
-        assert!(reason.ends_with("é...") && reason.len() <= 603);
     }
 }

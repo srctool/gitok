@@ -15,7 +15,7 @@ pub(crate) const COMPOSE_CANCELLED: &str =
 pub(crate) const DRAFT_CHANGED: &str = "The message box was changed in the meantime, so your text was kept. Choose \
                     Auto Commit again to replace it.";
 pub(crate) const COMPOSE_STAGED: &str = "Auto Commit describes only what is staged";
-pub(crate) const COMPOSE_ALL: &str = "Auto Commit describes every change except new files";
+pub(crate) const COMPOSE_ALL: &str = "Auto Commit describes tracked changes except submodules";
 pub(crate) const REPOSITORY_NOT_READY: &str = "This repository is not ready";
 pub(crate) const REVIEW_THEN_COMMIT: &str = "Check it, then commit";
 pub(crate) const STAGE_THEN_COMMIT: &str = "Stage the changes, then commit";

@@ -303,6 +303,19 @@ fn auto_commit_only_writes_and_lets_staging_continue() {
 }
 
 #[test]
+fn protected_file_offers_a_local_message_without_starting_an_agent() {
+    let temp = repository();
+    let dir = temp.path();
+    fs::write(dir.join("a.txt"), "private edit\n").unwrap();
+    fs::write(dir.join(".git/info/attributes"), "*.txt gitok-sensitive\n").unwrap();
+    let cancel = Cancel::default();
+    let result = auto_commit(Some(Agent::Claude)).run(dir, &cancel).unwrap();
+    assert!(matches!(result, Outcome::NoMessage(reason) if reason.contains("protected file")));
+    let local = auto_commit(None).run(dir, &cancel).unwrap();
+    assert!(matches!(local, Outcome::Composed(message) if message == "Update a.txt"));
+}
+
+#[test]
 fn auto_commit_only_reads_the_changes_that_were_shown() {
     let temp = repository();
     let dir = temp.path();

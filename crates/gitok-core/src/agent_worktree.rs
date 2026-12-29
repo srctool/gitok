@@ -97,7 +97,9 @@ pub fn edit_worktree_file(
     if instructions.trim().is_empty() || instructions.len() > 4096 || path.as_os_str().is_empty() {
         return Err("Choose a file and enter a task up to 4 KiB.".into());
     }
+    crate::agent_privacy::check(repo, [path])?;
     let before = source(repo, target, path)?;
+    crate::agent_privacy::check(&target.path, [path])?;
     let request = format!(
         "{ROLE}\nReturn the complete updated file between lines BEGIN_FILE and END_FILE. No Markdown fences or explanation.\nTask: {instructions}\nFile: {}\nBEGIN_FILE\n{}\nEND_FILE",
         path.display(),

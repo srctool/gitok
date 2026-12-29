@@ -259,3 +259,77 @@ fn works_in_a_worktree() {
     write(&dir, "a.txt", "edit\n");
     assert_eq!(message(&dir).unwrap(), "Update a.txt");
 }
+
+#[test]
+fn protected_paths_block_both_sides_of_a_rename_but_not_local_messages() {
+    for (from, to) in [(".env.local", "public"), ("public", ".env.local")] {
+        let temp = repository(&[(from, b"sensitive value\n")]);
+        let repo = temp.path();
+        git(repo, &["mv", from, to]);
+        let proposal = Proposal::new(repo).unwrap();
+        assert!(Proposal::local(repo).unwrap().plain_message().contains(to));
+        let reason = failure(proposal.details(repo));
+        assert!(reason.contains("protected file"));
+        assert!(!reason.contains("sensitive value"));
+        let review = gitok_core::review(
+            repo,
+            gitok_core::Agent::Claude,
+            &repo.join("missing-agent"),
+            Scope::Staged,
+            &gitok_core::Cancel::default(),
+        );
+        assert_eq!(review.unwrap_err(), reason);
+    }
+}
+
+#[test]
+fn attributes_limit_agent_access_to_the_selected_scope() {
+    let temp = three_files();
+    let repo = temp.path();
+    write(repo, ".git/info/attributes", "src/** gitok-sensitive\n");
+    write(repo, "src/c.rs", "private text\n");
+    write(repo, "a.txt", "safe text\n");
+    let all = Proposal::new(repo).unwrap();
+    assert!(failure(all.details(repo)).contains("protected file"));
+    git(repo, &["add", "a.txt"]);
+    let staged = Proposal::new(repo).unwrap();
+    let text = staged.details(repo).unwrap();
+    assert!(text.contains("safe text"));
+    assert!(!text.contains("private text") && !text.contains("src/c.rs"));
+    write(
+        repo,
+        ".git/info/attributes",
+        "*.txt gitok-sensitive=private\n",
+    );
+    assert!(failure(staged.details(repo)).contains("protected file"));
+}
+
+#[test]
+fn a_linked_worktree_cannot_send_a_protected_file() {
+    let temp = repository(&[("private.txt", b"protected\n")]);
+    let repo = temp.path();
+    let other = TempDir::new().unwrap();
+    let folder = other.path().join("linked");
+    git(
+        repo,
+        &["worktree", "add", "-b", "linked", folder.to_str().unwrap()],
+    );
+    write(repo, ".git/info/attributes", "*.txt gitok-sensitive\n");
+    let trees = gitok_core::worktrees(repo, repo).unwrap();
+    let linked = trees.entries.iter().find(|w| !w.is_main).unwrap();
+    let error = gitok_core::edit_worktree_file(
+        repo,
+        linked,
+        Path::new("private.txt"),
+        "edit",
+        gitok_core::Agent::Claude,
+        &repo.join("missing-agent"),
+        &gitok_core::Cancel::default(),
+    )
+    .unwrap_err();
+    assert!(error.contains("protected file"), "{error}");
+    assert_eq!(
+        fs::read_to_string(folder.join("private.txt")).unwrap(),
+        "protected\n"
+    );
+}

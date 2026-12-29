@@ -38,24 +38,29 @@ pub(super) fn compose(
     style: &crate::settings::MessageStyle,
     cancel: &Cancel,
 ) -> Result<Outcome, GitError> {
-    let proposal = Proposal::new(repo)?;
+    let proposal = match agent {
+        None => Proposal::local(repo)?,
+        Some(_) => Proposal::new(repo)?,
+    };
     // Agent hanya boleh menerima perubahan yang disebutkan kepada pengguna.
     if proposal.scope() != scope {
         return Err(GitError::Failed(CHANGED.into()));
     }
     let message = match agent {
         None => Ok(style.local(proposal.changes(), proposal.plain_message())),
-        Some(agent) => match agent.check_program(style.program(agent).as_deref(), cancel) {
-            Ok(program) => agent
-                .write_message(
-                    &program,
-                    &style.prompt(&proposal.details(repo)?),
-                    cancel,
-                    Agent::TIMEOUT,
-                )
-                .map_err(|error| error.to_string()),
-            Err(error) => Err(messages::unavailable(agent.name(), error)),
-        },
+        Some(agent) => {
+            let details = match proposal.details(repo) {
+                Ok(details) => details,
+                Err(GitError::Failed(reason)) => return Ok(Outcome::NoMessage(reason)),
+                Err(error) => return Err(error),
+            };
+            match agent.check_program(style.program(agent).as_deref(), cancel) {
+                Ok(program) => agent
+                    .write_message(&program, &style.prompt(&details), cancel, Agent::TIMEOUT)
+                    .map_err(|error| error.to_string()),
+                Err(error) => Err(messages::unavailable(agent.name(), error)),
+            }
+        }
     };
     if cancel.is_requested() {
         return Err(GitError::Cancelled(CANCELLED));

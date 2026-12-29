@@ -175,6 +175,23 @@ pub fn git_version(program: &Path) -> Result<String, GitError> {
     Ok(text)
 }
 
+thread_local! {
+    static OFFLINE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Batasi hanya perintah Git pada thread penyusun pesan lokal. Operasi
+/// sinkronisasi lain tetap memakai transport dan konfigurasi normal.
+pub(crate) fn offline<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OFFLINE.set(self.0);
+        }
+    }
+    let _restore = Restore(OFFLINE.replace(true));
+    run()
+}
+
 /// Perintah git di dalam `dir`, terisolasi dari environment pemanggil.
 fn command(dir: &Path) -> Command {
     let mut command = match program() {
@@ -201,6 +218,11 @@ fn command(dir: &Path) -> Command {
     }
     environment::detach(&mut command);
     environment::refuse_questions(&mut command);
+    if OFFLINE.get() {
+        command
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "");
+    }
     command
 }
 
@@ -670,6 +692,25 @@ pub(crate) fn includes_commit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_messages_cannot_use_git_transports_even_in_a_nested_call() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        let init = read(repo, ["init", "-q"]);
+        init.unwrap();
+        let remote = repo.to_str().unwrap();
+        let probe = || read(repo, ["ls-remote", "--", remote]);
+        assert!(probe().is_ok());
+        offline(|| {
+            assert!(
+                matches!(probe(), Err(GitError::Failed(message)) if message.contains("not allowed"))
+            );
+            offline(|| assert!(probe().is_err()));
+            assert!(probe().is_err());
+        });
+        assert!(probe().is_ok());
+    }
 
     #[test]
     fn only_failures_that_need_an_answer_get_advice() {

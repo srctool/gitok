@@ -1555,7 +1555,8 @@ async fn auto_commit_with_agent(flow: &mut Flow<'_>, repos: &Repos) {
         "a failing agent leaves the choice to the user",
         offers
             && kept == "my text"
-            && error.contains("invalid key")
+            && error.contains("exited with")
+            && !error.contains("invalid key")
             && message == "Update a.txt"
             && head(core_repo) == before,
         format_args!("{kept:?}, error {error:?}, then {message:?}"),
@@ -4610,7 +4611,8 @@ async fn auto_commit_all(flow: &mut Flow<'_>, repos: &Repos) {
             && after_core == "Message from the agent"
             && after_root == before_root
             && done == Some((Place::ComposeAll, expected))
-            && error.contains("invalid key"),
+            && error.contains("exited with")
+            && !error.contains("invalid key"),
         format_args!("closed {closed}, {after_auth:?} {after_core:?} {after_root:?}, done {done:?}, error {error:?}"),
     );
     // Kembalikan berkas percobaan supaya skenario berikutnya mulai bersih.

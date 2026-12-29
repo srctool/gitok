@@ -8,7 +8,9 @@ pub(crate) fn unavailable(agent: &str, error: impl Display) -> String {
 pub(crate) fn writer(agent: Option<&str>) -> String {
     match agent {
         None => super::review::LOCAL_MESSAGE.into(),
-        Some(name) => format!("The diff is sent to {name}, which writes the message"),
+        Some(name) => format!(
+            "{name} receives file names, diff excerpts and your instructions. Its provider may receive them too"
+        ),
     }
 }
 
@@ -87,7 +89,9 @@ mod tests {
             warning.ends_with("The agent may use a network service and will replace this draft.")
         );
         let hint = compose_hint("Staged", &writer(Some(&name)));
-        assert!(hint.contains(&format!("The diff is sent to {name}")));
+        assert!(hint.contains(&format!(
+            "{name} receives file names, diff excerpts and your instructions."
+        )));
         assert!(hint.ends_with(
             "It replaces what is in the message box. Nothing is committed until you choose Commit."
         ));

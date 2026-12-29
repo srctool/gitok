@@ -142,6 +142,7 @@ pub fn review(
     if proposal.scope() != scope {
         return Err(changed.into());
     }
+    proposal.check_agent_files(repo)?;
     let mut input = Input::default();
     let command = [
         "diff-tree",

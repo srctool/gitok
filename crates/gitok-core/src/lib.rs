@@ -5,6 +5,7 @@
 //! memblokir; panggil dari thread latar belakang.
 
 mod agent;
+mod agent_privacy;
 mod agent_worktree;
 mod branches;
 mod browse;

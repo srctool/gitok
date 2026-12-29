@@ -79,8 +79,9 @@ paket. Installer Windows, DMG, DEB, RPM dan Flatpak tidak digunakan sebagai
 arsip pengganti. Update langsung memakai ZIP, tar.gz atau AppImage. Pada
 Windows portable, folder `data` serta penanda `portable` tetap di tempat.
 
-Setiap runner menguji penggantian dan pemulihan berkas dengan paket lokal
-melalui tes `built_package_verifies_and_rolls_back`. Tes mengekstrak paket,
+Setiap runner menguji pemilihan, transfer, verifikasi dan pemulihan paket lokal
+melalui tes `built_package_verifies_and_rolls_back`. Tes menyimulasikan respons metadata dan transfer dari berkas yang dibuat
+runner. Kode updater memeriksa ukuran dan SHA-256, mengekstrak paket,
 memeriksa versi dengan `--version` dan menyimulasikan kegagalan pembukaan
 jendela baru. Jalankan hanya dengan build tepercaya. Contoh macOS berikut
 memerlukan versi arsip yang sama dengan versi workspace.
@@ -98,6 +99,15 @@ Installer Windows dibuat dengan Inno Setup 6. Paket Linux membutuhkan `rpm`, `rp
 `flatpak`, `flatpak-builder`, `elfutils`, dan `dbus`.
 
 ## Uji rollback
+
+Untuk menguji jalur HTTPS secara terpisah, gunakan tes berikut. Tes ini
+membaca metadata dan mengunduh ZIP macOS Gitok v0.2.0 dari GitHub ke
+folder sementara. Digest harus sesuai dengan metadata dan nilai acuan
+yang dicatat dalam tes. Tes tidak mengeksekusi arsip unduhan.
+
+```sh
+cargo test --locked -p gitok-core --lib update::download::tests::github_release_matches_recorded_digest -- --ignored --exact
+```
 
 Di macOS, uji juga pembukaan bundle hasil penggantian lewat LaunchServices.
 Tes ini membuka jendela dengan HOME dan repo sementara, menunggu tampilan

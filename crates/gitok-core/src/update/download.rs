@@ -27,7 +27,15 @@ fn curl() -> Result<PathBuf, &'static str> {
     Ok(path)
 }
 
-fn fetch(url: &str, output: impl Write, limit: u64, timeout: &str) -> Result<(), &'static str> {
+pub(super) type Fetch<'a> =
+    dyn Fn(&str, &mut dyn Write, u64, &str) -> Result<(), &'static str> + 'a;
+
+pub(super) fn fetch(
+    url: &str,
+    output: &mut dyn Write,
+    limit: u64,
+    timeout: &str,
+) -> Result<(), &'static str> {
     let mut command = Command::new(curl()?);
     command
         .args([
@@ -77,16 +85,24 @@ fn copy_bounded(source: impl Read, mut output: impl Write, limit: u64) -> Result
 
 /// Hanya dipanggil dari Gitok production. Gitok Dev tetap memakai repo uji lokal.
 pub fn latest_package(current: Version, target: Target) -> Result<Option<Package>, &'static str> {
+    latest_with(current, target, &fetch)
+}
+
+pub(super) fn latest_with(
+    current: Version,
+    target: Target,
+    transfer: &Fetch<'_>,
+) -> Result<Option<Package>, &'static str> {
     let mut metadata = Vec::new();
-    fetch(LATEST, &mut metadata, 2 * 1024 * 1024, "30")?;
+    transfer(LATEST, &mut metadata, 2 * 1024 * 1024, "30")?;
     Package::select(&metadata, current, target)
 }
 
 impl Package {
-    pub(super) fn download(self, path: &Path) -> Result<(), &'static str> {
+    pub(super) fn download(self, path: &Path, transfer: &Fetch<'_>) -> Result<(), &'static str> {
         const WRITE: &str = "Could not save the update. Check free space and folder permissions.";
         let mut file = File::create_new(path).map_err(|_| WRITE)?;
-        fetch(&self.url(), &mut file, self.size, "300")?;
+        transfer(&self.url(), &mut file, self.size, "300")?;
         file.sync_all().map_err(|_| WRITE)?;
         drop(file);
         self.verify(File::open(path).map_err(|_| WRITE)?)
@@ -96,6 +112,34 @@ impl Package {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires public GitHub access and downloads the historical macOS ZIP without running it"]
+    fn github_release_matches_recorded_digest() {
+        let mut metadata = Vec::new();
+        fetch(
+            "https://api.github.com/repos/srctool/gitok/releases/tags/v0.2.0",
+            &mut metadata,
+            2 * 1024 * 1024,
+            "30",
+        )
+        .unwrap();
+        let package = Package::select(&metadata, "0.1.0".parse().unwrap(), Target::Mac)
+            .unwrap()
+            .expect("missing macOS asset");
+        assert_eq!(package.version().to_string(), "0.2.0");
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("release.zip");
+        package.download(&path, &fetch).unwrap();
+        use sha2::{Digest, Sha256};
+        assert_eq!(
+            Sha256::digest(std::fs::read(path).unwrap())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+            "a596e9bcee0623f4ce8f54fa9530f23dc6edcb8366fb72175b7c226272cfb395"
+        );
+    }
 
     #[test]
     fn response_is_bounded_without_a_content_length() {

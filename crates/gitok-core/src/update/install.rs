@@ -1,6 +1,6 @@
 //! Instalasi di samping program yang sedang berjalan. Jangan pernah mengganti
 //! folder induk executable, yang bisa juga memuat repo dan data portable.
-use super::{Package, Target, Version};
+use super::{Package, Target, Version, download};
 use crate::environment;
 use std::{
     env, fs,
@@ -114,10 +114,19 @@ impl Installation {
     }
 
     pub fn prepare(&self, package: Package, current: Version) -> Result<Prepared, &'static str> {
+        self.prepare_with(package, current, &download::fetch)
+    }
+
+    fn prepare_with(
+        &self,
+        package: Package,
+        current: Version,
+        transfer: &download::Fetch<'_>,
+    ) -> Result<Prepared, &'static str> {
         if package.target != self.target || package.version <= current {
             return Err(INVALID);
         }
-        if super::latest_package(current, self.target)? != Some(package) {
+        if download::latest_with(current, self.target, transfer)? != Some(package) {
             return Err("The release changed. Check for updates again.");
         }
         let stage = tempfile::Builder::new()
@@ -127,7 +136,7 @@ impl Installation {
         // Salinan Gitok lain dapat mengganti paket ketika unduhan berlangsung.
         let prior = fingerprint(&self.executable())?;
         let archive = stage.path().join(package.target.name(package.version));
-        package.download(&archive)?;
+        package.download(&archive, transfer)?;
         let prepared = self.unpack(stage, &archive, package.version)?;
         if prior != prepared.prior {
             return Err(CHANGED);
@@ -683,6 +692,73 @@ mod tests {
         assert_eq!(fs::read(stage.join("previous/Gitok.exe")).unwrap(), b"old");
     }
 
+    fn release_metadata(target: Target, version: Version, size: u64, digest: &str) -> String {
+        let name = target.name(version);
+        let url = format!("https://github.com/srctool/gitok/releases/download/v{version}/{name}");
+        serde_json::json!({
+            "tag_name": format!("v{version}"), "draft": false, "prerelease": false,
+            "assets": [{"name": name, "state": "uploaded", "size": size,
+                "browser_download_url": url, "digest": format!("sha256:{digest}")}]
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn stale_offer_never_requests_the_binary() {
+        let (_root, prepared) = fixture(Target::Portable);
+        let install = prepared.install;
+        let current = "1.0.0".parse().unwrap();
+        let version = "1.0.1".parse().unwrap();
+        let initial = release_metadata(install.target, version, 3, &"aa".repeat(32));
+        let changed = release_metadata(install.target, version, 3, &"bb".repeat(32));
+        let offer = Package::select(initial.as_bytes(), current, install.target)
+            .unwrap()
+            .unwrap();
+        let result = install.prepare_with(offer, current, &|url, output, _, _| {
+            assert!(url.ends_with("/releases/latest"));
+            output.write_all(changed.as_bytes()).unwrap();
+            Ok(())
+        });
+        assert!(result.err().unwrap().contains("release changed"));
+        verify(&install, "old");
+    }
+
+    #[test]
+    fn invalid_download_is_removed_before_installation() {
+        let (_root, prepared) = fixture(Target::Linux);
+        let install = prepared.install;
+        let current = "1.0.0".parse().unwrap();
+        let version = "1.0.1".parse().unwrap();
+        let meta = release_metadata(install.target, version, 3, &"aa".repeat(32));
+        let package = Package::select(meta.as_bytes(), current, install.target)
+            .unwrap()
+            .unwrap();
+        for (bytes, error) in [
+            (b"ab".as_slice(), "interrupted"),
+            (b"abc", "SHA-256"),
+            (b"abcd", "larger"),
+        ] {
+            let result = install.prepare_with(package, current, &|url, output, _, _| {
+                if url.ends_with("/releases/latest") {
+                    output.write_all(meta.as_bytes()).unwrap();
+                } else {
+                    assert_eq!(url, package.url());
+                    output.write_all(bytes).unwrap();
+                }
+                Ok(())
+            });
+            assert!(result.err().unwrap().contains(error));
+            verify(&install, "old");
+            assert!(!fs::read_dir(&install.folder).unwrap().any(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".gitok-update-")
+            }));
+        }
+    }
+
     fn trusted_local_package() -> (TempDir, Prepared) {
         // Cargo menjalankan tes dari direktori crate. Runner dan panduan
         // rilis memberikan path relatif terhadap akar workspace.
@@ -706,10 +782,30 @@ mod tests {
         .expect("expected a package matching this build");
         let (root, prepared) = fixture(target);
         let install = prepared.install;
-        let stage = tempfile::tempdir_in(&install.folder).unwrap();
-        let copy = stage.path().join(target.name(version));
-        fs::copy(archive, &copy).unwrap();
-        let valid = install.unpack(stage, &copy, version).unwrap();
+        let name = target.name(version);
+        let current = "0.0.0".parse().unwrap();
+        let digest = fingerprint(&archive)
+            .unwrap()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let size = fs::metadata(&archive).unwrap().len();
+        let url = format!("https://github.com/srctool/gitok/releases/download/v{version}/{name}");
+        let metadata = release_metadata(target, version, size, &digest);
+        let transfer = |request: &str, output: &mut dyn std::io::Write, limit: u64, _: &str| {
+            if request == "https://api.github.com/repos/srctool/gitok/releases/latest" {
+                output.write_all(metadata.as_bytes()).unwrap();
+            } else {
+                assert_eq!(request, url);
+                assert_eq!(limit, size);
+                std::io::copy(&mut fs::File::open(&archive).unwrap(), output).unwrap();
+            }
+            Ok(())
+        };
+        let package = download::latest_with(current, target, &transfer)
+            .unwrap()
+            .unwrap();
+        let valid = install.prepare_with(package, current, &transfer).unwrap();
         (root, valid)
     }
 

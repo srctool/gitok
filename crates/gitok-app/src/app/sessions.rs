@@ -32,6 +32,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod recovery;
+pub(super) use recovery::Recovery;
+
 const FILE: &str = "sessions.json";
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -408,7 +411,7 @@ impl Render for Manager {
 mod tests {
     use super::*;
 
-    fn sample(root: &Path, name: &str) -> Session {
+    pub(super) fn sample(root: &Path, name: &str) -> Session {
         Session {
             name: name.into(),
             root: root.into(),

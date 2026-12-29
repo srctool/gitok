@@ -122,6 +122,7 @@ pub(crate) struct Gitok {
     /// Remote yang alamatnya sedang diubah; `None` berarti menambah remote baru.
     remote_editing: Option<gitok_core::RemoteEntry>,
     drafts: Drafts,
+    recovery: sessions::Recovery,
     operations: Operations,
     git_check: git_check::GitCheck,
     activity: activity::Activity,
@@ -330,6 +331,7 @@ impl Gitok {
             remote_url,
             remote_editing: None,
             drafts: Drafts::default(),
+            recovery: sessions::Recovery::default(),
             operations: Operations::default(),
             git_check: Default::default(),
             activity: activity::Activity::default(),

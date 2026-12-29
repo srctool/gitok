@@ -108,9 +108,10 @@ impl Gitok {
                 .auto_grow(1, 6)
                 .placeholder(placeholder)
         });
-        let subscription = cx.subscribe(&input, |_, _, event, cx| {
+        let subscription = cx.subscribe(&input, |app, _, event, cx| {
             // Tombol Commit bergantung pada isinya.
             if let InputEvent::Change = event {
+                app.checkpoint_operations(cx);
                 cx.notify();
             }
         });

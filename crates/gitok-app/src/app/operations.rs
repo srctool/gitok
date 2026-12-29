@@ -171,6 +171,7 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) {
         cx.notify();
+        self.checkpoint_operations(cx);
         let Some(lane) = lane else { return };
         if self.clock.is_none() {
             self.clock = Some(watch_time(cx));
@@ -199,6 +200,7 @@ impl Gitok {
                 let finished = this.update_in(cx, |this, window, cx| {
                     this.activity.record(&job, branch, &result);
                     this.finish(&lane, &job, result, window, cx);
+                    this.checkpoint_operations(cx);
                 });
                 if finished.is_err() {
                     return;

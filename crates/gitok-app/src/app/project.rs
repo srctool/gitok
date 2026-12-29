@@ -328,6 +328,8 @@ impl Gitok {
     fn install(&mut self, workspace: Workspace, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pending) = self.project.resuming.take() {
             self.resume_session(pending, &workspace, window, cx);
+        } else if self.project.workspace().is_none() {
+            self.recover_interrupted(&workspace, window, cx);
         }
         let before = self.shown_rows();
         let previous = self.navigation.repo().cloned();

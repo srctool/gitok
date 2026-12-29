@@ -49,6 +49,7 @@ use crate::{
 };
 
 mod end_to_end;
+mod recovery;
 #[cfg(feature = "visual-tests")]
 mod visual;
 
@@ -83,6 +84,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         // pada urutan. Itu diuji di `from_outside`.
         flow.with(|this, _, _| this.keeps_up = false);
         flow.idle().await;
+        if let Ok(phase) = env::var("GITOK_CHECK_RECOVERY") {
+            recovery::run(&mut flow, &phase).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         let Some(root) = flow.with(|this, _, _| this.navigation.repo().cloned()) else {
             check::fail("the project could not be opened");
         };
@@ -4765,26 +4770,22 @@ async fn from_outside(flow: &mut Flow<'_>, repo: &Path) {
     }
     flow.pause(Duration::from_secs(2)).await;
     let (during_build, _) = flow.slow_counts();
-    for line in 1..=30 {
+    for line in 1..30 {
         write(&[line]);
         flow.pause(Duration::from_millis(100)).await;
     }
+    let last_edit = Instant::now();
+    write(&[30]);
+    flow.read_since(last_edit).await;
+    let (during_edits, _) = flow.slow_counts();
+    // Pembacaan pembanding juga menjalankan git status. Hitung hanya milik pemantau.
+    flow.stop_counting();
     let now = Workspace::open(repo).unwrap();
     let expected = &now.root().status().unwrap().unstaged;
-    // Tunggu hasil pembacaan terakhir tanpa memicu refresh dari tes.
-    flow.until("the final external edit", |app| {
-        app.project
-            .workspace()
-            .and_then(|all| all.find(repo))
-            .and_then(|repo| repo.status())
-            .is_some_and(|status| &status.unstaged == expected)
-            && !app.project.is_reading()
-    })
-    .await;
-    let (during_edits, _) = flow.slow_counts();
+    let actual = flow.status(repo).unstaged;
     flow.check(
         "builds are ignored, and many edits are read only a few times",
-        during_build == 0 && (1..=6).contains(&during_edits),
+        during_build == 0 && (1..=6).contains(&during_edits) && &actual == expected,
         format_args!("read {during_build} times, then {during_edits}"),
     );
     fs::remove_dir_all(folder).expect("test folder");
@@ -4794,7 +4795,6 @@ async fn from_outside(flow: &mut Flow<'_>, repo: &Path) {
         this.project.watching = None;
     });
     flow.write(repo, "");
-    flow.stop_counting();
     flow.reload().await;
 }
 

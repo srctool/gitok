@@ -321,6 +321,26 @@ lokal. Hindari menyimpan rahasia dalam pesan commit. Bila draf saat ini berbeda,
 pilih **Open, keep drafts** untuk mempertahankannya atau **Open, replace drafts**
 untuk memakai draf yang tersimpan. Sesi hanya diperbarui saat Anda menyimpannya.
 
+### Jika Gitok berhenti saat operasi berjalan
+
+Selama operasi antrean Gitok berjalan di proyek terbuka, Gitok menyimpan
+salinan pemulihan sementara di folder pengaturan lokal, dalam
+`recovery/run-*/pending.json`. Salinan ini memuat draf commit dalam teks
+biasa, lokasi repo, konteks tampilan, identitas HEAD dan nama operasi.
+Hindari menulis rahasia dalam draf. Salinan dibersihkan saat operasi selesai.
+
+Jika aplikasi berhenti mendadak, buka kembali proyek atau workspace yang
+sama. Bila pengaturan membuka proyek terakhir aktif, Gitok melakukannya
+saat mulai. Setelah membaca status Git terbaru, Gitok memulihkan tab dan
+draf yang masih sesuai tanpa mengganti draf yang sudah terisi. Gitok
+memberi tahu operasi yang terputus serta perubahan branch atau HEAD.
+Salinan pemulihan digunakan sekali. Sesi bernama tetap terpisah.
+
+Perintah Git yang sudah dimulai bisa selesai setelah aplikasi berhenti.
+Periksa **Changes**, **History** dan tujuan push sebelum mencoba lagi.
+Gitok tidak mengulangi operasi atau berpindah branch saat memulihkan sesi.
+Untuk menyimpan draf saat tidak ada operasi berjalan, gunakan sesi bernama.
+
 ## Workspace untuk beberapa repo
 
 1. Buka **Projects → New workspace…** dan beri nama workspace.

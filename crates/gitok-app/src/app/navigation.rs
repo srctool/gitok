@@ -464,6 +464,7 @@ impl Gitok {
             self.clear_news();
             self.clear_names(window, cx);
             self.load_listing(cx);
+            self.checkpoint_operations(cx);
             cx.notify();
         }
     }
@@ -473,6 +474,7 @@ impl Gitok {
             cx.notify();
         }
         if self.navigation.show(page) {
+            self.checkpoint_operations(cx);
             self.clear_news();
             self.load_listing(cx);
             cx.notify();

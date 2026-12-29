@@ -175,6 +175,9 @@ fn main() -> ExitCode {
     if compare_git {
         return compare_git_startup(&gitok, &program, &root, &environment);
     }
+    if env::var_os("GITOK_CHECK_RECOVERY").is_some() {
+        return crash_and_reopen(&gitok, &root, &environment);
+    }
     let mut app = Command::new(gitok);
     app.arg("--check-flows")
         .arg(root.join("project"))
@@ -190,6 +193,75 @@ fn main() -> ExitCode {
         eprintln!("Gitok exited with {status}");
         ExitCode::FAILURE
     }
+}
+
+/// Hentikan hanya proses Gitok milik tes saat perintah Git masih berjalan.
+fn crash_and_reopen(gitok: &Path, root: &Path, environment: &[(&str, OsString)]) -> ExitCode {
+    let project = root.join("project");
+    let mut app = Command::new(gitok);
+    app.arg("--check-flows")
+        .arg(&project)
+        .envs(environment.iter().map(|(k, v)| (k, v)));
+    let mut child = app
+        .env("GITOK_CHECK_RECOVERY", "interrupt")
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    while !root.join("slow.ready").exists() {
+        if child.try_wait().unwrap().is_some() {
+            return ExitCode::FAILURE;
+        }
+        if started.elapsed() > Duration::from_secs(60) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("no active operation to interrupt");
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    // Tunggu Git anak selesai agar tes juga mencakup hasil yang tiba setelah aplikasi mati.
+    let started = std::time::Instant::now();
+    while !fs::read_to_string(root.join("slow.log"))
+        .unwrap_or_default()
+        .contains("finished")
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "interrupted command did not finish"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    let auth = project.join("libs/auth");
+    let git = |args: &[&str]| {
+        let status = Command::new(&environment[2].1)
+            .arg("-C")
+            .arg(&auth)
+            .args(args)
+            .envs(environment.iter().map(|(k, v)| (k, v)))
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["switch", "-qc", "after-crash"]);
+    fs::write(auth.join("external.txt"), "staged after exit\n").unwrap();
+    git(&["add", "external.txt"]);
+    fs::write(auth.join("a.txt"), "edited after exit\n").unwrap();
+    // Jalankan Gitok tanpa argumen folder agar preferensi buka proyek terakhir juga diuji.
+    let mut app = Command::new(gitok);
+    app.arg("--check-flows")
+        .envs(environment.iter().map(|(k, v)| (k, v)));
+    for phase in ["restore", "clean"] {
+        if !app
+            .env("GITOK_CHECK_RECOVERY", phase)
+            .status()
+            .unwrap()
+            .success()
+        {
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 /// Gunakan proyek yang sama, tetapi pengaturan baru untuk setiap peluncuran.

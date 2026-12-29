@@ -87,6 +87,20 @@ yang belum terkirim, dan posisi branch di kedua repo. Setelah hook dilepas,
 klik **Sync** kedua harus menerbitkan commit yang sama dan mengembalikan
 penghitung ahead dan behind ke nol.
 
+Untuk menguji [pemulihan sesi setelah proses terputus](../crates/gitok-app/src/app/flows/recovery.rs), jalankan terpisah dari rangkaian biasa.
+
+```sh
+GITOK_CHECK_RECOVERY=1 cargo test --locked -p gitok-app --test flows -- run
+```
+
+Program tes menghentikan paksa hanya proses Gitok Dev yang dibuatnya
+saat Commit di submodule sedang berlangsung. Setelah proses Git anak selesai,
+tes membuat branch baru, melakukan stage satu file, dan mengedit file lain di
+repo sementara. Dua peluncuran berikutnya tanpa argumen folder memeriksa
+pemulihan tab History dan draf, pemberitahuan operasi terputus, HEAD, indeks
+dan file kerja aktual, serta memastikan tidak ada pengulangan commit atau
+pemulihan kedua.
+
 Untuk [regresi visual](../crates/gitok-app/tests/visual/README.md) di macOS,
 jalankan `GITOK_VISUAL=check cargo test --locked -p gitok-app --features visual-tests --test flows -- run`.
 Tes membandingkan 12 tampilan Gitok Dev dengan gambar referensi.

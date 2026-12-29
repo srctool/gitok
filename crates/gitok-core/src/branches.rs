@@ -364,9 +364,17 @@ pub fn merge(repo: &Path, source: &BranchEntry, into: &str) -> Result<Merged, Gi
 }
 
 fn run_merge(repo: &Path, reference: &str, before: Option<&str>) -> Result<Merged, GitError> {
+    git::protect_local_files(repo, reference, reference)?;
     let Err(error) = git::write(
         repo,
-        ["merge", "--quiet", "--no-edit", "--", reference],
+        [
+            "merge",
+            "--no-overwrite-ignore",
+            "--quiet",
+            "--no-edit",
+            "--",
+            reference,
+        ],
         Vec::new(),
     ) else {
         return Ok(after(repo, before));

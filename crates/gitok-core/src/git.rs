@@ -54,7 +54,7 @@ impl fmt::Display for GitError {
             ),
             Self::Failed(message) => f.write_str(message),
             Self::WouldOverwrite { path, destination } => f.write_str(&diagnostics::redact(&format!(
-                "Local changes to {} would be overwritten by {destination}. Review them before continuing.",
+                "Local changes to {} would be overwritten by {destination}. Move or back up the file before continuing.",
                 path.display()
             ))),
             Self::Cancelled(effect) => f.write_str(effect),
@@ -315,6 +315,55 @@ pub(crate) fn merge_tree(
     finish(output).map(|bytes| (bytes, false))
 }
 
+/// Tanpa --exclude-standard agar file yang diabaikan juga dilindungi.
+/// Bandingkan komponen path untuk tabrakan file dengan direktori di kedua arah.
+pub(crate) fn protect_local_files(
+    repo: &Path,
+    target: &str,
+    destination: &str,
+) -> Result<(), GitError> {
+    use std::collections::BTreeSet;
+    let local = read(repo, ["ls-files", "--others", "-z"])?;
+    if local.is_empty() {
+        return Ok(());
+    }
+    let mut incoming = read(repo, ["ls-tree", "-rz", "--name-only", target, "--"])?;
+    let fold = read(repo, ["config", "--bool", "--get", "core.ignorecase"])
+        .is_ok_and(|v| v.trim_ascii() == b"true");
+    if fold {
+        incoming.make_ascii_lowercase();
+    }
+    let paths: BTreeSet<_> = incoming
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .collect();
+    for file in local.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        let mut key = file.strip_suffix(b"/").unwrap_or(file).to_vec();
+        if fold {
+            key.make_ascii_lowercase();
+        }
+        let parent_or_same = key
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b == b'/')
+            .any(|(i, _)| paths.contains(&key[..i]))
+            || paths.contains(key.as_slice());
+        key.push(b'/');
+        if parent_or_same
+            || paths
+                .range(key.as_slice()..)
+                .next()
+                .is_some_and(|p| p.starts_with(&key))
+        {
+            return Err(GitError::WouldOverwrite {
+                path: path_from_bytes(file),
+                destination: destination.to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Simulasi perpindahan dua pohon memakai aturan index Git, termasuk
 /// tabrakan dengan file baru. Tidak menulis index atau working tree.
 pub(crate) fn check_tree_change(
@@ -322,6 +371,7 @@ pub(crate) fn check_tree_change(
     target: &str,
     destination: &str,
 ) -> Result<(), GitError> {
+    protect_local_files(repo, target, destination)?;
     let mut command = reader(repo);
     command.args(["read-tree", "--dry-run", "-u", "-m", "HEAD", target]);
     let output = environment::hearing_signals(|| command.output()).map_err(unavailable)?;

@@ -761,6 +761,26 @@ fn sync_stops_before_pushing_when_the_pull_does_not_finish() {
     assert_eq!(sync(&second, &|_| {}), [""; 0]);
     assert_eq!(remote(), git(&second, &["rev-parse", "HEAD"]));
 
+    // File lokal yang diabaikan juga harus menghentikan Sync sebelum push.
+    git(&first, &["pull", "-q"]);
+    fs::write(first.join("private.txt"), "incoming").unwrap();
+    git(&first, &["add", "private.txt"]);
+    git(&first, &["commit", "-qm", "incoming"]);
+    git(&first, &["push", "-q"]);
+    let before = git(&second, &["rev-parse", "HEAD"]);
+    let published = remote();
+    fs::write(second.join(".git/info/exclude"), "private.txt\n").unwrap();
+    fs::write(second.join("private.txt"), "local").unwrap();
+    let problems = sync(&second, &|_| {});
+    assert!(problems[0].contains("private.txt"), "{problems:?}");
+    assert_eq!(
+        fs::read_to_string(second.join("private.txt")).unwrap(),
+        "local"
+    );
+    assert_eq!(git(&second, &["rev-parse", "HEAD"]), before);
+    assert_eq!(remote(), published);
+    fs::rename(second.join("private.txt"), second.join("backup.txt")).unwrap();
+
     // Gagal: ada perubahan yang akan tertimpa.
     git(&first, &["pull", "-q"]);
     save(&first, "newer\n");

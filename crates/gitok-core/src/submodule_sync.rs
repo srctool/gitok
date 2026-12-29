@@ -675,6 +675,7 @@ pub fn run(step: &SyncStep, cancel: &Cancel) -> Result<String, GitError> {
                     "submodule.recurse=false",
                     "merge",
                     "--ff-only",
+                    "--no-overwrite-ignore",
                     "--no-autostash",
                     "--no-edit",
                     tip,

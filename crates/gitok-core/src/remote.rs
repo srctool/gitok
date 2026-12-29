@@ -230,8 +230,8 @@ fn review_incoming(repo: &Path, upstream: &str) -> Result<(), GitError> {
         repo,
         ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"],
     )?;
-    let new_files = git::read(repo, ["ls-files", "--others", "--exclude-standard", "-z"])?;
-    if local.is_empty() && new_files.is_empty() {
+    git::protect_local_files(repo, "@{upstream}", upstream)?;
+    if local.is_empty() {
         return Ok(());
     }
     // Gunakan NUL, bukan baris atau nama yang sudah dikutip untuk tampilan.
@@ -262,10 +262,7 @@ fn review_incoming(repo: &Path, upstream: &str) -> Result<(), GitError> {
         ],
     )?;
     let names: HashSet<_> = different.split(|b| *b == 0).collect();
-    let edits: HashSet<_> = local
-        .split(|b| *b == 0)
-        .chain(new_files.split(|b| *b == 0))
-        .collect();
+    let edits: HashSet<_> = local.split(|b| *b == 0).collect();
     for file in incoming.split(|b| *b == 0) {
         if !file.is_empty() && names.contains(file) && edits.contains(file) {
             return Err(GitError::WouldOverwrite {

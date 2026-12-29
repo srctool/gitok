@@ -710,16 +710,7 @@ impl Gitok {
                 "Checking the selected program…".into()
             }
             _ if !enabled => "Wait for Git to finish before changing the program.".into(),
-            Some(git) => format!(
-                "{} · {}{}",
-                git.version,
-                git.path.display(),
-                if git.supports_switch {
-                    ""
-                } else {
-                    " · Switch requires Git 2.23 or newer."
-                }
-            ),
+            Some(git) => format!("{} · {}", git.version, git.path.display()),
             None => "Choose Git or check PATH again.".into(),
         };
         setting(

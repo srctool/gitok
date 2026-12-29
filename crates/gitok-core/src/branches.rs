@@ -94,6 +94,17 @@ pub fn branches(repo: &Path) -> Result<Vec<BranchEntry>, GitError> {
 pub fn switch(repo: &Path, branch: &BranchEntry) -> Result<(), GitError> {
     ongoing::refuse(repo)?;
     refuse_to_strand(repo, None)?;
+    // Git 2.38 melaporkan "already checked out", versi baru "already used".
+    // Periksa data terstruktur lagi karena worktree bisa sudah dilepas.
+    if branch.worktree.is_some()
+        && branches(repo)?
+            .iter()
+            .any(|entry| !entry.is_remote && entry.name == branch.name && entry.worktree.is_some())
+    {
+        return Err(GitError::Failed(
+            "This branch is already used by another worktree. Open that worktree instead.".into(),
+        ));
+    }
     let namespace = if branch.is_remote { "remotes" } else { "heads" };
     let target = format!("refs/{namespace}/{}", branch.name);
     // Pilihan remote pada repo tanpa commit belum memiliki pohon HEAD.

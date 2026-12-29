@@ -103,18 +103,30 @@ fn probing_a_saved_path_distinguishes_missing_invalid_old_and_current_git() {
     assert!(check(wrong).unwrap_err().to_string().contains("is not Git"));
     for (version, supported) in [
         ("2.22.3", false),
-        ("2.23.0", true),
+        ("2.37.9", false),
+        ("2.38.0", true),
+        ("2.38.1 (Apple Git-145)", true),
+        ("3.0.0", true),
         ("2.48.2.windows.1", true),
     ] {
         let file = script(
             dir.path(),
-            version,
-            &format!("#!/bin/sh\necho git version {version}\n"),
+            version.split_whitespace().next().unwrap(),
+            &format!("#!/bin/sh\necho 'git version {version}'\n"),
             &format!("@echo git version {version}\n"),
         );
-        let result = check(file.clone()).unwrap();
-        assert_eq!(result.supports_switch, supported);
-        assert_eq!(result.path, file);
+        let result = check(file.clone());
+        if supported {
+            let program = result.unwrap();
+            assert_eq!(program.path, file);
+            assert_eq!(program.version, format!("git version {version}"));
+        } else {
+            let error = result.unwrap_err().to_string();
+            assert!(
+                error.contains("Git 2.38") && error.contains(version),
+                "{error}"
+            );
+        }
     }
     #[cfg(unix)]
     {

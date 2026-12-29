@@ -50,8 +50,8 @@ impl Gitok {
         {
             return Some("Commit already confirmed on the remote");
         }
-        if let Some(reason) = self.git_requirement(action) {
-            return Some(reason);
+        if !self.git_ready() {
+            return Some("Check Git before continuing");
         }
         if self
             .navigation

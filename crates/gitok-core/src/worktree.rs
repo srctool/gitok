@@ -81,15 +81,12 @@ fn main_folder(entries: &[Worktree], repo: &Path) -> PathBuf {
 }
 
 fn list(repo: &Path) -> Result<Vec<Worktree>, GitError> {
-    // Nama folder boleh berisi baris baru. Git sebelum 2.36 belum mengenal `-z`.
-    let (output, end) = match git::read(repo, ["worktree", "list", "--porcelain", "-z"]) {
-        Ok(output) => (output, 0),
-        Err(_) => (git::read(repo, ["worktree", "list", "--porcelain"])?, b'\n'),
-    };
+    // Hanya format NUL dapat membedakan nama folder yang berisi baris baru.
+    let output = git::read(repo, ["worktree", "list", "--porcelain", "-z"])?;
     let current = real(repo);
     let mut entries: Vec<Worktree> = Vec::new();
     let (mut is_first, mut is_bare) = (true, false);
-    for line in output.split(|byte| *byte == end) {
+    for line in output.split(|byte| *byte == 0) {
         let split = line.iter().position(|byte| *byte == b' ');
         let (key, value) = split.map_or((line, &b""[..]), |at| (&line[..at], &line[at + 1..]));
         let text = || String::from_utf8_lossy(value).into_owned();

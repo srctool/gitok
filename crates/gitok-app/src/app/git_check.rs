@@ -1,6 +1,6 @@
 //! Satu pemeriksaan per jendela. Saat Git kembali, hanya baca ulang
 //! proyek yang masih aktif. Pekerjaan yang gagal tidak diantrekan lagi.
-use super::{Gitok, queue::Action};
+use super::Gitok;
 use crate::components::button;
 use gitok_core::{GitError, GitProgram};
 use gpui_kit::{
@@ -82,22 +82,6 @@ impl Gitok {
         self.git_check.verified = Some(program);
         self.git_check.problem = None;
         self.refresh(window, cx);
-    }
-
-    pub(super) fn git_requirement(&self, action: &Action) -> Option<&'static str> {
-        match self.git_check.verified.as_ref() {
-            None => Some("Check Git before continuing"),
-            Some(git)
-                if !git.supports_switch
-                    && matches!(
-                        action,
-                        Action::Switch(_) | Action::CreateBranch(_) | Action::CheckoutCommit { .. }
-                    ) =>
-            {
-                Some("Switching branches requires Git 2.23 or newer")
-            }
-            _ => None,
-        }
     }
 
     pub(super) fn git_guide(&self, cx: &Context<Self>) -> Option<AnyElement> {

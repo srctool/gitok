@@ -82,7 +82,6 @@ fn program() -> Option<PathBuf> {
 pub struct GitProgram {
     pub path: PathBuf,
     pub version: String,
-    pub supports_switch: bool,
 }
 
 impl GitProgram {
@@ -97,12 +96,16 @@ impl GitProgram {
                     GitError::Failed("Git did not report a valid version number.".into())
                 })
         };
-        let supports_switch = (number()?, number()?) >= (2, 23);
-        Ok(Self {
-            path,
-            version,
-            supports_switch,
-        })
+        // merge-tree --write-tree menghitung hasil merge tanpa menyentuh
+        // index pengguna. Mode tiga argumen lama tidak setara.
+        const MINIMUM: (u32, u32) = (2, 38);
+        if (number()?, number()?) < MINIMUM {
+            return Err(GitError::Failed(format!(
+                "Gitok requires Git {}.{} or newer for merge previews (merge-tree --write-tree). Found {version}. Choose a newer Git in Settings.",
+                MINIMUM.0, MINIMUM.1
+            )));
+        }
+        Ok(Self { path, version })
     }
 }
 

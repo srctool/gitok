@@ -27,7 +27,7 @@ jobs:
   core:
     name: Core (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +50,8 @@ jobs:
         # Semua berkas tes dijalankan, supaya satu putaran cukup untuk melihat
         # seluruh kegagalan di sebuah OS.
         run: cargo test -p gitok-core --locked --no-fail-fast
+      - name: Test minimum Git
+        run: bash scripts/test-minimum-git.sh
 
   app:
     name: App (${{ matrix.os }})

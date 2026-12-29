@@ -302,7 +302,12 @@ fn worktrees_are_added_next_to_the_project() {
     assert_eq!(added.oid, head(&app));
     assert!(!added.is_main && !added.is_current && !added.is_missing);
     assert_eq!(entry(&app, "feature/new").worktree, Some(path.clone()));
-    assert!(message(switch(&app, &entry(&app, "feature/new"))).contains("already used"));
+    let occupied = entry(&app, "feature/new");
+    assert_eq!(
+        message(switch(&app, &occupied)),
+        "This branch is already used by another worktree. Open that worktree instead."
+    );
+    assert_eq!(branch(&app), "main");
 
     // Dilihat dari worktree itu, tempat untuk yang berikutnya tetap sama.
     let from_there = worktrees(&path, &path).unwrap();
@@ -321,6 +326,10 @@ fn worktrees_are_added_next_to_the_project() {
 
     let invalid = message(add_worktree(&app, &all.path_for("a b"), "a b"));
     assert_eq!(invalid, "fatal: 'a b' is not a valid branch name");
+
+    remove_worktree(&app, &path).unwrap();
+    switch(&app, &occupied).unwrap();
+    assert_eq!(branch(&app), "feature/new");
 }
 
 #[test]

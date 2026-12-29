@@ -3,7 +3,7 @@
 ## Persiapan
 
 Pasang [Rust](https://rustup.rs) 1.100 atau lebih baru dan
-[Git](https://git-scm.com), lalu peralatan build untuk OS Anda.
+[Git](https://git-scm.com) 2.38 atau lebih baru, lalu peralatan build untuk OS Anda.
 
 **macOS.** Cukup Command Line Tools. Xcode lengkap tidak diperlukan, karena
 shader dikompilasi saat aplikasi berjalan.
@@ -192,6 +192,28 @@ menambah atau mengubah teks.
   kalimat.
 - Gaya teks antarmuka tetap mengikuti bagian [Bahasa dan penamaan](#bahasa-dan-penamaan):
   berbahasa Inggris, sedangkan penjelasan di sekitarnya berbahasa Indonesia.
+
+## Kompatibilitas Git
+
+`GitProgram::verify` di [gitok-core](../crates/gitok-core/src/git.rs) memeriksa
+versi program dari PATH atau pilihan pengguna sebelum aplikasi mengaktifkannya.
+Batas minimum Git 2.38 ditentukan oleh simulasi merge. Pemeriksaan menggunakan
+angka mayor dan minor agar akhiran Apple Git dan Git for Windows tetap diterima.
+
+| Fitur | Perintah yang menentukan perilaku |
+| --- | --- |
+| Pratinjau merge | [`merge-tree --write-tree --name-only --no-messages -z`](https://git-scm.com/docs/git-merge-tree/2.38.0) menghitung pohon hasil dan daftar konflik. Mode lama dengan tiga argumen tidak memberi hasil yang setara. |
+| Ringkasan hari ini | [`log --since-as-filter`](https://git-scm.com/docs/git-log/2.38.0) tetap menelusuri riwayat jika waktu commit tidak berurutan. |
+| Daftar worktree | [`worktree list --porcelain -z`](https://git-scm.com/docs/git-worktree/2.38.0) memisahkan path dengan NUL agar nama yang mengandung baris baru tetap utuh. |
+| Branch yang sedang dipakai | `for-each-ref` dengan `%(worktreepath)` memeriksa ulang pemilik branch tanpa bergantung pada bahasa pesan galat Git. |
+| Fetch otomatis | `fetch --no-write-fetch-head` mempertahankan `FETCH_HEAD` milik pengguna. |
+| Stage banyak path | `--pathspec-from-file=- --pathspec-file-nul` menjaga batas antarpath tanpa bergantung pada panjang baris perintah. |
+
+CI menjalankan tes core dengan Git bawaan runner dan kemudian dengan
+[Git 2.38.0](../scripts/test-minimum-git.sh) di macOS, Windows dan Linux.
+Skrip memeriksa checksum arsip sebelum memasang Git ke folder sementara.
+Jalankan `cargo test --locked -p gitok-core --no-fail-fast` untuk menguji
+versi Git yang tersedia di PATH.
 
 ## Dev dan production
 

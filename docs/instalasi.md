@@ -6,7 +6,7 @@ sesuai fitur yang Anda pakai.
 
 | Fitur | Prasyarat |
 | --- | --- |
-| Buka repo, clone, initialize, diff, stage, commit dan branch | Git CLI. Git 2.23 atau lebih baru untuk perintah switch. |
+| Buka repo, clone, initialize, diff, stage, commit dan branch | Git CLI 2.38 atau lebih baru. |
 | Fetch, Pull, Push, Sync dan push ke fork | Git CLI dan akses ke remote terkait melalui SSH atau HTTPS. |
 | Pilih sumber Issues dan PR | Git CLI untuk membaca daftar remote. Tidak perlu login GitHub. |
 | Baca Issues, PR, diff PR dan Merge Queue di Gitok | GitHub CLI (`gh`) dengan akun GitHub.com yang punya izin baca. |
@@ -19,6 +19,11 @@ Pasang Git sesuai sistem Anda melalui panduan untuk
 [macOS](https://git-scm.com/install/mac),
 [Windows](https://git-scm.com/install/windows) atau
 [Linux](https://git-scm.com/install/linux). Periksa dengan `git --version`.
+
+Gitok memerlukan **Git 2.38 atau lebih baru** untuk memeriksa hasil merge
+tanpa mengubah index dan folder kerja. Jika Git yang terdeteksi terlalu lama,
+perbarui Git atau pilih versi yang lebih baru di **Settings → Git**.
+Gunakan rilis terkini yang didukung sistem Anda.
 
 Saat membuka Gitok, tunggu pemeriksaan Git selesai. Jika program tidak
 ditemukan, pilih **Choose Git…** dan pilih berkas program tepercaya.

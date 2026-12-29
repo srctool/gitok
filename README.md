@@ -160,8 +160,8 @@ helper, hook, dan tanda tangan commit berlaku sama seperti di terminal.
 
 ## Prasyarat aplikasi
 
-- **Git CLI** membuka repo, mengelola perubahan dan berkomunikasi dengan
-  remote, termasuk push ke fork. Pilih lokasi program di **Settings → Git**.
+- **Git CLI 2.38 atau lebih baru** membuka repo, mengelola perubahan dan
+  berkomunikasi dengan remote, termasuk push ke fork. Pilih lokasi program di **Settings → Git**.
 - **GitHub CLI** opsional untuk membaca Issues, PR dan Merge Queue dari
   dalam Gitok. Memilih remote atau membuka tautan di browser tidak
   memerlukan login melalui GitHub CLI.

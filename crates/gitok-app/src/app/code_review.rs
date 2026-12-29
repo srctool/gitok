@@ -1,7 +1,7 @@
 //! Dialog review memegang task sendiri. Menutup dialog membatalkan agent.
 use super::Gitok;
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{agents as messages, controls};
 use crate::{
     components::{button, primary_button},
     theme,
@@ -48,7 +48,7 @@ impl Gitok {
         let Some(scope) = repo.status().and_then(|s| Scope::of(s).ok()) else {
             return;
         };
-        let title = format!("Code review · {}", repo.name());
+        let title = messages::review_title(&repo.name());
         let owner = cx.entity().downgrade();
         let view = cx.new(|_| CodeReview {
             owner,
@@ -92,7 +92,7 @@ impl CodeReview {
                 .background_spawn(async move {
                     let program = agent
                         .check_program(program.as_deref(), &cancel)
-                        .map_err(|error| format!("{} is unavailable. {error}", agent.name()))?;
+                        .map_err(|error| messages::unavailable(agent.name(), error))?;
                     gitok_core::review(&repo, agent, &program, scope, &cancel)
                 })
                 .await;
@@ -143,15 +143,11 @@ impl Render for CodeReview {
                     body = body.child(controls::NO_FINDINGS);
                 }
                 for finding in &review.findings {
-                    let side = if finding.removed { "removed" } else { "added" };
+                    let location = messages::finding(&finding.path, finding.line, finding.removed);
                     body = body.child(
                         v_flex()
                             .gap_1()
-                            .child(div().text_color(cx.theme().info).child(format!(
-                                "{}:{} · {side}",
-                                finding.path.display(),
-                                finding.line
-                            )))
+                            .child(div().text_color(cx.theme().info).child(location))
                             .child(finding.message.clone()),
                     );
                 }
@@ -202,7 +198,7 @@ impl Render for CodeReview {
                 div()
                     .text_size(theme::SMALL)
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!("{} · {scope}", self.agent.name())),
+                    .child(messages::review_scope(self.agent.name(), scope)),
             )
             .child(body)
             .child(actions)

@@ -1,8 +1,8 @@
 //! Izin hanya berlaku untuk tugas dan file yang ditampilkan di dialog ini.
 use super::Gitok;
 use crate::components::{button, primary_button};
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{agents as messages, controls};
 use gitok_core::{Agent, Cancel, Worktree};
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -97,7 +97,7 @@ impl Assignment {
                 .background_spawn(async move {
                     let program = agent
                         .check_program(program.as_deref(), &cancel)
-                        .map_err(|error| format!("{} is unavailable. {error}", agent.name()))?;
+                        .map_err(|error| messages::unavailable(agent.name(), error))?;
                     gitok_core::edit_worktree_file(
                         &repo,
                         &target,
@@ -151,10 +151,7 @@ impl Render for Assignment {
         let mut body = v_flex()
             .gap_2()
             .text_sm()
-            .child(format!(
-                "{} · {status} · {branch} ({tip})",
-                self.agent.name()
-            ))
+            .child(messages::assignment(self.agent.name(), status, branch, tip))
             .child(self.target.path.display().to_string());
         let mut actions = h_flex().justify_end().gap_2().child(
             button(
@@ -180,7 +177,7 @@ impl Render for Assignment {
             );
         }
         if done || busy {
-            body = body.child(format!("File: {}", self.file.read(cx).value().trim()));
+            body = body.child(messages::file(self.file.read(cx).value().trim()));
         }
         if done {
             body = body.child(controls::AGENT_WORKTREE_REVIEW);

@@ -3,8 +3,8 @@
 //! Hanya itu. Pengguna membaca pesannya, mengubahnya bila perlu, lalu menekan
 //! Commit sendiri.
 
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{agents as messages, controls};
 use std::path::{Path, PathBuf};
 
 use gitok_core::{Agent, Cancel, GitError, Proposal, RepoStatus, Scope};
@@ -54,7 +54,7 @@ pub(super) fn compose(
                     Agent::TIMEOUT,
                 )
                 .map_err(|error| error.to_string()),
-            Err(error) => Err(format!("{} is unavailable. {error}", agent.name())),
+            Err(error) => Err(messages::unavailable(agent.name(), error)),
         },
     };
     if cancel.is_requested() {
@@ -114,7 +114,7 @@ impl Gitok {
             .and_then(|all| all.find(repo))
             .and_then(|repo| repo.status());
         let coverage = status.map_or(review_text::REPOSITORY_NOT_READY, coverage);
-        format!("{coverage}. {}", self.writer())
+        messages::compose_detail(coverage, &self.writer())
     }
 
     /// Masukkan pesan dari `job` ke kotak pesan reponya, yang belum tentu
@@ -146,7 +146,7 @@ impl Gitok {
             Scope::Staged => review_text::REVIEW_THEN_COMMIT,
             Scope::Tracked => review_text::STAGE_THEN_COMMIT,
         };
-        let text = format!("The message is ready. {next}");
+        let text = messages::ready(next);
         let text = self.addressed(&job.repo, text);
         self.done = Some(Done::new(Place::Footer, text, cx));
         None
@@ -172,12 +172,7 @@ impl Gitok {
             return hint(button, reason);
         }
         let repo = repo.to_owned();
-        let tip = format!(
-            "{}. {}. It replaces what is in the message box. Nothing is committed until you \
-             choose Commit.",
-            coverage(status),
-            self.writer()
-        );
+        let tip = messages::compose_hint(coverage(status), &self.writer());
         hint(button, tip).on_click(cx.listener(move |this, _, window, cx| {
             this.auto_commit(repo.clone(), agent, window, cx);
         }))
@@ -185,13 +180,7 @@ impl Gitok {
 
     /// Siapa yang menulis pesannya, dan apa yang dikirim ke sana.
     fn writer(&self) -> String {
-        match self.settings.agent() {
-            None => review_text::LOCAL_MESSAGE.into(),
-            Some(agent) => format!(
-                "The diff is sent to {}, which writes the message",
-                agent.name()
-            ),
-        }
+        messages::writer(self.settings.agent().map(Agent::name))
     }
 
     /// Yang akan terjadi, terlihat sebelum tombolnya ditekan.
@@ -201,8 +190,8 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let text = match Scope::of(status) {
-            Ok(_) => format!("{}  ·  {}", coverage(status), self.writer()),
-            Err(reason) => format!("Auto Commit is off. {reason}"),
+            Ok(_) => messages::compose_note(coverage(status), &self.writer()),
+            Err(reason) => messages::disabled(reason),
         };
         h_flex()
             .pt_1()

@@ -1,8 +1,8 @@
 //! Hanya teks yang terlihat dan disetujui yang dikirim ke agent.
 use super::{Gitok, repositories::short_path};
 use crate::components::{button, primary_button};
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{agents as messages, controls};
 use gitok_core::{Agent, Cancel};
 use gpui_kit::{
     AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement,
@@ -172,9 +172,9 @@ impl Render for Daily {
                     .disabled(!idle),
             );
             if let Some((agent, _)) = &self.agent {
-                body=body.child(format!("Send only the text above to {} for rewriting. Remove sensitive names and subjects first. The agent may use a network service and will replace this draft.",agent.name()));
+                body = body.child(messages::rewrite_warning(agent.name()));
                 actions = actions.child(
-                    button("daily-agent", format!("Send to {}", agent.name()), idle, cx)
+                    button("daily-agent", messages::send_to(agent.name()), idle, cx)
                         .when(idle, |b| {
                             b.on_click(cx.listener(|v, _, w, cx| v.start(w, cx)))
                         }),

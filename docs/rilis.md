@@ -114,6 +114,24 @@ jalankan aplikasinya, lalu coba buka repo, stage, dan commit.
 Installer Windows dibuat dengan Inno Setup 6. Paket Linux membutuhkan `rpm`, `rpm2cpio`, `cpio`, ImageMagick,
 `flatpak`, `flatpak-builder`, `elfutils`, dan `dbus`.
 
+## Ikon dan kapasitas DMG macOS
+
+`GITOK_DIST_DIR=target/paket-macos ./scripts/package-macos.sh` membuat paket
+uji terpisah dari `dist`. Skrip membuat volume HFS+ sesuai ukuran logis
+aplikasi dan ikon, dengan tambahan 64 MiB untuk metadata dan ruang kerja.
+Setelah kompresi, skrip memasang DMG dalam mode baca saja dan membandingkan
+`.VolumeIcon.icns` dengan `Gitok.app/Contents/Resources/icon.icns`. Keduanya
+harus identik dengan ikon production. Skrip juga memeriksa atribut ikon
+Finder dan isi resource `icns` pada berkas DMG lokal.
+
+Ikon volume berada di dalam image. Ikon berkas DMG lokal memakai resource
+fork dan atribut Finder yang dapat hilang ketika hanya isi berkas dikirim.
+Salinan byte biasa menghasilkan DMG dengan ikon volume yang benar,
+tetapi tanpa ikon berkas khusus. Uji unduhan rilis di Finder sebelum
+menyatakan kedua ikon terlihat. Bila ikon berkas harus dipertahankan
+selama transfer, uji pembungkus ZIP terpisah dengan `ditto -c -k --sequesterRsrc --keepParent`.
+ZIP aplikasi yang sudah ada tetap dipakai untuk updater.
+
 ## Uji rollback
 
 Untuk menguji jalur HTTPS secara terpisah, gunakan tes berikut. Tes ini

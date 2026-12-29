@@ -17,17 +17,14 @@ case "$arch" in
     arm64|x86_64) ;;
     *) echo "Unsupported macOS architecture: $arch" >&2; exit 1 ;;
 esac
-zip="dist/Gitok-$version-macos-$arch.zip"
-dmg="dist/Gitok-$version-macos-$arch.dmg"
-mkdir -p dist
+out=${GITOK_DIST_DIR:-dist}
+zip="$out/Gitok-$version-macos-$arch.zip"
+dmg="$out/Gitok-$version-macos-$arch.dmg"
+mkdir -p "$out"
 rm -f "$zip" "$dmg"
 ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip"
 
-image="$stage/dmg"
-mkdir "$image"
-ditto "$app" "$image/Gitok.app"
-ln -s /Applications "$image/Applications"
-hdiutil create -volname Gitok -srcfolder "$image" -ov -format UDZO "$dmg"
+./scripts/create-macos-dmg.sh "$app" "$dmg"
 
 # Yang diunduh orang harus tetap bertanda tangan sah, bisa jalan, dan berkanal production.
 verify_app() {
@@ -38,6 +35,7 @@ verify_app() {
     test "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist")" = local.gitok
     test "$(plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist")" = "$version"
     test "$("$program" --version)" = "Gitok $version (local.gitok)"
+    cmp assets/icon.icns "$1/Contents/Resources/icon.icns"
     cmp LICENSE "$1/Contents/Resources/LICENSE"
     cmp "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt" "$1/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 }
@@ -50,6 +48,8 @@ mkdir "$mount"
 hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" >/dev/null
 trap 'hdiutil detach "$mount" >/dev/null && rm -rf "$stage"' EXIT
 verify_app "$mount/Gitok.app"
+cmp "$mount/.VolumeIcon.icns" "$mount/Gitok.app/Contents/Resources/icon.icns"
+GetFileInfo -a "$mount" | grep -q C
 test -L "$mount/Applications"
 hdiutil detach "$mount" >/dev/null
 trap 'rm -rf "$stage"' EXIT

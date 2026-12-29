@@ -189,7 +189,13 @@ impl Computer {
         let wrapper = install.join("cmd");
         assert!(wrapper.join("git.exe").is_file(), "{wrapper:?}");
         let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
-        let path = std::env::join_paths([wrapper, system.join("System32"), system]).unwrap();
+        let mut paths = vec![wrapper, system.join("System32"), system];
+        // Hanya tes MinGit yang memerlukan alat terpisah. Git tetap berasal
+        // dari wrapper yang diuji, tanpa mewarisi seluruh PATH terminal.
+        if let Some(helpers) = std::env::var_os("GITOK_TEST_MINGIT_HELPERS") {
+            paths.extend(std::env::split_paths(&helpers));
+        }
+        let path = std::env::join_paths(paths).unwrap();
         self.start(steps, path, DETACHED_PROCESS)
     }
 

@@ -11,6 +11,12 @@ case "${RUNNER_OS:?}" in
     (cd "$root" && echo "52c9b2a4b10a0a25b1be9466f60a5d5ca5330d5eb8c1661a8fac4bf2677a0e46  $archive" | sha256sum -c -)
     # Gunakan bsdtar bawaan Windows, karena Git Bash tidak menyertakan unzip.
     (cd "$root" && mkdir git && /c/Windows/System32/tar.exe -xf "$archive" -C git)
+    # MinGit tidak menyertakan LFS dan OpenSSH. Temukan alat milik runner
+    # sebelum MinGit menjadi Git pertama di PATH.
+    lfs=$(command -v git-lfs)
+    keygen=$(command -v ssh-keygen)
+    helpers=$(cygpath -wp "$(dirname "$lfs"):$(dirname "$keygen")")
+    export GITOK_TEST_MINGIT_HELPERS="$helpers"
     export PATH="$root/git/cmd:$PATH"
     ;;
   Linux|macOS)

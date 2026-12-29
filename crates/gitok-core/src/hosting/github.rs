@@ -154,6 +154,93 @@ impl GitHubProvider {
         Ok(result.output.stdout)
     }
 
+    /// Exact issue/PR number or a title in the selected repository. The caller
+    /// supplies only the dedicated search field, never the commit draft.
+    pub fn references(&self, term: &str) -> Result<Page<super::Reference>, Error> {
+        let term = term.trim().trim_start_matches('#').trim();
+        let fields = "__typename ... on Issue {number title repository{nameWithOwner}} ... on PullRequest {number title repository{nameWithOwner}}";
+        let slug = format!("{}/{}", self.owner, self.name);
+        let (query, variables, exact) = if !term.is_empty()
+            && term.bytes().all(|b| b.is_ascii_digit())
+        {
+            let n = term
+                .parse::<i32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or(Error::Unavailable)?;
+            (
+                format!(
+                    "query($owner:String!,$name:String!,$number:Int!){{viewer{{login}} repository(owner:$owner,name:$name){{issueOrPullRequest(number:$number){{{fields}}}}}}}"
+                ),
+                json!({"owner":self.owner,"name":self.name,"number":n}),
+                true,
+            )
+        } else {
+            let words = term
+                .split(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_'))
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if words.chars().count() > 120 || (!term.is_empty() && words.is_empty()) {
+                return Err(Error::Unavailable);
+            }
+            let search = if words.is_empty() {
+                format!("repo:{slug} sort:updated-desc")
+            } else {
+                format!("repo:{slug} in:title \"{words}\"")
+            };
+            (
+                format!(
+                    "query($q:String!){{viewer{{login}} search(type:ISSUE,query:$q,first:10){{nodes{{{fields}}}}}}}"
+                ),
+                json!({"q":search}),
+                false,
+            )
+        };
+        let bytes = self.api(
+            "graphql",
+            Some(json!({"query":query,"variables":variables})),
+        )?;
+        let data: Value = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse)?;
+        if let Some(error) = data["errors"].get(0) {
+            return Err(failure(&error.to_string()));
+        }
+        let data = &data["data"];
+        let account = string(&data["viewer"]["login"])?;
+        let nodes = if exact {
+            if !data["repository"].is_object() {
+                return Err(Error::Access);
+            }
+            std::slice::from_ref(&data["repository"]["issueOrPullRequest"])
+        } else {
+            data["search"]["nodes"]
+                .as_array()
+                .ok_or(Error::InvalidResponse)?
+                .as_slice()
+        };
+        let mut items = Vec::new();
+        for node in nodes.iter().filter(|n| !n.is_null()) {
+            let pull_request = match node["__typename"].as_str() {
+                Some("Issue") => false,
+                Some("PullRequest") => true,
+                _ => continue,
+            };
+            if !string(&node["repository"]["nameWithOwner"])?.eq_ignore_ascii_case(&slug) {
+                return Err(Error::SourceChanged);
+            }
+            items.push(super::Reference {
+                number: number(node)?,
+                title: string(&node["title"])?,
+                pull_request,
+            });
+        }
+        Ok(Page {
+            items,
+            next: None,
+            account,
+        })
+    }
+
     fn viewer(&self) -> Result<String, Error> {
         let bytes = self.api(
             "graphql",
@@ -397,6 +484,36 @@ mod tests {
         let mut provider = GitHubProvider::new(&remote, Cancel::default()).unwrap();
         provider.fixture = Some(reply);
         provider
+    }
+
+    #[test]
+    fn searches_titles_and_numbers_only_in_selected_repository() {
+        let provider = fake(|_, req| {
+            let req = req.unwrap();
+            let vars = &req["variables"];
+            let mut item = json!({"__typename":"PullRequest","number":7,"title":"Test","repository":{"nameWithOwner":"Org/Project"}});
+            let viewer = json!({"login":"viewer"});
+            let data = if vars["number"] == 7 {
+                json!({"viewer":viewer,"repository":{"issueOrPullRequest":item}})
+            } else {
+                let query = vars["q"].as_str().unwrap();
+                assert!(query.starts_with("repo:org/project "));
+                if query.contains("other") {
+                    assert!(!query.contains("repo:other"));
+                    item["repository"]["nameWithOwner"] = json!("other/repo");
+                }
+                item["__typename"] = json!("Issue");
+                json!({"viewer":viewer,"search":{"nodes":[item]}})
+            };
+            Ok(json!({"data":data}).to_string().into_bytes())
+        });
+        assert!(provider.references("#7").unwrap().items[0].pull_request);
+        assert!(!provider.references("#Test").unwrap().items[0].pull_request);
+        assert_eq!(
+            provider.references("repo:other/repo").unwrap_err(),
+            Error::SourceChanged
+        );
+        assert_eq!(provider.references("#0").unwrap_err(), Error::Unavailable);
     }
 
     #[test]

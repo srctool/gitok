@@ -274,10 +274,10 @@ impl Gitok {
         Some(view)
     }
 }
-fn matches_source(remote: &RemoteEntry, source: &(String, String)) -> bool {
+pub(super) fn matches_source(remote: &RemoteEntry, source: &(String, String)) -> bool {
     remote.name == source.0 && remote.github_repository().as_ref() == Some(&source.1)
 }
-fn current(app: &Gitok, repo: &Path, source: &(String, String)) -> bool {
+pub(super) fn current(app: &Gitok, repo: &Path, source: &(String, String)) -> bool {
     app.navigation.repo().is_some_and(|path| path == repo)
         && app.settings.github_source(repo) == Some(source)
         && match &app.navigation.tab().listing {

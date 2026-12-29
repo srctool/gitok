@@ -2989,6 +2989,57 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
             && saved.commit_template(&repos.root).prefix == "#",
         format_args!("{draft:?}"),
     );
+    flow.pause(Duration::from_millis(350)).await;
+    git(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://github.com/example/guide.git",
+        ],
+    );
+    let remote = gitok_core::remotes(&repo).unwrap().remove(0);
+    let fake = PathBuf::from(env::var_os(FAKE_PROGRAMS).unwrap())
+        .with_file_name(format!("guide-gh{}", env::consts::EXE_SUFFIX));
+    let previous = flow.with(|app, _, _| {
+        let old = app.settings.github_cli().map(Path::to_owned);
+        app.settings.set_github_cli(Some(fake)).unwrap();
+        app.settings.set_github_source(&repo, &remote).unwrap();
+        old
+    });
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    for (n, action) in [(7, "Fixes"), (8, "Refs")] {
+        flow.with_window(|window, cx| {
+            view.read(cx)
+                .search_input()
+                .update(cx, |state, cx| state.replace_all("#login", window, cx))
+        });
+        let start = Instant::now();
+        while flow.with_window(|_, cx| view.read(cx).result_count()) != 2
+            && start.elapsed() < PATIENCE
+        {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        flow.with_window(|window, cx| {
+            view.update(cx, |guide, cx| {
+                if n == 8 {
+                    guide.insert_reference(n, "Closes", window, cx)
+                }
+                guide.insert_reference(n, action, window, cx);
+            })
+        });
+        flow.pause(PAUSE).await;
+    }
+    flow.with_window(|window, cx| view.update(cx, |guide, cx| guide.apply(window, cx)));
+    let draft = flow.message(&repo);
+    flow.check(
+        "GitHub search allows closing an issue but only referencing a PR",
+        draft == "ship(api,ui): 🚀 release\n\nFixes: #7\nRefs: #8",
+        format_args!("{draft:?}"),
+    );
+    flow.with(|app, _, _| app.settings.set_github_cli(previous).unwrap());
     flow.write(&repo, "");
     flow.pause(Duration::from_millis(350)).await;
     flow.open_project(&repos.root).await;

@@ -68,6 +68,15 @@ fn main() -> ExitCode {
     let program = env::current_exe().unwrap();
     match program.file_stem().and_then(|name| name.to_str()) {
         Some("git") => return pretend_to_be_git(),
+        Some("guide-gh") => {
+            let request = std::io::read_to_string(io::stdin()).unwrap();
+            if !request.contains("repo:example/guide") || request.contains("newer draft") {
+                return ExitCode::FAILURE;
+            }
+            let response = r#"{"data":{"viewer":{"login":"viewer"},"search":{"nodes":[{"__typename":"Issue","repository":{"nameWithOwner":"example/guide"},"number":7,"title":"Login failure"},{"__typename":"PullRequest","repository":{"nameWithOwner":"example/guide"},"number":8,"title":"Fix login"}]}}}"#;
+            println!("{response}");
+            return ExitCode::SUCCESS;
+        }
         Some("gh") if env::var_os("GITOK_GH_MARKER").is_some() => {
             fs::File::create_new(env::var_os("GITOK_GH_MARKER").unwrap()).unwrap();
             return ExitCode::FAILURE;
@@ -104,6 +113,11 @@ fn main() -> ExitCode {
     } else {
         fs::copy(&program, git_entry).unwrap();
     }
+    fs::copy(
+        &program,
+        root.join(format!("guide-gh{}", env::consts::EXE_SUFFIX)),
+    )
+    .unwrap();
     // Agent baru dipasang oleh skenario Settings saat jendela sudah terbuka.
     for agent in gitok_core::Agent::ALL {
         let file = format!("{}{}", agent.id(), env::consts::EXE_SUFFIX);

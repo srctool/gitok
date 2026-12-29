@@ -75,6 +75,13 @@ pub struct ChangeRequest {
 }
 
 #[derive(Clone, Debug)]
+pub struct Reference {
+    pub number: u64,
+    pub title: String,
+    pub pull_request: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct QueueEntry {
     pub number: u64,
     pub title: String,

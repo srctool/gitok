@@ -1,4 +1,5 @@
 //! The dialog owns a copy. Only an explicit apply can replace the original draft.
+mod references;
 mod template;
 use super::Gitok;
 use crate::{components::choice_with_id, settings::CommitTemplate};
@@ -134,6 +135,7 @@ pub(super) struct Guide {
     editing: bool,
     branch: String,
     ticket: Option<String>,
+    lookup: references::Lookup,
     bang: bool,
     pub(super) fields: [Entity<TextareaState>; 6],
     error: Option<String>,
@@ -168,7 +170,10 @@ impl Gitok {
             branch.label()
         };
         let owner = cx.entity().downgrade();
+        let source = self.settings.github_source(repo).cloned();
+        let cli = self.settings.github_cli().map(Path::to_owned);
         let view = cx.new(|cx: &mut Context<Guide>| {
+            let lookup = references::Lookup::new(source, cli, window, cx);
             let msg = template.parse(&original);
             let kind =
                 if original.trim().is_empty() && !template.kinds().any(|(k, _)| k == "chore") {
@@ -211,6 +216,7 @@ impl Gitok {
                 kind,
                 options,
                 editing: false,
+                lookup,
                 ticket: template.ticket(&branch),
                 branch,
                 bang: msg.bang,
@@ -462,6 +468,9 @@ impl Render for Guide {
                 ),
         );
         for (i, (label, field)) in text::FIELDS.into_iter().zip(&self.fields).enumerate() {
+            if i == 4 {
+                body = body.child(self.reference_picker(cx));
+            }
             if i == 4
                 && let Some(ticket) = self.ticket.clone()
                 && !self.fields[4]

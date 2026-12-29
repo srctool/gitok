@@ -40,3 +40,16 @@ pub(crate) const PICK_TYPE: &str = "Choose a type from the repository template."
 pub(crate) fn insert(ticket: &str) -> String {
     format!("Add Refs: {ticket}")
 }
+pub(crate) const SEARCH: &str = "Search GitHub with #number or #title";
+pub(crate) const NO_SOURCE: &str =
+    "Choose a GitHub source in Remotes or type references in the footer.";
+pub(crate) const OFFLINE: &str =
+    "Search unavailable. Type a reference such as Refs: owner/repo#123 or PROJ-42 in the footer.";
+pub(crate) const LOADING: &str = "Searching GitHub…";
+pub(crate) const EMPTY: &str = "No matches found.";
+pub(crate) const CLOSING: &str = "Fixes, Closes and Resolves close the issue when the commit reaches the default branch. Refs only links it.";
+pub(crate) const ACTIONS: [&str; 4] = ["Refs", "Fixes", "Closes", "Resolves"];
+pub(crate) fn result(pr: bool, slug: &str, n: u64, title: &str) -> String {
+    let kind = if pr { "PR" } else { "Issue" };
+    format!("{kind} · {slug}#{n} · {title}")
+}

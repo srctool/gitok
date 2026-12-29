@@ -45,6 +45,25 @@ fn github_read_only() {
         let discussion = read(provider.discussion(number, None));
         assert!(discussion.comments.account == issues.account);
     }
+    for query in ["#", "#fix"] {
+        let page = read(provider.references(query));
+        assert!(page.account == issues.account && page.items.len() <= 10);
+    }
+    for (number, pr) in [
+        issues.items.first().map(|i| (i.number, false)),
+        prs.items.first().map(|i| (i.number, true)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let page = read(provider.references(&format!("#{number}")));
+        assert!(
+            page.account == issues.account
+                && page.items.len() == 1
+                && page.items[0].number == number
+                && page.items[0].pull_request == pr
+        );
+    }
     let queue = match provider.queue(None, None) {
         Err(Error::Unavailable) => None,
         result => {

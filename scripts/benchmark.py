@@ -56,14 +56,29 @@ STAGES = {
 }
 
 
-def validate_stages(gui):
-    if "startup_stages_us" not in gui:
-        return  # Reports collected before startup instrumentation.
-    stages = gui["startup_stages_us"]
-    if (not isinstance(stages, dict) or stages.keys() != STAGES.keys()
+LAUNCH_STAGES = {
+    "launch_to_main": "Peluncuran hingga main",
+    "prepare": "Persiapan sebelum GPUI",
+    "gpui_run": "Pembuatan aplikasi hingga callback run",
+    "kit_init": "Inisialisasi gpui-kit",
+    "theme_and_shortcuts": "Tema dan pintasan",
+    "open_window": "Opsi dan pembukaan jendela hingga callback",
+}
+
+
+def validate_breakdown(stages, labels, total):
+    if (not isinstance(stages, dict) or stages.keys() != labels.keys()
             or any(type(value) is not int or value < 0 for value in stages.values())
-            or sum(stages.values()) != gui["startup_us"]):
+            or sum(stages.values()) != total):
         raise ValueError("Durasi tahap startup tidak sesuai dengan total")
+
+
+def validate_stages(gui):
+    if "startup_stages_us" in gui:
+        validate_breakdown(gui["startup_stages_us"], STAGES, gui["startup_us"])
+    if "launch_stages_us" in gui:
+        validate_breakdown(gui["launch_stages_us"], LAUNCH_STAGES,
+                           gui["startup_stages_us"]["launch_to_window"])
 
 
 def summary(paths):
@@ -74,7 +89,8 @@ def summary(paths):
         metadata = {k: v for k, v in run.items() if k not in ("timestamp", "gui", "idle")}
         gui = run["gui"]
         validate_stages(gui)
-        return metadata, gui["version"], gui["viewport"], gui["fixture"], "startup_stages_us" in gui
+        stages = ("startup_stages_us" in gui, "launch_stages_us" in gui)
+        return metadata, gui["version"], gui["viewport"], gui["fixture"], stages
 
     first = runs[0]
     for path, run in zip(paths, runs):
@@ -102,11 +118,16 @@ def summary(paths):
     row("CPU diam (%)", 1, (run["idle"]["cpu_percent"] for run in runs))
     row("RAM diam (MB)", 150, (run["idle"]["median_mb"] for run in runs))
     row("Render repo (ms)", 100, (statistics.median(g["cached_switch_us"]) / 1000 for g in gui))
-    if "startup_stages_us" in gui[0]:
-        print("\n| Tahap startup (ms) | Minimum | Median | Maksimum |")
+    for field, labels, title in [
+        ("startup_stages_us", STAGES, "Tahap startup"),
+        ("launch_stages_us", LAUNCH_STAGES, "Rincian peluncuran hingga jendela"),
+    ]:
+        if field not in gui[0]:
+            continue
+        print(f"\n| {title} (ms) | Minimum | Median | Maksimum |")
         print("| --- | ---: | ---: | ---: |")
-        for key, label in STAGES.items():
-            times = [g["startup_stages_us"][key] / 1000 for g in gui]
+        for key, label in labels.items():
+            times = [g[field][key] / 1000 for g in gui]
             cells = distribution(times)
             print(f"| {label} | {cells} |")
 

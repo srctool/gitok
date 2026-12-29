@@ -83,3 +83,26 @@ Startup total berkisar 1.059–1.839 ms dengan median 1.724 ms. Ketiga proses me
 Pemeriksaan Git dihitung sejak penjadwalan pemeriksaan sampai pembacaan proyek dimulai. Tahap proyek berakhir ketika aplikasi selesai memasang workspace pertama. Keduanya mencakup waktu penjadwalan dan penggunaan program perantara Git. Sisa waktu hingga tes mendeteksi aplikasi diam dan menggambar ulang diukur terpisah.
 
 Setiap laporan menyimpan durasi dalam mikrodetik di `gui.startup_stages_us`. Jumlah seluruh tahap harus sama dengan `gui.startup_us` untuk setiap proses. Median tiap tahap dapat berasal dari proses yang berbeda. Laporan lama tetap bisa dirangkum secara terpisah.
+
+## Peluncuran sebelum jendela di macOS
+
+Tiga proses profil release memakai kode dasar `3d5737d` dengan pencatatan tambahan di Gitok Dev. Lihat [proses pertama](macos-launch-1.json), [kedua](macos-launch-2.json) dan [ketiga](macos-launch-3.json). Untuk mengulang ringkasan, jalankan perintah berikut dari root proyek.
+
+```sh
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-launch-1.json docs/benchmarks/macos-launch-2.json docs/benchmarks/macos-launch-3.json
+```
+
+| Rincian peluncuran hingga jendela (ms) | Minimum | Median | Maksimum |
+| --- | ---: | ---: | ---: |
+| Peluncuran hingga main | 453,608 | 459,498 | 698,634 |
+| Persiapan sebelum GPUI | 0,275 | 0,284 | 0,482 |
+| Pembuatan aplikasi hingga callback run | 80,558 | 84,082 | 232,426 |
+| Inisialisasi gpui-kit | 5,226 | 5,272 | 9,509 |
+| Tema dan pintasan | 6,744 | 7,306 | 10,911 |
+| Opsi dan pembukaan jendela hingga callback | 48,492 | 51,225 | 85,461 |
+
+Durasi di `gui.launch_stages_us` merinci tahap `gui.startup_stages_us.launch_to_window`. Jumlah enam bagian harus sama dengan durasi tahap induk per proses. Pengukuran berakhir saat GPUI memanggil callback pembuatan jendela, sebelum Gitok membuat entitas aplikasi.
+
+Median peluncuran hingga callback jendela mencapai 604,295 ms. Pada ketiga proses, bagian terlama berlangsung dari pencatatan waktu di program tes hingga awal `main`. Interval ini mencakup pekerjaan program tes sebelum proses berjalan serta pemuatan executable. Untuk memisahkannya dari biaya GPUI, ukur juga peluncuran biner yang sama dengan `--version` melalui program tes dan secara langsung.
+
+Startup total berkisar 982,985–1.467,713 ms dengan median 1.039,946 ms. Hanya satu dari tiga proses berada di bawah satu detik. Cache OS tetap dipertahankan. Perbedaan dengan pengukuran sebelumnya belum membuktikan percepatan karena perubahan kali ini hanya menambahkan pencatatan waktu.

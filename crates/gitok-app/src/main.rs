@@ -29,6 +29,8 @@ use platform::{
 const USAGE: &str = "Usage: gitok [folder]";
 
 fn main() {
+    #[cfg(not(feature = "production"))]
+    app::flows::MAIN_ENTERED.get_or_init(std::time::Instant::now);
     console::attach_parent();
     let mut arguments = std::env::args_os().skip(1).peekable();
     let check = arguments.peek().and_then(|argument| Check::named(argument));
@@ -66,15 +68,23 @@ fn main() {
     // Lebih awal dari jendela, karena bertanya pada shell butuh waktu.
     gitok_core::prepare_environment();
     termination::install();
+    #[cfg(not(feature = "production"))]
+    app::flows::GPUI_STARTED.get_or_init(std::time::Instant::now);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         // Belum ada cara membuka jendela baru, jadi aplikasi tanpa jendela
         // tidak ada gunanya dibiarkan hidup di Dock.
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
+            #[cfg(not(feature = "production"))]
+            app::flows::RUN_ENTERED.get_or_init(std::time::Instant::now);
             gpui_kit::init(cx);
+            #[cfg(not(feature = "production"))]
+            app::flows::KIT_READY.get_or_init(std::time::Instant::now);
             theme::init(cx);
             shortcuts::install(cx);
+            #[cfg(not(feature = "production"))]
+            app::flows::OPEN_STARTED.get_or_init(std::time::Instant::now);
             let window = gpui_kit::open_window(window::options(cx), cx, move |window, cx| {
                 if check == Some(Check::Window) {
                     check::watch(window);

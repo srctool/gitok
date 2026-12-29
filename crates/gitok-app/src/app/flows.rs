@@ -260,6 +260,11 @@ pub(super) fn measure<T: gpui_kit::ParentElement>(element: T, index: usize) -> T
 }
 
 // Hanya kejadian pertama. Fetch dan pembacaan ulang tidak mengubah waktu startup.
+pub(crate) static MAIN_ENTERED: OnceLock<Instant> = OnceLock::new();
+pub(crate) static GPUI_STARTED: OnceLock<Instant> = OnceLock::new();
+pub(crate) static RUN_ENTERED: OnceLock<Instant> = OnceLock::new();
+pub(crate) static KIT_READY: OnceLock<Instant> = OnceLock::new();
+pub(crate) static OPEN_STARTED: OnceLock<Instant> = OnceLock::new();
 pub(crate) static WINDOW_CREATED: OnceLock<Instant> = OnceLock::new();
 pub(super) static PROBE_STARTED: OnceLock<Instant> = OnceLock::new();
 pub(super) static READ_STARTED: OnceLock<Instant> = OnceLock::new();
@@ -278,6 +283,19 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
     let read = *READ_STARTED.get().expect("project read started");
     let installed = *INSTALLED.get().expect("workspace installed");
     let offset = |event: Instant| startup.checked_sub((drawn - event).as_micros()).unwrap();
+    let main = offset(*MAIN_ENTERED.get().unwrap());
+    let gpui = offset(*GPUI_STARTED.get().unwrap());
+    let run = offset(*RUN_ENTERED.get().unwrap());
+    let kit = offset(*KIT_READY.get().unwrap());
+    let open = offset(*OPEN_STARTED.get().unwrap());
+    let launch_stages = serde_json::json!({
+        "launch_to_main": main,
+        "prepare": gpui - main,
+        "gpui_run": run - gpui,
+        "kit_init": kit - run,
+        "theme_and_shortcuts": open - kit,
+        "open_window": offset(window) - open,
+    });
     let stages = serde_json::json!({
         "launch_to_window": offset(window),
         "window_to_probe": offset(probe) - offset(window),
@@ -340,7 +358,7 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
         serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"), "viewport": format!("{size:?}"),
             "fixture": fixture, "startup_us": startup, "startup_stages_us": stages,
-            "palette_us": input,
+            "launch_stages_us": launch_stages, "palette_us": input,
             "cached_switch_us": cached, "fetch_draws_1s": frames, "idle_draws_9s": idle_frames,
         })
     );

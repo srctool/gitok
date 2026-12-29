@@ -264,6 +264,30 @@ where
     finish(output.map_err(unavailable)?)
 }
 
+/// merge-tree menulis objek Git tanpa menyentuh index atau working tree.
+/// Kode 1 berarti ada konflik, termasuk konflik tanpa entri file.
+pub(crate) fn merge_tree(
+    repo: &Path,
+    target: &str,
+    source: &str,
+) -> Result<(Vec<u8>, bool), GitError> {
+    let mut command = reader(repo);
+    command.args([
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        "-z",
+        target,
+        source,
+    ]);
+    let output = environment::hearing_signals(|| command.output()).map_err(unavailable)?;
+    if output.status.code() == Some(1) {
+        return Ok((output.stdout, true));
+    }
+    finish(output).map(|bytes| (bytes, false))
+}
+
 /// Simulasi perpindahan dua pohon memakai aturan index Git, termasuk
 /// tabrakan dengan file baru. Tidak menulis index atau working tree.
 pub(crate) fn check_tree_change(

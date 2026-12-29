@@ -216,14 +216,7 @@ fn render_row(
             let merge = button("merge", "Merge", enabled, cx).when(enabled, |this| {
                 this.on_click(move |_, window, cx| {
                     let _ = merger.update(cx, |this, cx| {
-                        this.act_here(
-                            Some(Action::Merge {
-                                source: source.clone(),
-                                into: target.clone(),
-                            }),
-                            window,
-                            cx,
-                        );
+                        this.preview_merge(source.clone(), target.clone(), window, cx);
                     });
                 })
             });

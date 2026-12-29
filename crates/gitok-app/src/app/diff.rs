@@ -1,5 +1,6 @@
 //! Panel di sebelah daftar changes yang menampilkan isi perubahan satu file.
 
+mod external;
 mod find;
 mod images;
 mod lines;
@@ -51,6 +52,16 @@ pub(super) enum Source {
     Area(Area),
     Commit(Commit),
     Compare(std::sync::Arc<gitok_core::Comparison>),
+}
+
+impl Source {
+    fn versions(&self, repo: &std::path::Path, change: &Change) -> [gitok_core::FileContent; 2] {
+        match self {
+            Source::Area(area) => gitok_core::versions(repo, *area, change),
+            Source::Compare(pair) => pair.versions(repo, change),
+            Source::Commit(commit) => gitok_core::commit_versions(repo, commit, change),
+        }
+    }
 }
 
 /// File yang diff-nya sedang dibuka, selalu milik repo terpilih.
@@ -1078,6 +1089,15 @@ impl Gitok {
                             cx,
                         )
                         .on_click(cx.listener(|app, _, _, cx| app.toggle_full_screen(cx))),
+                    )
+                    .when(
+                        opened.full_screen && !opened.change.is_submodule && opened.shown.is_some(),
+                        |bar| {
+                            bar.child(
+                                components::button("external-diff", "External Diff", true, cx)
+                                    .on_click(cx.listener(|app, _, _, cx| app.external_diff(cx))),
+                            )
+                        },
                     )
                     .children(self.review_controls(opened, cx))
                     .when(has_files, |bar| {

@@ -33,6 +33,18 @@ kata yang berubah. Gunakan **Full Screen** untuk menyembunyikan panel lain
 dalam mode **Unified** atau **Side by side**. Tekan **Esc** sekali untuk
 memulihkan panel dan sekali lagi untuk menutup pratinjau.
 
+Untuk membuka kedua versi di aplikasi lain, pilih **Settings → External Diff Tool**.
+Gitok mencari Meld (`meld`), KDiff3 (`kdiff3`), atau VS Code (`code --diff`) di PATH.
+**Choose executable…** menerima program lain yang bisa membuka dua path file.
+Pilih **External Diff** di **Full Screen**. Aplikasi menerima salinan lengkap
+versi sebelum lalu sesudah, termasuk spasi yang disembunyikan di Gitok.
+Misalnya, untuk perubahan yang belum di-stage, urutannya adalah versi di
+staging lalu versi di working tree.
+
+Setiap sisi dibatasi 16 MiB. Sisi yang belum ada atau sudah dihapus diwakili
+file kosong. Mengedit salinan tidak mengubah proyek atau staging. Gitok
+membersihkan salinan sementara ketika jendela Gitok ditutup.
+
 Untuk memilih sebagian baris dalam satu bagian diff, buka **Lines…**.
 Klik baris atau pakai **↑/↓** dan **Enter** atau **Space**. Untuk mengganti
 teks, pilih baris lama (`-`) dan baris baru (`+`). **In commit** menandai
@@ -227,6 +239,18 @@ Sisakan setidaknya satu commit. Gitok mendukung rentang tanpa merge dari
 peringatan publikasi karena pemeriksaan memakai referensi remote lokal.
 Koordinasikan dengan tim sebelum menulis ulang riwayat bersama.
 
+Di **Branches**, klik **Merge** atau pilih **Merge into current branch** dari
+menu klik kanan. Pratinjau menunjukkan commit sumber dan tujuan, jumlah
+commit yang berbeda, file yang akan berubah, serta kemungkinan konflik.
+Gitok membandingkan commit tanpa mengubah working tree atau staging.
+Untuk riwayat yang bercabang, Git perlu mendukung `merge-tree --write-tree`.
+Perubahan lokal dan pengaturan Git masih bisa memengaruhi hasil merge.
+
+Pilih **Refresh** untuk menghitung ulang. Saat Anda menyetujui merge, Gitok
+memeriksa kedua branch lagi. Jika salah satunya berubah, tinjau hasil baru
+sebelum menyetujui ulang. Jika branch berubah saat menunggu antrean, Gitok
+menghentikan operasi. Buka kembali **Merge** untuk melihat pratinjau terbaru.
+
 Jika Git berhenti karena konflik, pilih **Resolve…** di pesan untuk membuka
 file pertama di repo asal. Untuk file lain, pilih file di **Changes**.
 Periksa kedua versi, sunting hasilnya dan tinjau diff sebelum
@@ -406,6 +430,15 @@ dapat menentukan pasangan branch GitHub yang berbeda di repo yang sama
 atau fork bernama sama. Tinjau sumber dan tujuan sebelum membuka browser.
 Periksa hasil perbandingan dan kirim PR di GitHub. Memilih sumber Issues
 di tab Remotes tidak mengubah tujuan Push.
+
+## Browse files
+
+Di **History**, pilih commit lalu klik **Browse files…**. Buka folder dan file
+untuk melihat versi pada commit itu. **Diff with working tree** menampilkan
+perubahan yang dilacak Git pada path yang sama, termasuk perubahan yang belum
+di-stage. **Show file** kembali ke isi commit. Tidak ada checkout atau perubahan
+staging. Pratinjau dibatasi pada teks UTF-8 hingga 512 KiB. Submodule ditampilkan
+sebagai penunjuk commit.
 
 ## Daily Summary
 

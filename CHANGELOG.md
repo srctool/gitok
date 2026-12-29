@@ -10,6 +10,13 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- **Merge preview** di Branches menampilkan file yang akan berubah dan
+  kemungkinan konflik. Jika branch berubah saat ditinjau, Gitok meminta
+  persetujuan ulang sebelum merge.
+- **External Diff** membuka salinan kedua versi file dari **Full Screen**.
+  Pilih aplikasi pembanding di **Settings → External Diff Tool**.
+- **Browse files…** di History membuka folder dan file pada commit pilihan
+  serta membandingkannya dengan working tree tanpa checkout.
 - **Daily Summary** membuat draf Markdown lokal dari commit hari ini dan
   perubahan terbuka di repo pilihan. Pengguna bisa mengedit dan menyalinnya
   atau meminta agent menyusun ulang teks yang sudah ditinjau.

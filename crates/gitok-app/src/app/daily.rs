@@ -81,6 +81,10 @@ impl Gitok {
 }
 
 impl Daily {
+    pub(super) fn markdown(&self, cx: &gpui_kit::App) -> ClipboardItem {
+        ClipboardItem::new_string(self.draft.read(cx).value().to_string())
+    }
+
     pub(super) fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.task.is_some() || self.id.is_none() {
             return;
@@ -177,8 +181,7 @@ impl Render for Daily {
             actions = actions.child(
                 primary_button("copy-daily", "Copy Markdown", idle, cx).when(idle, |b| {
                     b.on_click(cx.listener(|v, _, _, cx| {
-                        let text = v.draft.read(cx).value().to_string();
-                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        cx.write_to_clipboard(v.markdown(cx));
                         v.notice = Some("Markdown copied".into());
                         cx.notify();
                     }))

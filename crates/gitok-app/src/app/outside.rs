@@ -22,6 +22,7 @@ pub(super) struct Outside {
     terminals: Vec<&'static Program>,
     editors: Vec<&'static Program>,
     search: Task<()>,
+    pub(super) comparisons: Vec<tempfile::TempDir>,
 }
 
 impl Outside {
@@ -30,6 +31,7 @@ impl Outside {
             terminals: Vec::new(),
             editors: Vec::new(),
             search: Task::ready(()),
+            comparisons: Vec::new(),
         }
     }
 

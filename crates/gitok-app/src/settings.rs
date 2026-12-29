@@ -14,6 +14,15 @@ use crate::{platform::programs::Kind, storage};
 
 const FILE: &str = "settings.json";
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DiffTool {
+    Meld,
+    KDiff3,
+    VsCode,
+    Custom(PathBuf),
+}
+
 /// Pilihan jeda Auto Fetch, dalam menit.
 pub(crate) const AUTO_FETCH: [u64; 3] = [5, 15, 60];
 
@@ -174,6 +183,7 @@ struct Content {
     /// Pengenal programnya. `None` berarti yang pertama ditemukan.
     terminal: Option<String>,
     editor: Option<String>,
+    diff_tool: Option<DiffTool>,
     /// [`Pull`] sebagai teks; nilai lain berarti [`Pull::Git`].
     pull: Option<String>,
     /// Program git pilihan pengguna; `None` berarti yang pertama di PATH.
@@ -477,6 +487,17 @@ impl Settings {
         })
     }
 
+    pub(crate) fn diff_tool(&self) -> Option<&DiffTool> {
+        self.content.diff_tool.as_ref()
+    }
+
+    pub(crate) fn set_diff_tool(&mut self, tool: Option<DiffTool>) -> Result<(), String> {
+        self.save(Content {
+            diff_tool: tool,
+            ..self.content.clone()
+        })
+    }
+
     /// Pengenal terminal atau editor pilihan pengguna.
     pub(crate) fn program(&self, kind: Kind) -> Option<&str> {
         match kind {
@@ -736,6 +757,15 @@ mod tests {
         for reopens_last in [false, true] {
             settings.set_reopen_last(reopens_last).unwrap();
             assert_eq!(load(&folder).0.reopens_last(), reopens_last);
+        }
+        assert_eq!(settings.diff_tool(), None);
+        for tool in [
+            Some(DiffTool::VsCode),
+            Some(DiffTool::Custom(folder.join("my tool"))),
+            None,
+        ] {
+            settings.set_diff_tool(tool.clone()).unwrap();
+            assert_eq!(load(&folder).0.diff_tool(), tool.as_ref());
         }
         for (kind, id) in [(Kind::Terminal, "kitty"), (Kind::Editor, "zed")] {
             assert_eq!(settings.program(kind), None);

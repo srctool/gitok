@@ -286,3 +286,72 @@ fn merge_refuses_when_the_active_branch_has_changed() {
     assert_eq!(git(repo, &["symbolic-ref", "--short", "HEAD"]), "other");
     assert!(!repo.join("b.txt").exists(), "nothing was merged");
 }
+
+#[test]
+fn prediction_leaves_local_changes_and_index_intact_and_rejects_moving_tips() {
+    let dir = repository(&[("a", b"base\n"), ("b", b"base\n")]);
+    let repo = dir.path();
+    git(repo, &["switch", "-c", "topic"]);
+    save(repo, "a", "topic\n");
+    git(repo, &["switch", "main"]);
+    let source = entry(repo, "topic");
+    let preview = || gitok_core::preview_merge(repo, &source, "main").unwrap();
+    let clean = preview();
+    assert!(!clean.has_conflicts);
+    assert_eq!((clean.incoming, clean.local), (1, 0));
+    assert_eq!(clean.changed, [Path::new("a")]);
+    git(repo, &["branch", "-f", "topic", "main"]);
+    assert!(gitok_core::merge_reviewed(repo, &source, "main", &clean.tips).is_err());
+    git(repo, &["branch", "-f", "topic", &clean.tips[1]]);
+    save(repo, "a", "main\n");
+    assert!(gitok_core::merge_reviewed(repo, &source, "main", &clean.tips).is_err());
+    write(repo, "b", "staged\n");
+    git(repo, &["add", "b"]);
+    write(repo, "b", "local\n");
+    let state = || {
+        [
+            git(repo, &["rev-parse", "HEAD"]),
+            git(repo, &["write-tree"]),
+            git(repo, &["diff"]),
+        ]
+    };
+    let before = state();
+    let conflict = preview();
+    assert!(conflict.has_conflicts);
+    assert_eq!((conflict.incoming, conflict.local), (1, 1));
+    assert_eq!(conflict.conflicts, [Path::new("a")]);
+    assert_eq!(before, state());
+    assert_eq!(std::fs::read(repo.join("a")).unwrap(), b"main\n");
+    assert!(!repo.join(".git/MERGE_HEAD").exists());
+}
+
+#[test]
+fn preview_distinguishes_remote_from_same_named_local_branch_and_tag() {
+    let dir = repository(&[("initial", b"one")]);
+    let repo = dir.path();
+    git(repo, &["branch", "origin/topic"]);
+    git(repo, &["tag", "origin/topic"]);
+    git(repo, &["switch", "-c", "incoming"]);
+    save(repo, "from remote.txt", "two\n");
+    let tip = git(repo, &["rev-parse", "HEAD"]);
+    git(repo, &["update-ref", "refs/remotes/origin/topic", &tip]);
+    git(repo, &["switch", "main"]);
+    save(repo, "local.txt", "local\n");
+    let source = branches(repo)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.is_remote && b.name == "origin/topic")
+        .unwrap();
+    let preview = gitok_core::preview_merge(repo, &source, "main").unwrap();
+    assert_eq!(preview.tips[1], tip);
+    assert_eq!(preview.changed, [Path::new("from remote.txt")]);
+    assert!(!preview.has_conflicts);
+    assert_eq!(
+        gitok_core::merge_reviewed(repo, &source, "main", &preview.tips).unwrap(),
+        Merged::Committed
+    );
+    assert_eq!(git(repo, &["rev-parse", "HEAD^2"]), tip);
+    let done = gitok_core::preview_merge(repo, &source, "main").unwrap();
+    assert_eq!(done.incoming, 0);
+    assert!(done.changed.is_empty());
+}

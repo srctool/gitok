@@ -50,7 +50,6 @@ const SLOW_GIT: &str = "GITOK_SLOW_GIT";
 /// Berisi lama jeda, kode keluar, dan jawaban agent tiruan.
 const FAKE_AGENT: &str = "GITOK_FAKE_AGENT";
 /// Awal nama file tempat terminal dan editor tiruan mencatat yang diterimanya.
-#[cfg(not(target_os = "macos"))]
 const FAKE_PROGRAMS: &str = "GITOK_FAKE_PROGRAMS";
 /// Cukup lama untuk berpindah selagi git berjalan, juga di komputer yang sibuk.
 const SLOW: Duration = Duration::from_secs(2);
@@ -89,6 +88,19 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_EXTERNAL_DIFF").is_some() {
+            external_diff(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_MERGE_PREVIEW").is_some() {
+            moving_merge(&mut flow, &repos).await;
+            branching(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_BROWSE").is_some() {
+            browse_commit(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_WORKSPACE_SYNC").is_some() {
             workspace_sync(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -124,6 +136,8 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         keyboard_commit(&mut flow, &repos).await;
         word_changes(&mut flow, &repos).await;
+        external_diff(&mut flow, &repos).await;
+        browse_commit(&mut flow, &repos).await;
         compare_revisions(&mut flow, &repos).await;
         dragging_files(&mut flow, &repos).await;
         file_history(&mut flow, &repos).await;
@@ -164,6 +178,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         dropping(&mut flow, &repos).await;
         switching_projects(&mut flow, &repos).await;
         rewrite(&mut flow, &repos).await;
+        moving_merge(&mut flow, &repos).await;
         branching(&mut flow, &repos).await;
         checkout_commit(&mut flow, &repos.root).await;
         create_projects(&mut flow, &repos).await;
@@ -2342,16 +2357,7 @@ async fn agent_worktree(flow: &mut Flow<'_>, repos: &Repos) {
         .into_iter()
         .find(|b| b.name == "task")
         .unwrap();
-    flow.with(|this, window, cx| {
-        this.act_here(
-            Some(Action::Merge {
-                source,
-                into: "main".into(),
-            }),
-            window,
-            cx,
-        )
-    });
+    confirm_merge(flow, source, false).await;
     flow.idle().await;
     flow.check(
         "reviewed agent changes can be committed and merged",
@@ -3341,6 +3347,126 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
 
 /// Pratinjau tidak mengubah apa pun. Hook induk menolak commit setelah
 /// push anak berhasil. Rencana baru tidak boleh mengirim ulang anak.
+async fn external_diff(flow: &mut Flow<'_>, repos: &Repos) {
+    use crate::settings::DiffTool;
+    let repo = repos.beside("external-diff");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    let name = "two words.txt";
+    save(&repo, name, "committed\n");
+    fs::write(repo.join(name), "index\n").unwrap();
+    git(&repo, &["add", "."]);
+    fs::write(repo.join(name), "working\n").unwrap();
+    flow.open_project(&repo).await;
+    flow.open_file(Path::new(name));
+    flow.until("the external diff source", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| !f.parts.is_empty())
+    })
+    .await;
+    let log = PathBuf::from(env::var_os(FAKE_PROGRAMS).unwrap()).with_extension("gitok-test-diff");
+    let fake = log
+        .parent()
+        .unwrap()
+        .join("bin")
+        .join(format!("gitok-test-diff{}", env::consts::EXE_SUFFIX));
+    let previous = flow.with(|app, _, cx| {
+        let previous = app.settings.diff_tool().cloned();
+        app.settings.set_diff_tool(None).unwrap();
+        app.toggle_full_screen(cx);
+        app.external_diff(cx);
+        previous
+    });
+    let error = flow.error();
+    flow.check(
+        "unconfigured diff explains where to select a tool",
+        error.contains("Settings"),
+        error,
+    );
+    flow.with(|app, _, cx| {
+        app.settings
+            .set_diff_tool(Some(DiffTool::Custom(fake)))
+            .unwrap();
+        app.external_diff(cx);
+    });
+    flow.until("external diff tool", |app| {
+        !app.outside.comparisons.is_empty() || app.notice.is_some()
+    })
+    .await;
+    let received = fs::read_to_string(&log).unwrap_or_default();
+    let args = received
+        .lines()
+        .skip(1)
+        .map(PathBuf::from)
+        .collect::<Vec<_>>();
+    let good = matches!(args.as_slice(),[a,b] if a.ends_with("Before/two words.txt") && b.ends_with("After/two words.txt") &&
+        fs::read_to_string(a).unwrap()=="index\n" && fs::read_to_string(b).unwrap()=="working\n");
+    let error = flow.error();
+    flow.check(
+        "external diff receives the index then working tree as separate copies",
+        good && error.is_empty(),
+        format_args!("{received:?} {error}"),
+    );
+    if good {
+        fs::write(&args[1], "edited copy").unwrap();
+        flow.check(
+            "editing a copy preserves the working tree and index",
+            fs::read_to_string(repo.join(name)).unwrap() == "working\n"
+                && git(&repo, &["show", ":two words.txt"]) == "index",
+            "source changed",
+        );
+    }
+    flow.with(|app, _, cx| {
+        app.settings.set_diff_tool(previous).unwrap();
+        app.toggle_full_screen(cx);
+    });
+    flow.open_project(&repos.root).await;
+}
+
+async fn browse_commit(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("browse-test");
+    fs::create_dir_all(repo.join("docs")).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "docs/a.txt", "original\n");
+    fs::write(repo.join("docs/a.txt"), "local\n").unwrap();
+    let view = flow.with(|_, w, cx| super::browse::open(repo.clone(), head(&repo), w, cx).unwrap());
+    for step in 0..4 {
+        let start = Instant::now();
+        while flow.with_window(|_, cx| view.read(cx).task.is_some()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        if step >= 2 {
+            let text = flow.with_window(|_, cx| view.read(cx).text.clone().unwrap_or_default());
+            if step == 2 {
+                flow.check(
+                    "browse shows committed content",
+                    text == "original\n",
+                    "unexpected blob",
+                );
+            } else {
+                flow.check(
+                    "browse compares against working tree",
+                    text.contains("-original") && text.contains("+local"),
+                    "unexpected diff",
+                );
+            }
+        }
+        flow.with_window(|w, cx| {
+            view.update(cx, |v, cx| match step {
+                0 | 1 => v.select(0, w, cx),
+                2 => v.toggle(w, cx),
+                _ => {
+                    w.close_dialog(cx);
+                }
+            })
+        });
+    }
+}
+
 async fn daily_summary(flow: &mut Flow<'_>) {
     flow.agent_answers(Duration::ZERO, 0, "Standup rewritten");
     let runs = flow.agent_runs();
@@ -3366,6 +3492,12 @@ async fn daily_summary(flow: &mut Flow<'_>) {
         }
         flow.draw();
         let text = flow.with_window(|_, cx| view.read(cx).draft.read(cx).value().to_string());
+        let copied = flow.with_window(|_, cx| view.read(cx).markdown(cx).text());
+        flow.check(
+            "Copy Markdown uses the current draft",
+            copied.as_ref() == Some(&text),
+            "clipboard item differs",
+        );
         if rewrite {
             let sent = fs::read_to_string(flow.agent.with_extension("input")).unwrap_or_default();
             flow.check(
@@ -4938,6 +5070,88 @@ fn has_branch(this: &Gitok, name: &str) -> bool {
     )
 }
 
+async fn moving_merge(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("moving-merge");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "file.txt", "base\n");
+    git(&repo, &["switch", "-c", "feature"]);
+    save(&repo, "file.txt", "incoming\n");
+    let incoming = head(&repo);
+    git(&repo, &["switch", "main"]);
+    save(&repo, "file.txt", "current\n");
+    git(&repo, &["branch", "-f", "feature", "main"]);
+    flow.open_project(&repo).await;
+    let source = gitok_core::branches(&repo)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.name == "feature")
+        .unwrap();
+    let view = flow.with(|app, w, cx| app.preview_merge(source, "main".into(), w, cx).unwrap());
+    for step in 0..3 {
+        if step != 0 {
+            if step == 1 {
+                git(&repo, &["branch", "-f", "feature", &incoming]);
+            } else {
+                save(&repo, "other.txt", "later\n");
+            }
+            view.update_in(flow.cx, |v, w, cx| v.check(true, w, cx))
+                .unwrap();
+        }
+        let start = Instant::now();
+        while flow.with_window(|_, cx| view.read(cx).task.is_some()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let current = flow.with_window(|w, cx| {
+            let active = w.has_active_dialog(cx);
+            let v = view.read(cx);
+            active
+                && v.preview.as_ref().is_some_and(|p| {
+                    p.has_conflicts == (step != 0)
+                        && p.tips[0] == head(&repo)
+                        && p.tips[1] == git(&repo, &["rev-parse", "feature"])
+                })
+                && (step == 0 || v.note.is_some())
+        });
+        flow.check(
+            "changed merge tips require a new approval",
+            current
+                && !repo.join(".git/MERGE_HEAD").exists()
+                && git(&repo, &["status", "--porcelain"]).is_empty(),
+            format_args!("step {step}"),
+        );
+    }
+    flow.press("escape");
+    flow.open_project(&repos.root).await;
+}
+
+async fn confirm_merge(flow: &mut Flow<'_>, source: gitok_core::BranchEntry, conflicts: bool) {
+    let view = flow.with(|app, w, cx| app.preview_merge(source, "main".into(), w, cx).unwrap());
+    for approve in [false, true] {
+        if approve {
+            view.update_in(flow.cx, |v, w, cx| v.check(true, w, cx))
+                .unwrap();
+        }
+        let start = Instant::now();
+        while flow.with_window(|_, cx| view.read(cx).task.is_some()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        if !approve {
+            flow.draw();
+            let (predicted, note) = flow.with_window(|_, cx| {
+                let v = view.read(cx);
+                (v.preview.as_ref().map(|p| p.has_conflicts), v.note.clone())
+            });
+            flow.check(
+                "merge preview predicts the conflict state before approval",
+                predicted == Some(conflicts),
+                format_args!("{predicted:?} {note:?}"),
+            );
+        }
+    }
+}
+
 /// Mengganti nama, menggabungkan, dan menghapus branch, dari halaman Branches.
 async fn branching(flow: &mut Flow<'_>, repos: &Repos) {
     let root = &repos.root;
@@ -5007,16 +5221,7 @@ async fn branching(flow: &mut Flow<'_>, repos: &Repos) {
     let Some(merged_branch) = find(flow, "topic-new") else {
         check::fail("the renamed branch was not listed");
     };
-    flow.with(|this, window, cx| {
-        this.act_here(
-            Some(Action::Merge {
-                source: merged_branch,
-                into: "main".into(),
-            }),
-            window,
-            cx,
-        );
-    });
+    confirm_merge(flow, merged_branch, false).await;
     // Pesan hanya tampil empat detik. Baca segera setelah merge, sebelum
     // menunggu semua submodule dibaca ulang.
     flow.until("the merge to finish", |this| this.operations.is_idle())
@@ -5157,16 +5362,7 @@ async fn branching(flow: &mut Flow<'_>, repos: &Repos) {
     let Some(conflicting_branch) = find(flow, "conflicting") else {
         check::fail("the conflicting branch was not listed");
     };
-    flow.with(|this, window, cx| {
-        this.act_here(
-            Some(Action::Merge {
-                source: conflicting_branch,
-                into: "main".into(),
-            }),
-            window,
-            cx,
-        );
-    });
+    confirm_merge(flow, conflicting_branch, true).await;
     flow.idle().await;
     let error = flow.error();
     let draft = flow.message(root);
@@ -5175,6 +5371,28 @@ async fn branching(flow: &mut Flow<'_>, repos: &Repos) {
         error.contains("both branches") && draft.contains("conflicting"),
         format_args!("error {error:?}, draft {draft:?}"),
     );
+    flow.draw();
+    flow.click_control(RESOLVE_CONFLICT);
+    let opened = flow.with(|app, _, _| {
+        app.resolver
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .is_some()
+            && app
+                .navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|file| file.change.path == Path::new("topic.txt"))
+    });
+    flow.check(
+        "Resolve opens the actual conflict after the predicted merge",
+        opened,
+        "resolver missing or wrong path",
+    );
+    if opened {
+        flow.press("escape");
+    }
     fs::write(root.join("topic.txt"), "merged\n").expect("topic file");
     git(root, &["add", "--", "topic.txt"]);
     // Konfliknya dibereskan di luar Gitok, jadi statusnya dibaca ulang dulu.

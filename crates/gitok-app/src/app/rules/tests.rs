@@ -309,6 +309,7 @@ fn merging_needs_a_branch_other_than_this_one() {
     };
     let action = Action::Merge {
         source: current,
+        tips: Default::default(),
         into: "main".into(),
     };
     assert_eq!(alone(&clean(), &action), Some(CURRENT_BRANCH));

@@ -83,6 +83,7 @@ pub(super) enum Action {
         source: BranchEntry,
         /// Branch saat ini ketika diminta; dicek ulang sebelum menggabungkan.
         into: String,
+        tips: [String; 2],
     },
     /// Ambil isi submodule untuk pertama kali.
     Initialize(RepoNode),
@@ -408,8 +409,8 @@ impl Action {
             Self::CreateBranch(name) => gitok_core::create_branch(repo, name),
             Self::RenameBranch { branch, to } => gitok_core::rename_branch(repo, branch, to),
             Self::DeleteBranch(branch) => gitok_core::delete_branch(repo, branch),
-            Self::Merge { source, into } => {
-                return gitok_core::merge(repo, source, into).map(Outcome::from);
+            Self::Merge { source, into, tips } => {
+                return gitok_core::merge_reviewed(repo, source, into, tips).map(Outcome::from);
             }
             Self::Initialize(submodule) => submodule.initialize(),
             Self::UpdateSubmodule { parent, path } => gitok_core::update_submodule(parent, path),
@@ -677,10 +678,10 @@ impl Job {
             (Action::DeleteBranch(branch), Outcome::Done) => {
                 format!("Deleted branch {}", branch.name)
             }
-            (Action::Merge { source, into }, Outcome::Merge(Merged::Committed)) => {
+            (Action::Merge { source, into, .. }, Outcome::Merge(Merged::Committed)) => {
                 format!("Merged {} into {into}", source.name)
             }
-            (Action::Merge { source, into }, Outcome::Merge(Merged::FastForward)) => {
+            (Action::Merge { source, into, .. }, Outcome::Merge(Merged::FastForward)) => {
                 format!("Fast-forwarded {into} to {}", source.name)
             }
             (Action::Merge { source, .. }, Outcome::Merge(Merged::Unchanged)) => {

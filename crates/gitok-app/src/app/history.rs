@@ -358,6 +358,8 @@ impl Gitok {
     fn commit_buttons(&self, commit: &Commit, cx: &Context<Self>) -> Option<Div> {
         let repo = self.navigation.repo()?.clone();
         let oid = commit.oid.clone();
+        let browse_repo = repo.clone();
+        let browse_oid = oid.clone();
         let blocked = self.refusal_of(&repo, &self.checkout_action(&oid)?);
         let checkout = button("checkout", "Check out…", blocked.is_none(), cx).when(
             blocked.is_none(),
@@ -376,6 +378,18 @@ impl Gitok {
                 .flex_wrap()
                 .justify_end()
                 .gap_1()
+                .child(
+                    button("browse-commit", "Browse files…", true, cx).on_click(cx.listener(
+                        move |_, _, window, cx| {
+                            super::browse::open(
+                                browse_repo.clone(),
+                                browse_oid.clone(),
+                                window,
+                                cx,
+                            );
+                        },
+                    )),
+                )
                 .child(hint(
                     checkout,
                     blocked.unwrap_or("Check out this commit with a detached HEAD"),

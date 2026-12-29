@@ -147,14 +147,7 @@ impl Target {
                         cx,
                         "Merge into current branch",
                         move |app, window, cx| {
-                            app.act_here(
-                                Some(Action::Merge {
-                                    source: source.clone(),
-                                    into: into.clone(),
-                                }),
-                                window,
-                                cx,
-                            );
+                            app.preview_merge(source.clone(), into.clone(), window, cx);
                         },
                     ));
                 }

@@ -7,6 +7,8 @@
 mod agent;
 mod agent_worktree;
 mod branches;
+mod browse;
+pub use browse::{TreeEntry, TreeKind, browse_blob, browse_diff, browse_tree};
 mod cancel;
 mod compare;
 mod daily;
@@ -49,8 +51,8 @@ mod worktree;
 pub use agent::{Agent, AgentError};
 pub use agent_worktree::edit_worktree_file;
 pub use branches::{
-    BranchEntry, Merged, branches, checkout_commit, create_branch, delete_branch, merge,
-    rename_branch, switch,
+    BranchEntry, MergePreview, Merged, branches, checkout_commit, create_branch, delete_branch,
+    merge, merge_reviewed, preview_merge, rename_branch, switch,
 };
 pub use cancel::Cancel;
 pub use compare::{ChangeFilter, Comparison, PointerComparison};

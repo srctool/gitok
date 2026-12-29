@@ -27,8 +27,12 @@ const REAL_GIT: &str = "GITOK_REAL_GIT";
 const SLOW_GIT: &str = "GITOK_SLOW_GIT";
 const FAKE_AGENT: &str = "GITOK_FAKE_AGENT";
 const FAKE_PROGRAMS: &str = "GITOK_FAKE_PROGRAMS";
-/// Terminal dan editor tiruan. macOS mencari aplikasi, bukan program di PATH.
-const PROGRAMS: [&str; 2] = [if cfg!(windows) { "wt" } else { "kitty" }, "zed"];
+/// Terminal, editor dan pembanding tiruan dengan log masing-masing.
+const PROGRAMS: [&str; 3] = [
+    if cfg!(windows) { "wt" } else { "kitty" },
+    "zed",
+    "gitok-test-diff",
+];
 
 /// Tempat aplikasi mencari folder pengaturan pengguna.
 const SETTINGS: &str = if cfg!(target_os = "macos") {

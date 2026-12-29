@@ -21,7 +21,7 @@ use crate::{
         programs::{Kind, Program},
         shortcuts,
     },
-    settings::{AUTO_FETCH, Appearance, FontSize, Pull, Scheme},
+    settings::{AUTO_FETCH, Appearance, DiffTool, FontSize, Pull, Scheme},
     theme,
 };
 
@@ -380,6 +380,11 @@ impl Gitok {
             .child(self.render_motion(cx))
             .child(section("Open repositories in", cx))
             .children(Kind::ALL.map(|kind| self.render_programs(kind, cx)))
+            .child(
+                div()
+                    .id("external-diff-settings")
+                    .child(self.render_diff_tool(cx)),
+            )
             .child(section("Auto Commit and code review", cx))
             .child(self.render_agents(preferences, cx))
             .child(
@@ -513,6 +518,83 @@ impl Gitok {
             None => "None of the programs that Gitok knows was found on this computer.".into(),
         };
         setting(title, description, choices, effect, cx).into_any_element()
+    }
+
+    fn choose_diff_tool(&mut self, tool: Option<DiffTool>, cx: &mut Context<Self>) {
+        self.notice = self.settings.set_diff_tool(tool).err().map(Notice::from);
+        cx.notify();
+    }
+
+    fn pick_diff_tool(&mut self, cx: &mut Context<Self>) {
+        let choice = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose a diff executable".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let result = choice.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.preferences.is_none() {
+                    return;
+                }
+                match result {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            this.choose_diff_tool(Some(DiffTool::Custom(path)), cx);
+                        }
+                    }
+                    Ok(Err(error)) => {
+                        this.notice = Some(Notice::from(error.to_string()));
+                        cx.notify();
+                    }
+                    _ => (),
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn render_diff_tool(&self, cx: &mut Context<Self>) -> Div {
+        let selected = self.settings.diff_tool();
+        let mut choices = [
+            ("Off", None),
+            ("Meld", Some(DiffTool::Meld)),
+            ("KDiff3", Some(DiffTool::KDiff3)),
+            ("VS Code", Some(DiffTool::VsCode)),
+        ]
+        .into_iter()
+        .map(|(label, tool)| {
+            choice(label, selected == tool.as_ref(), cx)
+                .on_click(cx.listener(move |app, _, _, cx| app.choose_diff_tool(tool.clone(), cx)))
+        })
+        .collect::<Vec<_>>();
+        choices.push(
+            choice(
+                "Choose executable…",
+                matches!(selected, Some(DiffTool::Custom(_))),
+                cx,
+            )
+            .on_click(cx.listener(|app, _, _, cx| app.pick_diff_tool(cx))),
+        );
+        let effect = match selected {
+            Some(DiffTool::Custom(path)) => format!(
+                "{} receives two temporary files, before then after.",
+                path.display()
+            ),
+            Some(_) => {
+                "Use External Diff in Full Screen to open temporary copies, before then after."
+                    .into()
+            }
+            None => "Select a tool to compare temporary copies from Full Screen.".into(),
+        };
+        setting(
+            "External Diff Tool",
+            "Edits in the tool do not change your project.",
+            choices,
+            effect,
+            cx,
+        )
     }
 
     fn render_auto_fetch(&self, cx: &mut Context<Self>) -> impl IntoElement {

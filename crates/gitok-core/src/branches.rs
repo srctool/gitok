@@ -204,6 +204,109 @@ pub fn delete_branch(repo: &Path, branch: &BranchEntry) -> Result<(), GitError> 
     git::write(repo, ["branch", "--delete", &branch.name], Vec::new())
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergePreview {
+    /// Commit tujuan, lalu commit sumber.
+    pub tips: [String; 2],
+    pub incoming: u32,
+    pub local: u32,
+    pub conflicts: Vec<PathBuf>,
+    pub has_conflicts: bool,
+    pub changed: Vec<PathBuf>,
+}
+
+fn merge_ref(source: &BranchEntry) -> String {
+    let namespace = if source.is_remote { "remotes" } else { "heads" };
+    format!("refs/{namespace}/{}", source.name)
+}
+
+fn merge_tips(repo: &Path, source: &BranchEntry, into: &str) -> Result<[String; 2], GitError> {
+    ongoing::refuse(repo)?;
+    let now = Branch::read(repo)?;
+    if now.head != Head::Branch(into.to_owned()) {
+        return Err(GitError::Failed(format!(
+            "This repository is on {} now, not {into}, so nothing was merged.",
+            now.label()
+        )));
+    }
+    let target = now.oid.ok_or_else(|| {
+        GitError::Failed("Create the first commit before previewing a merge.".into())
+    })?;
+    let output = git::read(repo, ["show-ref", "--verify", "--hash", &merge_ref(source)])?;
+    let tip = String::from_utf8_lossy(&output).trim().to_owned();
+    crate::file_history::check_oid(&tip)?;
+    Ok([target, tip])
+}
+
+/// Simulasikan dua commit yang tetap, termasuk bila branch berubah selama proses.
+pub fn preview_merge(
+    repo: &Path,
+    source: &BranchEntry,
+    into: &str,
+) -> Result<MergePreview, GitError> {
+    let tips = merge_tips(repo, source, into)?;
+    let counts = crate::workspace::drift(repo, &tips[0], &tips[1])
+        .ok_or_else(|| GitError::Failed("Could not compare the branch histories.".into()))?;
+    // Untuk dua riwayat yang segaris, pohon hasil sudah tersedia.
+    let (tree, conflicts, has_conflicts) = if counts.ahead == 0 {
+        (tips[0].clone(), Vec::new(), false)
+    } else if counts.behind == 0 {
+        (tips[1].clone(), Vec::new(), false)
+    } else {
+        let (raw, has_conflicts) = git::merge_tree(repo, &tips[0], &tips[1])?;
+        let mut fields = raw.split(|b| *b == 0);
+        let tree = String::from_utf8_lossy(fields.next().unwrap_or_default()).into_owned();
+        crate::file_history::check_oid(&tree)?;
+        let conflicts = fields
+            .take_while(|v| !v.is_empty())
+            .map(path_from_bytes)
+            .collect();
+        (tree, conflicts, has_conflicts)
+    };
+    let diff = git::read(
+        repo,
+        [
+            "diff-tree",
+            "--no-commit-id",
+            "--no-renames",
+            "--name-only",
+            "-r",
+            "-z",
+            &tips[0],
+            &tree,
+            "--",
+        ],
+    )?;
+    let changed = diff
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(path_from_bytes)
+        .collect();
+    Ok(MergePreview {
+        tips,
+        incoming: counts.ahead,
+        local: counts.behind,
+        conflicts,
+        has_conflicts,
+        changed,
+    })
+}
+
+/// Periksa sekali lagi saat keluar dari antrean, sebelum Git mengubah repo.
+pub fn merge_reviewed(
+    repo: &Path,
+    source: &BranchEntry,
+    into: &str,
+    tips: &[String; 2],
+) -> Result<Merged, GitError> {
+    if &merge_tips(repo, source, into)? != tips {
+        return Err(GitError::Failed(
+            "A branch changed while waiting. Preview the merge again.".into(),
+        ));
+    }
+    run_merge(repo, &merge_ref(source), Some(&tips[0]))
+}
+
 /// Gabungkan `source` ke branch aktif, yang harus masih `into`. Tidak bisa
 /// dimulai bila ada operasi Git lain yang belum selesai.
 pub fn merge(repo: &Path, source: &BranchEntry, into: &str) -> Result<Merged, GitError> {
@@ -215,13 +318,16 @@ pub fn merge(repo: &Path, source: &BranchEntry, into: &str) -> Result<Merged, Gi
             now.label()
         )));
     }
-    let before = now.oid;
+    run_merge(repo, &merge_ref(source), now.oid.as_deref())
+}
+
+fn run_merge(repo: &Path, reference: &str, before: Option<&str>) -> Result<Merged, GitError> {
     let Err(error) = git::write(
         repo,
-        ["merge", "--quiet", "--no-edit", &source.name],
+        ["merge", "--quiet", "--no-edit", "--", reference],
         Vec::new(),
     ) else {
-        return Ok(after(repo, before.as_deref()));
+        return Ok(after(repo, before));
     };
     // Konflik bukan kegagalan: merge menunggu dibereskan, lalu di-commit.
     if git::has_conflicts(repo) && Ongoing::read(repo) == Some(Ongoing::Merge) {

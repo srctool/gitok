@@ -13,6 +13,7 @@ mod chooser;
 mod closing;
 mod code_review;
 mod compare;
+mod compare_files;
 mod compose_all;
 mod context_menu;
 mod daily;

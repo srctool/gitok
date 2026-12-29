@@ -44,7 +44,22 @@ use crate::{
 
 /// Perbandingan kata dilakukan saat komponen menyiapkan tampilan.
 /// Jangan bandingkan token pada satu baris keluaran build yang sangat besar.
-const WORD_LIMIT: usize = 4 * 1024;
+pub(super) const WORD_LIMIT: usize = 4 * 1024;
+
+pub(super) fn change_controls(view: &Entity<DiffState>, cx: &App) -> [impl IntoElement; 2] {
+    [("Previous Change", false), ("Next Change", true)].map(|(label, forward)| {
+        let view = view.clone();
+        components::button(label, label, true, cx).on_click(move |_, _, cx| {
+            view.update(cx, |state, cx| {
+                if forward {
+                    state.next_change(cx)
+                } else {
+                    state.previous_change(cx)
+                }
+            })
+        })
+    })
+}
 
 /// Asal perubahan yang diff-nya dibuka.
 #[derive(Clone, Debug, PartialEq)]
@@ -899,20 +914,7 @@ impl Gitok {
             components::button("find-diff", "Find", true, cx)
                 .on_click(cx.listener(|app, _, window, cx| app.find_diff(window, cx))),
         );
-        for (label, forward) in [("Previous Change", false), ("Next Change", true)] {
-            let view = file.view.clone();
-            bar = bar.child(components::button(label, label, true, cx).on_click(
-                move |_, _, cx| {
-                    view.update(cx, |v, cx| {
-                        if forward {
-                            v.next_change(cx)
-                        } else {
-                            v.previous_change(cx)
-                        }
-                    })
-                },
-            ));
-        }
+        bar = bar.children(change_controls(&file.view, cx));
         if display.ignore_whitespace {
             bar = bar.child(
                 div()

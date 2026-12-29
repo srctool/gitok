@@ -200,6 +200,13 @@ impl Gitok {
             .gap_2()
             .child(open)
             .child(
+                button("compare-files", "Compare Files", true, cx).on_click(cx.listener(
+                    |app, _, window, cx| {
+                        app.compare_files(window, cx);
+                    },
+                )),
+            )
+            .child(
                 button("sessions", "Sessions…", true, cx).on_click(cx.listener(|app, _, w, cx| {
                     app.sessions(w, cx);
                 })),

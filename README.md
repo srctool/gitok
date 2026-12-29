@@ -22,6 +22,19 @@ Perubahan repo induk dan submodule terlihat di satu sidebar. File yang sudah
 di-stage dipisahkan dari yang belum, dan tombol Commit serta Auto Commit berada
 di bawah daftar file.
 
+### Compare Files
+
+Di **Open a project** atau **Projects**, klik **Compare Files** di samping
+**Open folder**. Pilih **Choose left file…** dan **Choose right file…**.
+Gitok membandingkan kedua file langsung di perangkat, termasuk file di luar
+repo atau dari dua repo berbeda. Tidak ada proyek yang dibuka atau ditambahkan
+ke daftar terbaru.
+
+Perbedaan disorot berdampingan. Gunakan **Previous Change** dan **Next Change**
+untuk berpindah antarperubahan, **Swap** untuk menukar sisi, atau **Reload**
+untuk membaca ulang file dari disk. Perbandingan ini hanya baca dan mendukung
+file teks UTF-8 hingga 2 MiB dan 50.000 baris per file.
+
 ### Diff
 
 ![Diff README.md dengan tombol Discard this part dan Stage this part](docs/images/diff.png)

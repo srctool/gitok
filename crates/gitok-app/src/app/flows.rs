@@ -88,6 +88,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_COMPARE_FILES").is_some() {
+            compare_files(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_SESSIONS").is_some() {
             workspace_sessions(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -138,6 +142,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             code_review(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        compare_files(&mut flow, &repos).await;
         keyboard_commit(&mut flow, &repos).await;
         word_changes(&mut flow, &repos).await;
         external_diff(&mut flow, &repos).await;
@@ -3352,6 +3357,171 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
 
 /// Pratinjau tidak mengubah apa pun. Hook induk menolak commit setelah
 /// push anak berhasil. Rencana baru tidak boleh mengirim ulang anak.
+async fn compare_files(flow: &mut Flow<'_>, repos: &Repos) {
+    use gpui_kit::component::diff::DiffSide;
+    let (project, nav) = flow.with(|app, _, _| {
+        (
+            std::mem::take(&mut app.project),
+            std::mem::take(&mut app.navigation),
+        )
+    });
+    let projects = flow.projects();
+    flow.draw();
+    let dialog = flow.with(|app, w, cx| app.compare_files(w, cx).unwrap());
+    flow.draw();
+    let left = repos.beside("outside one.txt");
+    let right = repos.beside("outside two.txt");
+    let text = |side: &str| {
+        (1..=200)
+            .map(|n| {
+                if n == 2 || n == 110 {
+                    format!("{side} {n}\n")
+                } else {
+                    format!("line {n}\n")
+                }
+            })
+            .collect::<String>()
+    };
+    fs::write(&left, text("left")).unwrap();
+    fs::write(&right, text("right")).unwrap();
+    let a = repos.beside("compare-left");
+    let b = repos.beside("compare-right");
+    for (repo, side) in [(&a, "left"), (&b, "right")] {
+        fs::create_dir(repo).unwrap();
+        git(repo, &["init", "-qb", "main"]);
+        save(repo, "shared.txt", &text(side));
+    }
+    for (name, paths) in [
+        ("compare files outside any repository", [left, right]),
+        (
+            "compare files from separate repositories",
+            [a.join("shared.txt"), b.join("shared.txt")],
+        ),
+    ] {
+        flow.with_window(|_, cx| {
+            dialog.update(cx, |v, cx| {
+                for (i, path) in paths.iter().enumerate() {
+                    v.select(i, path.clone(), cx);
+                }
+            })
+        });
+        let start = Instant::now();
+        while flow.with_window(|_, cx| dialog.read(cx).loading.is_some())
+            && start.elapsed() < PATIENCE
+        {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let (state, message) = flow.with_window(|_, cx| {
+            let v = dialog.read(cx);
+            let view = v.view.read(cx);
+            (
+                view.mode() == DiffMode::Split
+                    && view.files().first().is_some_and(|file| {
+                        file.additions() == 2
+                            && file.deletions() == 2
+                            && file.source_lines().any(|(pos, line)| {
+                                pos.side() == DiffSide::Original && line.as_ref() == "left 2"
+                            })
+                            && file.source_lines().any(|(pos, line)| {
+                                pos.side() == DiffSide::Modified && line.as_ref() == "right 2"
+                            })
+                    }),
+                v.message.clone(),
+            )
+        });
+        flow.check(name, state, message);
+        let mut positions = vec![];
+        for forward in [true, true, false] {
+            flow.with_window(|_, cx| {
+                let view = dialog.read(cx).view.clone();
+                view.update(cx, |v, cx| {
+                    if forward {
+                        v.next_change(cx)
+                    } else {
+                        v.previous_change(cx)
+                    }
+                });
+            });
+            flow.draw();
+            positions.push(flow.with_window(|_, cx| {
+                dialog
+                    .read(cx)
+                    .view
+                    .read(cx)
+                    .top_visible_line(DiffSide::Modified)
+                    .map(|l| l.line())
+            }));
+        }
+        flow.check(
+            "previous and next navigate between changed blocks",
+            positions == [Some(2), Some(110), Some(2)],
+            format_args!("{positions:?}"),
+        );
+        flow.check(
+            "comparison leaves both files unchanged",
+            fs::read_to_string(&paths[0]).unwrap() == text("left")
+                && fs::read_to_string(&paths[1]).unwrap() == text("right"),
+            "file changed",
+        );
+    }
+    for swap in [true, false] {
+        if !swap {
+            fs::write(b.join("shared.txt"), text("left")).unwrap();
+        }
+        flow.with_window(|_, cx| {
+            dialog.update(cx, |v, cx| if swap { v.swap(cx) } else { v.refresh(cx) })
+        });
+        let start = Instant::now();
+        while flow.with_window(|_, cx| dialog.read(cx).loading.is_some())
+            && start.elapsed() < PATIENCE
+        {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let correct = flow.with_window(|_, cx| {
+            let v = dialog.read(cx);
+            v.view.read(cx).files().first().is_some_and(|file| {
+                if swap {
+                    file.source_lines().any(|(pos, line)| {
+                        pos.side() == DiffSide::Original && line.as_ref() == "right 2"
+                    })
+                } else {
+                    !file.has_changes() && v.message.contains("identical")
+                }
+            })
+        });
+        flow.check(
+            if swap {
+                "swap reverses the two files"
+            } else {
+                "reload sees edits on disk"
+            },
+            correct,
+            "unexpected diff",
+        );
+    }
+    flow.press("escape");
+    let still_home = flow.with(|app, w, cx| {
+        app.shows_chooser()
+            && app.project.workspace().is_none()
+            && app.navigation.repo().is_none()
+            && !w.has_active_dialog(cx)
+    });
+    let same = flow.projects() == projects;
+    flow.check(
+        "comparison opens no project and adds no recent entry",
+        still_home && same,
+        "unexpected project or dialog",
+    );
+    flow.with(|app, _, cx| {
+        app.project = project;
+        app.navigation = nav;
+        cx.notify();
+    });
+    flow.draw();
+}
+
 async fn workspace_sessions(flow: &mut Flow<'_>, repos: &Repos) {
     let [a, b] = ["session-one", "session-two"].map(|name| repos.beside(name));
     for repo in [&a, &b] {

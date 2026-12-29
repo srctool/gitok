@@ -105,9 +105,40 @@ pub(crate) fn group_message(index: usize) -> String {
     format!("Group {} message", number(index))
 }
 
+pub(crate) const NO_FINAL_NEWLINE: &str = "  [no final newline]";
+
+pub(crate) fn select_lines(path: &Path) -> String {
+    format!("Select lines · {}", path.display())
+}
+
+pub(crate) fn source_line(index: usize, line: &str) -> String {
+    format!("{index}  {line}")
+}
+
+pub(crate) fn line_label(line: &str, target: &str) -> String {
+    format!("{line} · {target}")
+}
+
+pub(crate) fn line_range(first: usize, last: usize, total: usize) -> String {
+    format!("{}–{} of {}", number(first), number(last), number(total))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_picker_formats_ranges_but_keeps_source_numbers_and_content() {
+        assert_eq!(line_range(981, 1000, 1234), "981–1,000 of 1,234");
+        assert_eq!(line_range(1201, 1234, 1234), "1,201–1,234 of 1,234");
+        let mut line = source_line(1234, "+\t東京 1000  ");
+        line.push_str(NO_FINAL_NEWLINE);
+        assert_eq!(
+            line_label(&line, "Unstaged"),
+            "1234  +\t東京 1000    [no final newline] · Unstaged"
+        );
+        assert_eq!(source_line(1000, "-  old\r"), "1000  -  old\r");
+    }
 
     #[test]
     fn changelists_preserve_names_and_format_only_display_counts() {

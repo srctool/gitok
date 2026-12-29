@@ -1,6 +1,6 @@
 use crate::components::button;
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{controls, history as messages};
 use gitok_core::{TreeEntry, TreeKind, browse_blob, browse_diff, browse_tree};
 use gpui_kit::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -30,7 +30,7 @@ pub(super) fn open(
     if window.has_active_dialog(cx) {
         return None;
     }
-    let title = format!("Browse commit {}", &commit[..8]);
+    let title = messages::browse_commit(&commit);
     let view = cx.new(|cx| {
         let mut browser = Browser {
             repo,
@@ -191,7 +191,7 @@ impl Render for Browser {
                 let label = match entry.kind {
                     TreeKind::Folder => format!("{name}/"),
                     TreeKind::File => name.to_string(),
-                    TreeKind::Submodule => format!("{name} (submodule {})", &entry.oid[..8]),
+                    TreeKind::Submodule => messages::tree_submodule(&entry.name, &entry.oid),
                 };
                 body = body.child(
                     button(

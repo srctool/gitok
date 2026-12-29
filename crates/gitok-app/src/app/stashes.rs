@@ -1,6 +1,6 @@
 //! Tab Stashes: perubahan yang disisihkan di repo terpilih.
 
-use crate::i18n::workspace as workspace_text;
+use crate::i18n::{history as messages, workspace as workspace_text};
 use gitok_core::{RepoNode, RepoStatus, Stash};
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, IntoElement, ParentElement as _,
@@ -32,8 +32,8 @@ pub(super) fn title(stash: &Stash) -> String {
 /// Tempat stash dibuat.
 pub(super) fn origin(stash: &Stash) -> String {
     match &stash.branch {
-        Some(branch) => format!("on {branch}"),
-        None => "on a detached HEAD".into(),
+        Some(branch) => workspace_text::on_branch(branch),
+        None => messages::STASH_DETACHED.into(),
     }
 }
 
@@ -50,14 +50,12 @@ impl Gitok {
         let Some(repo) = self.navigation.repo().cloned() else {
             return;
         };
-        let name = match &stash.message {
-            Some(message) => format!("\"{message}\""),
-            None => format!("The stash from {} {}", stash.commit.day, stash.commit.time),
-        };
         let question = Question {
             title: workspace_text::CONFIRM_DELETE_STASH.into(),
-            description: format!(
-                "{name} and the changes in it will be deleted and cannot be brought back."
+            description: messages::delete_stash(
+                stash.message.as_deref(),
+                &stash.commit.day,
+                &stash.commit.time,
             ),
             button: workspace_text::DELETE,
         };
@@ -187,12 +185,13 @@ fn render_row(
 ) -> AnyElement {
     let dim = cx.theme().muted_foreground;
     let (day, time) = (&stash.commit.day, &stash.commit.time);
-    let facts = format!("{}  ·  {day} {time}", origin(stash));
+    let facts = messages::stash_facts(&origin(stash), day, time);
     let (opener, target) = (owner.clone(), stash.clone());
-    components::open_row(ix, false, format!("{}, {facts}", title(stash)), cx)
+    let name = title(stash);
+    components::open_row(ix, false, messages::stash_label(&name, &facts), cx)
         .child(components::row_icon(IconName::Archive, dim))
         .child(
-            components::row_name(title(stash)).when(stash.message.is_none(), |this| {
+            components::row_name(name).when(stash.message.is_none(), |this| {
                 this.font_weight(FontWeight::NORMAL).text_color(dim)
             }),
         )

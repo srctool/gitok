@@ -2,8 +2,8 @@
 
 use super::{Action, Gitok, Source};
 use crate::components::{Focuses, button, hint, open_row, primary_button};
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{changes as messages, controls};
 use gitok_core::{Area, Change, Hunk};
 use gpui_kit::{
     AppContext as _, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -58,11 +58,11 @@ pub(super) fn open(app: &Gitok, ix: usize, window: &mut Window, cx: &mut Context
     for line in hunk.text.split_terminator('\n') {
         match line.as_bytes().first() {
             Some(b'-') => {
-                rows.push(format!("{old}  {line}"));
+                rows.push(messages::source_line(old, line));
                 old += 1;
             }
             Some(b'+') => {
-                rows.push(format!("{new}  {line}"));
+                rows.push(messages::source_line(new, line));
                 new += 1;
             }
             Some(b' ') => {
@@ -71,7 +71,7 @@ pub(super) fn open(app: &Gitok, ix: usize, window: &mut Window, cx: &mut Context
             }
             Some(b'\\') => {
                 if changed && let Some(last) = rows.last_mut() {
-                    last.push_str("  [no final newline]");
+                    last.push_str(messages::NO_FINAL_NEWLINE);
                 }
             }
             _ => return,
@@ -82,7 +82,7 @@ pub(super) fn open(app: &Gitok, ix: usize, window: &mut Window, cx: &mut Context
         return;
     }
     let owner = cx.entity().downgrade();
-    let title = format!("Select lines · {}", file.change.path.display());
+    let title = messages::select_lines(&file.change.path);
     let view = cx.new(|_| Picker {
         owner,
         dialog: None,
@@ -203,7 +203,7 @@ impl Render for Picker {
                     cx.theme().muted_foreground
                 };
                 let line = self.rows[ix].replace('\r', "␍");
-                let label = format!("{line} · {target}");
+                let label = messages::line_label(&line, target);
                 let row = hint(open_row(ix, picked, label.clone(), cx), label)
                     .track_focus(&self.focus.of(ix, cx))
                     .child(if picked { "☑" } else { "☐" })
@@ -237,7 +237,7 @@ impl Render for Picker {
                 });
             footer = footer
                 .child(previous)
-                .child(format!("{}–{} of {}", start + 1, end, self.rows.len()))
+                .child(messages::line_range(start + 1, end, self.rows.len()))
                 .child(next);
         }
         let cancel = Self::control(
@@ -247,7 +247,7 @@ impl Render for Picker {
         );
         let apply = primary_button(
             "apply-lines",
-            format!("{verb} selected ({count})"),
+            crate::i18n::operations::run_selected(verb, count),
             count > 0,
             cx,
         )

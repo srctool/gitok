@@ -86,9 +86,58 @@ pub(crate) fn section(label: &str, count: usize) -> String {
 
 pub(crate) const STAGED_EDITS: &str = "Staged edits to include";
 
+pub(crate) const STASH_DETACHED: &str = "on a detached HEAD";
+
+pub(crate) fn delete_stash(message: Option<&str>, day: &str, time: &str) -> String {
+    let name = match message {
+        Some(message) => format!("\"{message}\""),
+        None => format!("The stash from {}", date(day, time)),
+    };
+    format!("{name} and the changes in it will be deleted and cannot be brought back.")
+}
+
+pub(crate) fn stash_facts(origin: &str, day: &str, time: &str) -> String {
+    format!("{origin}  ·  {}", date(day, time))
+}
+
+pub(crate) fn stash_label(title: &str, facts: &str) -> String {
+    format!("{title}, {facts}")
+}
+
+pub(crate) fn browse_commit(oid: &str) -> String {
+    format!("Browse commit {oid:.8}")
+}
+
+pub(crate) fn tree_submodule(name: &std::path::Path, oid: &str) -> String {
+    format!("{} (submodule {oid:.8})", name.display())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deletion_warning_identifies_the_stash_even_without_a_message() {
+        let warning = |message| delete_stash(message, "2026-12-29", "15:49");
+        assert_eq!(
+            warning(None),
+            "The stash from 2026-12-29 15:49 and the changes in it will be deleted and cannot be brought back."
+        );
+        assert_eq!(
+            warning(Some("変更 1234")),
+            "\"変更 1234\" and the changes in it will be deleted and cannot be brought back."
+        );
+    }
+
+    #[test]
+    fn browse_shortens_only_the_commit_id() {
+        let oid = "12345678abcdef";
+        assert_eq!(browse_commit(oid), "Browse commit 12345678");
+        assert_eq!(
+            tree_submodule(std::path::Path::new("東京 12345678abcdef"), oid),
+            "東京 12345678abcdef (submodule 12345678)"
+        );
+    }
 
     #[test]
     fn file_labels_preserve_source_text_and_authorship() {

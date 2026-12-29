@@ -151,8 +151,35 @@ pub(crate) fn compared_to_parent(drift: &str) -> String {
     format!("{drift} compared to the parent")
 }
 
-pub(crate) fn review_target(label: &str) -> String {
-    format!("{label} · Review target")
+pub(crate) fn stale_data(problem: &str) -> String {
+    format!("{problem} Displayed data may be out of date.")
+}
+
+pub(crate) fn push_label(label: &str, destination: Option<&str>) -> String {
+    match destination {
+        Some(name) if name.chars().count() > 24 => format!("{label} · {name:.21}…"),
+        Some(name) => format!("{label} · {name}"),
+        None => format!("{label} · Review target"),
+    }
+}
+
+pub(crate) fn preview_count(incoming: bool, count: Option<u32>) -> String {
+    let arrow = if incoming { '↓' } else { '↑' };
+    match count {
+        Some(n) => format!("{arrow}{}", super::number(n as usize)),
+        None => format!("{arrow}?"),
+    }
+}
+
+pub(crate) fn commit_detail(hash: &str, author: &str) -> String {
+    format!("{hash} · {author}")
+}
+
+pub(crate) fn palette_heading(title: &str, repo: Option<&str>) -> String {
+    match repo {
+        Some(name) => format!("{title}  ·  {name}"),
+        None => title.to_owned(),
+    }
 }
 
 pub(crate) fn pull_request(source: &str, destination: &str) -> String {
@@ -197,6 +224,34 @@ pub(crate) fn quit_banner(lines: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn push_labels_handle_missing_and_long_unicode_targets() {
+        assert_eq!(push_label("Push", None), "Push · Review target");
+        let name = "東".repeat(24);
+        assert_eq!(push_label("Push", Some(&name)), format!("Push · {name}"));
+        assert_eq!(
+            push_label("Push", Some(&format!("{name}京"))),
+            format!("Push · {}…", "東".repeat(21))
+        );
+    }
+
+    #[test]
+    fn preview_counts_keep_direction_and_distinguish_unknown_from_zero() {
+        assert_eq!(preview_count(true, Some(1234)), "↓1,234");
+        assert_eq!(preview_count(false, None), "↑?");
+        assert_eq!(preview_count(false, Some(0)), "↑0");
+    }
+
+    #[test]
+    fn palette_keeps_commit_and_repository_identifiers_intact() {
+        assert_eq!(commit_detail("1234567", "Zoë"), "1234567 · Zoë");
+        assert_eq!(palette_heading("Commands", None), "Commands");
+        assert_eq!(
+            palette_heading("Commands", Some("東京 1234")),
+            "Commands  ·  東京 1234"
+        );
+    }
 
     #[test]
     fn commit_placeholder_uses_the_configured_shortcut() {

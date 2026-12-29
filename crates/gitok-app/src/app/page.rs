@@ -305,31 +305,28 @@ impl Gitok {
             // Pratinjau harus tetap bisa dibuka saat Pull atau Push diblokir.
             let incoming = remote.id == "pull";
             let preview = if incoming || matches!(remote.action, Action::Push(_)) {
-                let (id, arrow, filter, title) = if incoming {
+                let (id, filter, title) = if incoming {
                     (
                         "incoming",
-                        '↓',
                         gitok_core::GraphFilter::Incoming,
                         text::PREVIEW_INCOMING,
                     )
                 } else {
                     (
                         "outgoing",
-                        '↑',
                         gitok_core::GraphFilter::Outgoing,
                         text::PREVIEW_OUTGOING,
                     )
                 };
-                let count = remote.count.map_or_else(|| "?".into(), |n| n.to_string());
+                let count = text::preview_count(incoming, remote.count);
                 let path = repo.path.clone();
-                let preview = button(id, format!("{arrow}{count}"), true, cx).on_click(
-                    cx.listener(move |app, _, _, cx| {
+                let preview =
+                    button(id, count, true, cx).on_click(cx.listener(move |app, _, _, cx| {
                         if app.navigation.repo() == Some(&path) {
                             app.show_page(Page::History, cx);
                             app.filter_graph(Some(filter.clone()), cx);
                         }
-                    }),
-                );
+                    }));
                 #[cfg(not(feature = "production"))]
                 let preview = super::flows::measure(
                     preview,
@@ -343,19 +340,11 @@ impl Gitok {
             } else {
                 None
             };
-            let label = remote.name.to_owned();
             let label = match &remote.action {
-                Action::Push(target) => match target.push_config.label() {
-                    Some(destination) if destination.chars().count() <= 24 => {
-                        format!("{label} · {destination}")
-                    }
-                    Some(destination) => format!(
-                        "{label} · {}…",
-                        destination.chars().take(21).collect::<String>()
-                    ),
-                    None => text::review_target(&label),
-                },
-                _ => label,
+                Action::Push(target) => {
+                    text::push_label(remote.name, target.push_config.label().as_deref())
+                }
+                _ => remote.name.to_owned(),
             };
             let action = remote.action;
             let blocked = self.refusal_of(&repo.path, &action);

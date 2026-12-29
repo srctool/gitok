@@ -332,7 +332,7 @@ impl Gitok {
                         });
                     entries.push(
                         Entry::new(name, Choice::ToggleAll(area))
-                            .detail(count.to_string())
+                            .detail(crate::i18n::number(count))
                             .blocked(blocked),
                     );
                 }
@@ -357,7 +357,7 @@ impl Gitok {
         for remote in self.remote_actions(repo, status) {
             let detail = match &remote.action {
                 Action::Push(target) => {
-                    format!("{} → {}", target.branch, target.push_config.summary())
+                    crate::i18n::remotes::route(&target.branch, &target.push_config.summary())
                 }
                 _ => status.branch.label(),
             };
@@ -457,7 +457,7 @@ impl Render for Palette {
                 .iter()
                 .map(|commit| {
                     Entry::new(&commit.subject, Choice::Commit(Box::new(commit.clone())))
-                        .detail(format!("{} · {}", commit.short_oid(), commit.author))
+                        .detail(text::commit_detail(commit.short_oid(), &commit.author))
                 })
                 .collect(),
         };
@@ -507,7 +507,7 @@ impl Render for Palette {
             .read_with(cx, |app, _| app.selected_repo().map(|repo| repo.name()))
             .ok()
             .flatten();
-        let heading = owner.map_or_else(|| title.to_owned(), |repo| format!("{title}  ·  {repo}"));
+        let heading = text::palette_heading(title, owner.as_deref());
         let heading = if more {
             text::limited_results(&heading, search::LIMIT)
         } else {

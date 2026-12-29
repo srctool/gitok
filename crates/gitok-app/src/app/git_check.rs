@@ -96,7 +96,7 @@ impl Gitok {
             "https://git-scm.com/install/linux"
         };
         let message = if self.project.workspace().is_some() {
-            format!("{problem} Displayed data may be out of date.")
+            text::stale_data(problem)
         } else {
             problem.clone()
         };

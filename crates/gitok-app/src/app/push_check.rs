@@ -30,7 +30,6 @@ impl PushCheck {
 
     pub(super) fn summary(&self) -> String {
         let label = self.target.push_config.label().unwrap_or_default();
-        let sha = self.target.commit.chars().take(8).collect::<String>();
         let state = if self.checking() {
             operations_text::CHECKING_REMOTE
         } else {
@@ -38,7 +37,7 @@ impl PushCheck {
                 .as_deref()
                 .unwrap_or(operations_text::PUSH_NOT_CONFIRMED)
         };
-        format!("{state} · {sha} → {label}")
+        crate::i18n::remotes::push_check(state, &self.target.commit, &label)
     }
 }
 

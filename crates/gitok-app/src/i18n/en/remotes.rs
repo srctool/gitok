@@ -28,3 +28,37 @@ pub(crate) fn editing(name: &str) -> String {
 pub(crate) fn github_source(slug: &str) -> String {
     format!("GitHub source for Issues and PRs: {slug}")
 }
+
+pub(crate) fn route(source: &str, destination: &str) -> String {
+    format!("{source} → {destination}")
+}
+
+pub(crate) fn push_check(state: &str, commit: &str, destination: &str) -> String {
+    format!("{state} · {commit:.8} → {destination}")
+}
+
+pub(crate) fn push_problem(repo: &str, branch: &str, reason: &str) -> String {
+    format!("{repo} · {branch} · {reason}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn push_labels_preserve_direction_and_shorten_only_the_commit() {
+        let destination = "origin/東京-1234";
+        assert_eq!(
+            route("fix/1234", destination),
+            "fix/1234 → origin/東京-1234"
+        );
+        assert_eq!(
+            push_check("Checking", "123456789abc", destination),
+            "Checking · 12345678 → origin/東京-1234"
+        );
+        assert_eq!(
+            push_problem("café", "main", "Missing remote"),
+            "café · main · Missing remote"
+        );
+    }
+}

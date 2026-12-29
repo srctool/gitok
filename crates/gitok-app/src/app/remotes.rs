@@ -38,7 +38,7 @@ pub(super) fn visible(url: &str) -> &str {
 }
 
 fn addresses(remote: &RemoteEntry) -> String {
-    let mut text = format!("{} → {}", remote.name, visible(&remote.fetch));
+    let mut text = messages::route(&remote.name, visible(&remote.fetch));
     if let Some(push) = &remote.push {
         for url in push.lines() {
             text.push('\n');
@@ -217,8 +217,11 @@ impl Gitok {
                             .problem()
                             .filter(|_| status.branch.has_remote),
                         |panel, reason| {
-                            let message =
-                                format!("{} · {} · {reason}", repo.name(), status.branch.label());
+                            let message = messages::push_problem(
+                                &repo.name(),
+                                &status.branch.label(),
+                                reason,
+                            );
                             panel.child(
                                 div()
                                     .px_6()
@@ -376,6 +379,7 @@ mod tests {
         };
         let text = addresses(&entry);
         assert!(!text.contains("secret"));
+        assert!(text.starts_with(&messages::route("origin", operations_text::ADDRESS_HIDDEN)));
         assert!(text.contains("git@host:x.git"));
         assert_eq!(text.lines().count(), 3);
         let new = "https://example.org/next.git";

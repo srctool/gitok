@@ -156,10 +156,14 @@ jobs:
           chmod +x program/*
           "program/${{ matrix.program }}" --version
           git --version
+      - name: Check Git and optional GitHub CLI from the desktop
+        if: runner.os == 'macOS'
+        run: GITOK_CHECK_PREREQUISITES=desktop program/flows run program/gitok
       - name: Open a window and run the flows
         if: runner.os != 'Linux'
         run: |
           "program/${{ matrix.program }}" --check-window .
+          GITOK_CHECK_PREREQUISITES=1 program/flows run "program/${{ matrix.program }}"
           program/flows run "program/${{ matrix.program }}"
       - name: Open a window and run the flows on X11
         if: matrix.display == 'X11'
@@ -167,6 +171,7 @@ jobs:
           env -u WAYLAND_DISPLAY xvfb-run --auto-servernum \
             program/gitok --check-window . | tee result.txt
           grep --quiet X11 result.txt
+          env -u WAYLAND_DISPLAY GITOK_CHECK_PREREQUISITES=1 xvfb-run --auto-servernum program/flows run program/gitok
           env -u WAYLAND_DISPLAY xvfb-run --auto-servernum program/flows run program/gitok
       - name: Open a window and run the flows on Wayland
         if: matrix.display == 'Wayland'
@@ -183,4 +188,5 @@ jobs:
           done
           env -u DISPLAY program/gitok --check-window . | tee result.txt
           grep --quiet Wayland result.txt
+          env -u DISPLAY GITOK_CHECK_PREREQUISITES=1 program/flows run program/gitok
           env -u DISPLAY program/flows run program/gitok

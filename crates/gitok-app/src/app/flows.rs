@@ -87,6 +87,11 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         // pada urutan. Itu diuji di `from_outside`.
         flow.with(|this, _, _| this.keeps_up = false);
         flow.idle().await;
+        if env::var_os("GITOK_CHECK_PREREQUISITES").is_some() {
+            prerequisites(&mut flow).await;
+            println!("Prerequisites verified");
+            process::exit(i32::from(flow.failures > 0));
+        }
         if let Ok(phase) = env::var("GITOK_CHECK_RECOVERY") {
             recovery::run(&mut flow, &phase).await;
             process::exit(i32::from(flow.failures > 0));
@@ -7885,4 +7890,49 @@ fn write_hook(path: &Path, script: &str) {
         use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("hook permissions");
     }
+}
+
+async fn prerequisites(flow: &mut Flow<'_>) {
+    #[cfg(target_os = "macos")]
+    if env::var("GITOK_CHECK_PREREQUISITES").as_deref() == Ok("desktop") {
+        assert!(env::var_os("TERM").is_none());
+    }
+    let expected_git = env::var("GITOK_EXPECT_GIT")
+        .unwrap()
+        .parse::<bool>()
+        .unwrap();
+    let expected_gh = env::var("GITOK_EXPECT_GH")
+        .unwrap()
+        .parse::<bool>()
+        .unwrap();
+    let marker = PathBuf::from(env::var_os("GITOK_GH_MARKER").unwrap());
+    let case = marker.parent().unwrap();
+    let git = case
+        .join("bin")
+        .join(format!("git{}", env::consts::EXE_SUFFIX));
+    flow.draw();
+    assert_eq!(gitok_core::find_program("gh").is_some(), expected_gh);
+    assert_eq!(flow.with(|app, _, _| app.git_ready()), expected_git);
+    if !expected_git {
+        flow.with(|app, window, cx| {
+            assert_eq!(
+                app.git_check.problem.as_deref(),
+                Some(super::git_check::NOT_INSTALLED)
+            );
+            app.reload(window, cx);
+            assert!(!app.project.is_reading());
+            assert!(app.project.workspace().is_none());
+        });
+        std::fs::hard_link(case.join("installer"), &git).unwrap();
+        flow.with(|app, window, cx| app.probe_git(true, window, cx));
+        flow.idle().await;
+        flow.draw();
+    }
+    flow.with(|app, _, _| {
+        assert_eq!(app.git_check.verified.as_ref().unwrap().path, git);
+        assert!(app.git_check.problem.is_none());
+        assert_eq!(app.project.workspace().unwrap().repos.len(), 3);
+        assert!(app.selected_repo().unwrap().status().is_some());
+    });
+    assert!(!marker.exists());
 }

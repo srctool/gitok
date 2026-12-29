@@ -69,6 +69,25 @@ Windows, serta Linux dengan X11 dan Wayland:
 cargo test -p gitok-app --test flows -- run
 ```
 
+Untuk menguji prasyarat di jendela Dev, jalankan dari Bash.
+
+```sh
+GITOK_CHECK_PREREQUISITES=1 cargo test --locked -p gitok-app --test flows -- run
+```
+
+Tes membuka empat proses dengan PATH dan pengaturan sementara. Skenario
+mencakup tanpa CLI, hanya GitHub CLI, hanya Git, serta keduanya. Program
+`gh` tiruan menandai setiap pemanggilan sehingga tes gagal bila startup
+memakainya. Saat Git belum tersedia, tes memeriksa panduan instalasi,
+menambahkan perantara Git ke PATH yang sama, lalu memicu **Check again**.
+Proyek dan kedua submodule harus terbaca tanpa membuka ulang jendela.
+
+Di macOS, gunakan `GITOK_CHECK_PREREQUISITES=desktop` pada perintah yang
+sama untuk membuka bundle Dev sementara lewat LaunchServices tanpa
+`TERM`. Tes ini mengisolasi shell dan tidak memakai pengaturan pengguna.
+Pada CI, skenario terminal berjalan di macOS, Windows, Linux X11 dan
+Wayland. Skenario LaunchServices hanya berjalan di macOS.
+
 Untuk [uji beban proyek besar](benchmarks/README.md#uji-beban-proyek-besar),
 jalankan `python3 scripts/benchmark.py --load --release > beban.json`.
 Perintah ini membuka aplikasi dan membuat repo sementara.

@@ -84,6 +84,7 @@ use gpui_kit::{
 
 use crate::{
     components::ListPlace,
+    i18n::{controls, workspace},
     motion,
     platform::{
         folders,
@@ -206,18 +207,19 @@ impl Gitok {
         theme::apply(settings.appearance(), window, cx);
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let repo_query = cx.new(|cx| InputState::new(window, cx).placeholder("Find repository"));
-        let branch_name = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Find a branch, or name a new one"));
-        let worktree_name =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Branch for the new worktree"));
-        let stash_message = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("What are these changes? (optional)")
+        let repo_query =
+            cx.new(|cx| InputState::new(window, cx).placeholder(controls::FIND_REPOSITORY));
+        let branch_name =
+            cx.new(|cx| InputState::new(window, cx).placeholder(controls::BRANCH_HINT));
+        let worktree_name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(workspace::BRANCH_FOR_THE_NEW_WORKTREE)
         });
+        let stash_message =
+            cx.new(|cx| InputState::new(window, cx).placeholder(controls::STASH_MESSAGE_HINT));
         let remote_name =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Name, for example origin"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(controls::REMOTE_NAME_HINT));
         let remote_url =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Address, for example https://…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(controls::REMOTE_URL_HINT));
         let panes = cx.new(|_| ResizableState::default());
         let file_panels = cx.new(|_| ResizableState::default());
         let subscriptions = vec![

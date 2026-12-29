@@ -67,7 +67,7 @@ impl Gitok {
         let view = cx.new(|cx: &mut Context<Setup>| {
             cx.observe(&owner, |_, _, cx| cx.notify()).detach();
             let url =
-                cx.new(|cx| InputState::new(window, cx).placeholder("https://host/owner/repo.git"));
+                cx.new(|cx| InputState::new(window, cx).placeholder(controls::CLONE_URL_HINT));
             let name =
                 cx.new(|cx| InputState::new(window, cx).placeholder(controls::OPTIONAL_SUBFOLDER));
             for input in [&url, &name] {

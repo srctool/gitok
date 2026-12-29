@@ -5,18 +5,8 @@
 
 use std::path::Path;
 
-/// Sebutannya di sistem ini.
-pub(crate) const NAME: &str = if cfg!(windows) {
-    "Recycle Bin"
-} else {
-    "Trash"
-};
-
-pub(crate) const MOVE: &str = if cfg!(windows) {
-    "Move to Recycle Bin"
-} else {
-    "Move to Trash"
-};
+use crate::i18n::platform as messages;
+pub(crate) use messages::{MOVE_TO_TRASH as MOVE, TRASH_NAME as NAME};
 
 pub(crate) struct SystemTrash;
 
@@ -50,7 +40,7 @@ mod system {
     pub(super) fn put(path: &Path) -> Result<(), String> {
         // Selalu sebagai file: untuk symlink yang menunjuk ke folder, yang
         // dipindahkan adalah symlink itu sendiri.
-        let url = NSURL::from_file_path(path).ok_or("The path is not valid.")?;
+        let url = NSURL::from_file_path(path).ok_or(super::messages::INVALID_TRASH_PATH)?;
         NSFileManager::defaultManager()
             .trashItemAtURL_resultingItemURL_error(&url, None)
             .map_err(|error| error.localizedDescription().to_string())
@@ -84,7 +74,7 @@ mod system {
     /// Folder di jaringan tidak punya Recycle Bin.
     pub(super) fn check(path: &Path) -> Result<(), String> {
         let Some(Component::Prefix(prefix)) = path.components().next() else {
-            return Err("The path is not valid.".into());
+            return Err(super::messages::INVALID_TRASH_PATH.into());
         };
         let remote = match prefix.kind() {
             Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
@@ -95,7 +85,7 @@ mod system {
             _ => true,
         };
         if remote {
-            return Err("Folders on the network have no Recycle Bin.".into());
+            return Err(super::messages::NETWORK_TRASH.into());
         }
         Ok(())
     }
@@ -115,13 +105,13 @@ mod system {
     /// Trash di disk lain pun bergantung pada yang di folder pengguna, sebagai
     /// cadangannya.
     pub(super) fn check(_: &Path) -> Result<(), String> {
-        let trash = home_trash().ok_or("Your home folder is not known.")?;
+        let trash = home_trash().ok_or(super::messages::UNKNOWN_HOME)?;
         for folder in ["files", "info"] {
             let folder = trash.join(folder);
             // Yang belum ada akan dibuat di dalam induknya.
             let existing = folder.ancestors().find(|folder| folder.exists());
             if existing.is_none_or(|folder| access(folder, Access::WRITE_OK).is_err()) {
-                return Err(format!("{} cannot be written to.", trash.display()));
+                return Err(super::messages::trash_not_writable(&trash));
             }
         }
         Ok(())

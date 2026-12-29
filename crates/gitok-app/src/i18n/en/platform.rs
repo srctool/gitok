@@ -41,6 +41,40 @@ pub(crate) fn shortcut(label: &str, key: &str) -> String {
     format!("{label} ({key})")
 }
 
+/// Sebutannya di sistem ini.
+pub(crate) const TRASH_NAME: &str = if cfg!(windows) {
+    "Recycle Bin"
+} else {
+    "Trash"
+};
+
+pub(crate) const MOVE_TO_TRASH: &str = if cfg!(windows) {
+    "Move to Recycle Bin"
+} else {
+    "Move to Trash"
+};
+
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) const INVALID_TRASH_PATH: &str = "The path is not valid.";
+#[cfg(windows)]
+pub(crate) const NETWORK_TRASH: &str = "Folders on the network have no Recycle Bin.";
+#[cfg(all(unix, not(target_os = "macos")))]
+pub(crate) const UNKNOWN_HOME: &str = "Your home folder is not known.";
+
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+pub(crate) fn trash_not_writable(path: &std::path::Path) -> String {
+    format!("{} cannot be written to.", path.display())
+}
+
+#[test]
+fn trash_messages_keep_the_system_name_and_path() {
+    assert_eq!(MOVE_TO_TRASH, format!("Move to {TRASH_NAME}"));
+    assert_eq!(
+        trash_not_writable(std::path::Path::new("/東京/Été/Trash")),
+        "/東京/Été/Trash cannot be written to."
+    );
+}
+
 #[test]
 fn menu_labels_keep_the_channel_and_shortcut() {
     assert_eq!(quit("Gitok Dev"), "Quit Gitok Dev");

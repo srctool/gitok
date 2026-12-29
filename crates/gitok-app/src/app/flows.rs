@@ -6407,7 +6407,12 @@ async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
         counts == [(2, 3), (1, 3), (2, 3)],
         format_args!("{counts:?}"),
     );
-    // Urutan gambar baris tidak menentukan repo yang dipilih.
+    // Prepaint juga mengukur baris yang terpotong di bawah daftar pendek.
+    // Gulir sebelum mengukur supaya klik mengenai baris, bukan panel di bawah.
+    flow.with(|app, _, cx| {
+        app.reveal_overview_file(&b);
+        cx.notify();
+    });
     flow.click_overview(&b, OVERVIEW_FILE).await;
     flow.idle().await;
     let selected = flow.with(|app, _, _| {
@@ -6425,11 +6430,16 @@ async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
                 .label()
                 == "feature"
     });
-    flow.check(
-        "review targets beta on feature",
-        selected,
-        "wrong diff target",
-    );
+    let target = flow.with(|app, _, _| {
+        let file = app.navigation.tab().file.as_ref();
+        format!(
+            "repo {:?}, file {:?}, unstaged {}",
+            app.navigation.repo(),
+            file.map(|f| &f.change.path),
+            file.is_some_and(|f| f.source == Source::Area(Area::Unstaged))
+        )
+    });
+    flow.check("review targets beta on feature", selected, target);
     flow.press("up");
     let previous = flow.with(|app, _, _| {
         app.navigation.repo() == Some(&a)

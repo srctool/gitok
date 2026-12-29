@@ -259,6 +259,23 @@ impl Gitok {
     }
 
     #[cfg(not(feature = "production"))]
+    pub(super) fn reveal_overview_file(&self, repo: &std::path::Path) {
+        let view = self
+            .navigation
+            .tab()
+            .all_changes
+            .as_ref()
+            .expect("All Changes");
+        let listing = self.overview_rows(view);
+        let ix = listing.rows.iter().position(|row| {
+            matches!(row, Row::File(entry) if entry.origin.repo == repo && entry.area == Area::Unstaged)
+        }).expect("unstaged file in target repository");
+        view.place
+            .scroll
+            .scroll_to_item(ix, gpui_kit::ScrollStrategy::Center);
+    }
+
+    #[cfg(not(feature = "production"))]
     pub(super) fn overview_counts(&mut self, by: GroupBy) -> (usize, usize) {
         let view = self.navigation.overview().as_mut().unwrap();
         view.by = by;

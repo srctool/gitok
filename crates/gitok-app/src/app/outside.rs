@@ -143,7 +143,7 @@ impl Gitok {
                 Kind::Terminal => ("open-terminal", IconName::SquareTerminal),
                 Kind::Editor => ("open-editor", IconName::CodeXml),
             };
-            let label = SharedString::from(format!("Open in {}", program.name));
+            let label = SharedString::from(controls::open_in(program.name));
             let folder = repo.to_owned();
             let button =
                 icon_button(id, icon, label, cx).on_click(cx.listener(move |this, _, _, cx| {

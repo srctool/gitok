@@ -191,3 +191,22 @@ pub(crate) const SAVE_AND_OPEN: &str = "Save and open";
 pub(crate) const NEW_WINDOW: &str = "New Window";
 pub(crate) const OPEN: &str = "Open";
 pub(crate) const AGENT_TASK: &str = "Agent task…";
+
+pub(crate) fn open_in(program: &str) -> String {
+    format!("Open in {program}")
+}
+
+pub(crate) fn version_tag(version: impl std::fmt::Display) -> String {
+    format!("v{version}")
+}
+
+pub(crate) fn update_label(tag: &str) -> String {
+    format!("{UPDATE_AVAILABLE}: {tag}")
+}
+
+#[test]
+fn update_and_program_labels_preserve_identifiers() {
+    let tag = version_tag("1.2345.6");
+    assert_eq!(update_label(&tag), "Update available: v1.2345.6");
+    assert_eq!(open_in("東京 Editor 1234"), "Open in 東京 Editor 1234");
+}

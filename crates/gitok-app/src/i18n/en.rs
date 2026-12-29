@@ -21,7 +21,10 @@ pub(crate) mod success;
 pub(crate) mod workspace;
 
 pub(crate) fn number(count: usize) -> String {
-    let digits = count.to_string();
+    group_digits(&count.to_string())
+}
+
+fn group_digits(digits: &str) -> String {
     let mut result = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, digit) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {

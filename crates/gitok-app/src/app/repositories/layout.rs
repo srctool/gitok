@@ -38,6 +38,22 @@ pub(in crate::app) enum Color {
 pub(in crate::app) struct Label(pub Symbol, pub Color);
 
 impl Label {
+    fn title(self) -> String {
+        let symbol = match self.0 {
+            Symbol::Star => labels::STAR,
+            Symbol::Tag => labels::TAG,
+            Symbol::Branch => labels::BRANCH,
+            Symbol::Package => labels::PACKAGE,
+        };
+        let color = match self.1 {
+            Color::Blue => labels::BLUE,
+            Color::Green => labels::GREEN,
+            Color::Amber => labels::AMBER,
+            Color::Red => labels::RED,
+        };
+        labels::sidebar_label(color, symbol)
+    }
+
     pub(super) fn icon(self, cx: &App) -> Icon {
         let theme = cx.theme();
         let icon = match self.0 {
@@ -101,7 +117,7 @@ impl Layout {
         let Some(dir) = crate::platform::folders::settings() else {
             return Ok(Self::default());
         };
-        storage::read(&dir, FILE).map_err(|e| format!("Cannot read sidebar settings. {e}"))
+        storage::read(&dir, FILE).map_err(labels::sidebar_read_error)
     }
 
     fn save(&self, previous: &Self) -> Result<(), String> {
@@ -110,7 +126,7 @@ impl Layout {
         if Self::load()? != *previous {
             return Err(operations_text::SIDEBAR_CHANGED.into());
         }
-        storage::write(&dir, FILE, self).map_err(|e| format!("Cannot save sidebar settings. {e}"))
+        storage::write(&dir, FILE, self).map_err(labels::sidebar_save_error)
     }
 
     pub(in crate::app) fn group_for(&self, root: &Path) -> Option<String> {
@@ -358,20 +374,22 @@ impl Gitok {
                 let mut row = h_flex().gap_2();
                 for symbol in [Symbol::Star, Symbol::Tag, Symbol::Branch, Symbol::Package] {
                     let label = Label(symbol, color);
-                    let title = format!("{color:?} {symbol:?}");
+                    let title = label.title();
                     row = row.child(hint(
-                        ringed(h_flex().id(gpui_kit::SharedString::from(title.clone())))
-                            .pressable(title.clone(), cx)
-                            .aria_selected(current == Some(label))
-                            .p_2()
-                            .rounded_md()
-                            .bg(if current == Some(label) {
-                                cx.theme().secondary_active
-                            } else {
-                                cx.theme().secondary
-                            })
-                            .child(label.icon(cx))
-                            .on_click(choose(Some(label))),
+                        ringed(h_flex().id(gpui_kit::SharedString::from(format!(
+                            "{color:?} {symbol:?}"
+                        ))))
+                        .pressable(title.clone(), cx)
+                        .aria_selected(current == Some(label))
+                        .p_2()
+                        .rounded_md()
+                        .bg(if current == Some(label) {
+                            cx.theme().secondary_active
+                        } else {
+                            cx.theme().secondary
+                        })
+                        .child(label.icon(cx))
+                        .on_click(choose(Some(label))),
                         title,
                     ));
                 }
@@ -421,10 +439,7 @@ impl Gitok {
                 .title(controls::NEW_GROUP)
                 .centered()
                 .width(px(430.))
-                .child(format!(
-                    "Group {} and its submodules. Enter an existing name to join that group.",
-                    project_name(&root)
-                ))
+                .child(labels::group_description(&project_name(&root)))
                 .child(Input::new(&name))
                 .child(
                     button("save-group", controls::SAVE_GROUP, true, cx).on_click(
@@ -447,6 +462,16 @@ impl Gitok {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sidebar_label_keeps_the_stored_symbol_and_color_order() {
+        let label = Label(Symbol::Branch, Color::Amber);
+        assert_eq!(label.title(), "Amber Branch");
+        assert_eq!(
+            serde_json::json!(label),
+            serde_json::json!(["Branch", "Amber"])
+        );
+    }
 
     fn repo(name: &str, depth: usize) -> RepoSummary {
         RepoSummary {

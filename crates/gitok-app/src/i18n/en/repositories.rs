@@ -136,6 +136,31 @@ pub(crate) fn change_detail(area: &str, target: &str, path: &str) -> String {
     format!("{area} · {target} · {path}")
 }
 
+pub(crate) fn sidebar_read_error(error: impl std::fmt::Display) -> String {
+    format!("Cannot read sidebar settings. {error}")
+}
+
+pub(crate) fn sidebar_save_error(error: impl std::fmt::Display) -> String {
+    format!("Cannot save sidebar settings. {error}")
+}
+
+pub(crate) fn group_description(project: &str) -> String {
+    format!("Group {project} and its submodules. Enter an existing name to join that group.")
+}
+
+pub(crate) const BLUE: &str = "Blue";
+pub(crate) const GREEN: &str = "Green";
+pub(crate) const AMBER: &str = "Amber";
+pub(crate) const RED: &str = "Red";
+pub(crate) const STAR: &str = "Star";
+pub(crate) const TAG: &str = "Tag";
+pub(crate) const BRANCH: &str = "Branch";
+pub(crate) const PACKAGE: &str = "Package";
+
+pub(crate) fn sidebar_label(color: &str, symbol: &str) -> String {
+    format!("{color} {symbol}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

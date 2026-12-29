@@ -77,6 +77,7 @@ fn repository() -> Option<String> {
 /// Penanda kecil di sidebar selama ada versi baru, seperti di Togok.
 pub(super) fn marker(version: Version, cx: &mut Context<Gitok>) -> impl IntoElement {
     let theme = cx.theme();
+    let tag = controls::version_tag(version);
     let glow = Glow::new(theme.muted, theme.border);
     hint(
         ringed(h_flex().id("update"))
@@ -86,7 +87,7 @@ pub(super) fn marker(version: Version, cx: &mut Context<Gitok>) -> impl IntoElem
             .gap_2()
             .rounded_md()
             .text_size(theme::SMALL)
-            .pressable(format!("Update available: v{version}"), cx)
+            .pressable(controls::update_label(&tag), cx)
             .child(glow)
             .child(div().flex_none().size(px(6.)).rounded_full().bg(theme.info))
             .child(
@@ -100,7 +101,7 @@ pub(super) fn marker(version: Version, cx: &mut Context<Gitok>) -> impl IntoElem
                 div()
                     .flex_none()
                     .text_color(theme.muted_foreground)
-                    .child(format!("v{version}")),
+                    .child(tag),
             )
             .on_click(move |_, _, cx| cx.open_url(&version.release_url())),
         crate::i18n::workspace::OPEN_THE_RELEASE_PAGE,

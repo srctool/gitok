@@ -38,6 +38,29 @@ const RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Default)]
 pub(super) struct Activity(VecDeque<Event>);
 
+// Nilai JSON diagnostik tetap sama meski teks tampilan berubah.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+enum EventResult {
+    Conflicts,
+    #[serde(rename = "No message")]
+    NoMessage,
+    Done,
+    Stopped,
+    Failed,
+}
+
+impl EventResult {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Conflicts => crate::i18n::navigation::CONFLICTS,
+            Self::NoMessage => crate::i18n::operations::NO_MESSAGE,
+            Self::Done => crate::i18n::workspace::DONE,
+            Self::Stopped => crate::i18n::workspace::STOPPED,
+            Self::Failed => crate::i18n::review::FAILED,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Event {
     repo: PathBuf,
@@ -45,9 +68,9 @@ struct Event {
     expires: Instant,
     operation: &'static str,
     duration_ms: u128,
-    branch: String,
+    branch: Option<String>,
     step: String,
-    result: &'static str,
+    result: EventResult,
     deleted: Option<Commit>,
     committed: Option<String>,
 }
@@ -63,7 +86,7 @@ impl Activity {
     #[cfg(not(feature = "production"))]
     pub(super) fn last_failed(&self, repo: &std::path::Path, step: &str) -> bool {
         self.0.front().is_some_and(|event| {
-            event.repo == repo && event.step == step && event.result == "Failed"
+            event.repo == repo && event.step == step && event.result == EventResult::Failed
         })
     }
 
@@ -76,14 +99,14 @@ impl Activity {
         let step = match &job.action {
             Action::SmartSync(plan, i) => {
                 let label = match plan.steps[*i] {
-                    SyncStep::CommitPointers { .. } => "commit pointers",
-                    SyncStep::Pull { .. } => "pull",
-                    SyncStep::CommitStaged { .. } => "commit staged",
-                    SyncStep::Push { .. } => "push",
+                    SyncStep::CommitPointers { .. } => text::COMMIT_POINTERS,
+                    SyncStep::Pull { .. } => text::PULL,
+                    SyncStep::CommitStaged { .. } => text::COMMIT_STAGED,
+                    SyncStep::Push { .. } => text::PUSH,
                 };
-                format!("Smart Sync {}/{} · {label}", i + 1, plan.steps.len())
+                text::sync_step(i + 1, plan.steps.len(), label)
             }
-            Action::DeleteBranch(b) => format!("delete branch {}", b.name),
+            Action::DeleteBranch(b) => text::delete_branch(&b.name),
             action => action.name().into(),
         };
         let state = match result {
@@ -91,11 +114,11 @@ impl Activity {
                 Outcome::PullConflicts(_)
                 | Outcome::StashConflicts
                 | Outcome::Merge(gitok_core::Merged::Conflicts { .. }),
-            ) => "Conflicts",
-            Ok(Outcome::NoMessage(_)) => "No message",
-            Ok(_) => "Done",
-            Err(GitError::Cancelled(_)) => "Stopped",
-            Err(_) => "Failed",
+            ) => EventResult::Conflicts,
+            Ok(Outcome::NoMessage(_)) => EventResult::NoMessage,
+            Ok(_) => EventResult::Done,
+            Err(GitError::Cancelled(_)) => EventResult::Stopped,
+            Err(_) => EventResult::Failed,
         };
         self.0.push_front(Event {
             repo: job.repo.clone(),
@@ -103,7 +126,7 @@ impl Activity {
             duration_ms: job.elapsed().as_millis(),
             expires: Instant::now() + RETENTION,
             time: jiff::Timestamp::now(),
-            branch: branch.unwrap_or_else(|| "Unknown branch".into()),
+            branch,
             step,
             result: state,
             committed: match (&job.action, result) {
@@ -183,7 +206,10 @@ impl Gitok {
             let last = events.first()?;
             if last.committed.is_some()
                 && last.committed == branch.oid
-                && last.branch == super::repositories::branch_label(branch)
+                && last
+                    .branch
+                    .as_ref()
+                    .is_some_and(|name| *name == super::repositories::branch_label(branch))
             {
                 Some(branch.clone())
             } else {
@@ -353,7 +379,9 @@ impl ActivityView {
                 && let Some(status) = node.status()
                 && status.branch.oid.as_ref() == Some(oid)
                 && self.events.first().is_some_and(|event| {
-                    event.branch == super::repositories::branch_label(&status.branch)
+                    event.branch.as_ref().is_some_and(|name| {
+                        *name == super::repositories::branch_label(&status.branch)
+                    })
                 })
             {
                 app.review_local_undo(window, cx);
@@ -402,24 +430,24 @@ impl Render for ActivityView {
                 None => list.child(text::READING_REFLOG),
                 Some(Err(e)) => list.child(e.to_string()),
                 Some(Ok(entries)) if entries.is_empty() => list.child(text::EMPTY_REFLOG),
-                Some(Ok(entries)) => {
-                    list.children(entries.iter().enumerate().map(|(i, entry)| {
-                        h_flex()
-                            .py_1()
-                            .gap_2()
-                            .child(
-                                v_flex()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .child(div().truncate().child(entry.commit.subject.clone()))
-                                    .child(div().truncate().text_size(theme::TINY).child(format!(
-                                        "{} · {}",
-                                        entry.operation, entry.selector
-                                    ))),
-                            )
-                            .child(preview(i, &entry.commit))
-                    }))
-                }
+                Some(Ok(entries)) => list.children(entries.iter().enumerate().map(|(i, entry)| {
+                    h_flex()
+                        .py_1()
+                        .gap_2()
+                        .child(
+                            v_flex()
+                                .min_w_0()
+                                .flex_1()
+                                .child(div().truncate().child(entry.commit.subject.clone()))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(theme::TINY)
+                                        .child(text::reflog(entry.operation, &entry.selector)),
+                                ),
+                        )
+                        .child(preview(i, &entry.commit))
+                })),
             };
         } else if self.events.is_empty() {
             list = list.child(text::EMPTY_WINDOW);
@@ -435,13 +463,12 @@ impl Render for ActivityView {
                             .child(
                                 div()
                                     .truncate()
-                                    .child(format!("{} · {}", event.result, event.step)),
+                                    .child(text::result(event.result.label(), &event.step)),
                             )
-                            .child(div().truncate().text_size(theme::TINY).child(format!(
-                                "{} · {} ms · {}",
-                                crate::i18n::utc_date_time(event.time),
+                            .child(div().truncate().text_size(theme::TINY).child(text::details(
+                                event.time,
                                 event.duration_ms,
-                                event.branch
+                                event.branch.as_deref(),
                             ))),
                     )
                     .children(event.deleted.as_ref().map(|commit| preview(i, commit)))
@@ -507,6 +534,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn diagnostic_result_values_are_stable() {
+        let states = [
+            EventResult::Conflicts,
+            EventResult::NoMessage,
+            EventResult::Done,
+            EventResult::Stopped,
+            EventResult::Failed,
+        ];
+        assert_eq!(
+            serde_json::json!(states),
+            serde_json::json!(["Conflicts", "No message", "Done", "Stopped", "Failed"])
+        );
+    }
+
+    #[test]
     fn failures_never_store_hook_output_or_the_commit_draft_in_activity() {
         let mut history = Activity::default();
         let repo = PathBuf::from("example");
@@ -535,9 +577,9 @@ mod tests {
         } = &history.0[0];
         assert_eq!(recorded, &repo);
         assert!(crate::i18n::utc_date_time(*time).ends_with(" UTC"));
-        assert_eq!(branch, "main");
+        assert_eq!(branch.as_deref(), Some("main"));
         assert_eq!(step, "commit");
-        assert_eq!(*result, "Failed");
+        assert_eq!(*result, EventResult::Failed);
         assert!(deleted.is_none() && committed.is_none());
 
         history.0[0].step = "delete branch private".into();
@@ -568,8 +610,8 @@ mod tests {
             history.record(&job, Some(i.to_string()), &Ok(Outcome::Done));
         }
         assert_eq!(history.0.len(), 200);
-        assert_eq!(history.0[0].branch, "200");
-        assert_eq!(history.0.back().unwrap().branch, "1");
+        assert_eq!(history.0[0].branch.as_deref(), Some("200"));
+        assert_eq!(history.0.back().unwrap().branch.as_deref(), Some("1"));
         let now = Instant::now();
         history.0.back_mut().unwrap().expires = now;
         let next = history.0[MAX_EVENTS - 2].expires;

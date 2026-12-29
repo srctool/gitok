@@ -36,3 +36,48 @@ pub(crate) fn view_commit(oid: &str) -> String {
 pub(crate) fn review_undo(oid: &str) -> String {
     format!("Review undo {oid}")
 }
+
+pub(crate) const COMMIT_POINTERS: &str = "commit pointers";
+pub(crate) const PULL: &str = "pull";
+pub(crate) const COMMIT_STAGED: &str = "commit staged";
+pub(crate) const PUSH: &str = "push";
+
+pub(crate) fn sync_step(index: usize, total: usize, label: &str) -> String {
+    format!(
+        "Smart Sync {}/{} · {label}",
+        super::number(index),
+        super::number(total)
+    )
+}
+
+pub(crate) fn delete_branch(name: &str) -> String {
+    format!("delete branch {name}")
+}
+
+pub(crate) fn reflog(operation: &str, selector: &str) -> String {
+    format!("{operation} · {selector}")
+}
+
+pub(crate) fn result(state: &str, step: &str) -> String {
+    format!("{state} · {step}")
+}
+
+pub(crate) fn details(time: jiff::Timestamp, duration_ms: u128, branch: Option<&str>) -> String {
+    let branch = branch.unwrap_or("Unknown branch");
+    format!(
+        "{} · {} ms · {branch}",
+        super::utc_date_time(time),
+        super::group_digits(&duration_ms.to_string())
+    )
+}
+
+#[test]
+fn event_counts_do_not_change_branch_names() {
+    assert_eq!(sync_step(1, 1234, PUSH), "Smart Sync 1/1,234 · push");
+    let time = jiff::Timestamp::UNIX_EPOCH;
+    assert_eq!(
+        details(time, 1234, Some("fix/東京-1234")),
+        "1970-01-01 00:00:00 UTC · 1,234 ms · fix/東京-1234"
+    );
+    assert!(details(time, 0, None).ends_with("0 ms · Unknown branch"));
+}

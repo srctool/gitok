@@ -796,3 +796,62 @@ fn a_missing_newline_cannot_join_two_selected_lines() {
     assert_eq!(staged(dir, "file"), b"old");
     assert_eq!(fs::read(dir.join("file")).unwrap(), b"new");
 }
+
+#[test]
+fn discard_rechecks_content_even_when_size_and_mtime_match() {
+    for all in [false, true] {
+        let temp = repository(&[("last.txt", b"original")]);
+        let dir = temp.path();
+        if all {
+            write(dir, "first.txt", "keep");
+        }
+        write(dir, "last.txt", "one");
+        let shown = status(dir).unstaged;
+        let path = dir.join("last.txt");
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        write(dir, "last.txt", "two");
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+        let bin = Bin::default();
+        let error = discard(dir, &shown, &bin).unwrap_err().to_string();
+        assert!(
+            error.contains("last.txt") && error.contains("nothing was discarded"),
+            "{error}"
+        );
+        assert_eq!(fs::read(path).unwrap(), b"two");
+        if all {
+            assert_eq!(fs::read(dir.join("first.txt")).unwrap(), b"keep");
+        }
+        assert!(bin.moved.borrow().is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_blocks_the_whole_discard() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = repository(&[("a", b"initial")]);
+    let dir = temp.path();
+    write(dir, "a", "edit");
+    write(dir, "private", "unreadable");
+    let path = dir.join("private");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&path).is_ok() {
+        return;
+    }
+    let shown = status(dir).unstaged;
+    let bin = Bin::default();
+    let error = discard(dir, &shown, &bin).unwrap_err().to_string();
+    assert!(
+        error.contains("private") && error.contains("verified"),
+        "{error}"
+    );
+    assert!(path.exists());
+    assert!(bin.moved.borrow().is_empty());
+    assert_eq!(fs::read(dir.join("a")).unwrap(), b"edit");
+}

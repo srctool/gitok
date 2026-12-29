@@ -44,12 +44,12 @@ pub fn discard(repo: &Path, changes: &[Change], trash: &impl Trash) -> Result<()
     }
     let now = RepoStatus::read(repo)?.unstaged;
     let now: HashMap<_, _> = now.iter().map(|change| (&change.path, change)).collect();
-    if let Some(change) = changes
-        .iter()
-        .find(|change| now.get(&change.path) != Some(change))
-    {
+    if let Some(change) = changes.iter().find(|change| {
+        now.get(&change.path) != Some(change)
+            || (change.kind != ChangeKind::Deleted && change.snapshot.content.is_none())
+    }) {
         return Err(GitError::Failed(format!(
-            "{} has changed since it was shown, so nothing was discarded. Look at it again, then \
+            "{} has changed since it was shown or could not be verified, so nothing was discarded. Look at it again, then \
              retry.",
             change.path.display()
         )));

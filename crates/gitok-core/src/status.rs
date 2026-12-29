@@ -142,6 +142,8 @@ pub struct Snapshot {
     staged: Option<String>,
     /// Waktu ubah, ukuran, dan jenisnya di folder kerja; `None` bila tidak ada.
     file: Option<(Option<SystemTime>, u64, FileType)>,
+    /// Isi file biasa atau target symlink. Jangan ikuti symlink keluar repo.
+    pub(crate) content: Option<[u8; 32]>,
 }
 
 impl Snapshot {
@@ -154,13 +156,45 @@ impl Snapshot {
                 .map(|d| d.as_nanos());
             stamp.push_str(&format!(":{nanos:?}:{size}:{}", kind.is_symlink()));
         }
+        if let Some(digest) = self.content {
+            use std::fmt::Write;
+            for byte in digest {
+                let _ = write!(stamp, "{byte:02x}");
+            }
+        }
         stamp
     }
 
     fn look(&mut self, path: &Path) {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
         self.file = fs::symlink_metadata(path)
             .ok()
             .map(|file| (file.modified().ok(), file.len(), file.file_type()));
+        self.content = self.file.and_then(|(_, len, kind)| {
+            if kind.is_symlink() {
+                let target = fs::read_link(path).ok()?;
+                return Some(Sha256::digest(target.as_os_str().as_encoded_bytes()).into());
+            }
+            if !kind.is_file() {
+                return None;
+            }
+            let mut file = fs::File::open(path).ok()?;
+            let mut hash = Sha256::new();
+            let mut buffer = [0; 16384];
+            let mut read = 0;
+            loop {
+                let count = file.read(&mut buffer).ok()?;
+                if count == 0 {
+                    return (read == len).then(|| hash.finalize().into());
+                }
+                read += count as u64;
+                if read > len {
+                    return None;
+                }
+                hash.update(&buffer[..count]);
+            }
+        });
     }
 }
 
@@ -461,7 +495,7 @@ fn push(
             is_submodule,
             snapshot: Snapshot {
                 staged: Some(staged.clone()),
-                file: None,
+                ..Snapshot::default()
             },
         });
     }

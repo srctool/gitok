@@ -51,10 +51,7 @@ impl Gitok {
                 &shortcuts::Refresh,
                 cx,
             ),
-            Some(problem) => format!(
-                "{problem} Changes from other programs may only show after you refresh, or \
-                 return to this window."
-            ),
+            Some(problem) => crate::i18n::workspace::refresh_warning(problem),
         }
     }
 

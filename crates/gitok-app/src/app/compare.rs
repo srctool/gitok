@@ -31,14 +31,14 @@ impl Range {
         let total = changes.len();
         changes.retain(|file| self.filter.matches(file));
         let count = |kind| changes.iter().filter(|c| c.kind == kind).count();
-        let body = format!(
-            "{} of {total} files · {} added · {} modified · {} deleted · {} renamed · {} type changes",
+        let body = crate::i18n::changes::comparison_summary(
             changes.len(),
+            total,
             count(ChangeKind::Added),
             count(ChangeKind::Modified),
             count(ChangeKind::Deleted),
             count(ChangeKind::Renamed),
-            count(ChangeKind::TypeChanged)
+            count(ChangeKind::TypeChanged),
         );
         Ok(CommitDetails { body, changes })
     }

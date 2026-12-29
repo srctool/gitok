@@ -130,3 +130,7 @@ pub(crate) fn minutes(value: u64) -> String {
 pub(crate) fn fetch_failed(names: &str, reason: &str) -> String {
     format!("Not reached last time: {names}. {reason}")
 }
+
+pub(crate) fn agent_executable(name: &str) -> String {
+    format!("{name} executable · leave blank to use PATH")
+}

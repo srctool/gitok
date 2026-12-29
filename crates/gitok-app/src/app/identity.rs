@@ -28,12 +28,7 @@ impl Gitok {
     pub(super) fn identity_difference(&self, active: Option<&str>) -> Option<String> {
         let scope = self.identity_scope()?;
         let expected = self.settings.expected_identity(&scope)?;
-        (Some(expected) != active).then(|| {
-            format!(
-                "Identity mismatch · expected {expected} · active {}",
-                active.unwrap_or("unavailable")
-            )
-        })
+        (Some(expected) != active).then(|| operations_text::identity_mismatch(expected, active))
     }
 
     pub(super) fn identity_row(
@@ -48,13 +43,7 @@ impl Gitok {
         let current = status.identity.as_deref().cloned();
         let warning = self.identity_warning(status);
         let label = warning.clone().unwrap_or_else(|| {
-            format!(
-                "{} · {}",
-                status.branch.label(),
-                current
-                    .as_deref()
-                    .unwrap_or(operations_text::GIT_IDENTITY_UNAVAILABLE)
-            )
+            operations_text::branch_identity(&status.branch.label(), current.as_deref())
         });
         let saved = expected.is_some();
         let action = if saved {

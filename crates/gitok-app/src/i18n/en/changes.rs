@@ -158,9 +158,46 @@ pub(crate) fn unavailable_version(side: &str) -> String {
     format!("The {side} version is unavailable. Refresh the diff and try again.")
 }
 
+pub(crate) fn comparison_summary(
+    shown: usize,
+    total: usize,
+    added: usize,
+    modified: usize,
+    deleted: usize,
+    renamed: usize,
+    type_changes: usize,
+) -> String {
+    format!(
+        "{} of {} · {} added · {} modified · {} deleted · {} renamed · {}",
+        number(shown),
+        Count::File.label(total),
+        number(added),
+        number(modified),
+        number(deleted),
+        number(renamed),
+        Count::TypeChange.label(type_changes)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparison_counts_distinguish_filtered_files_and_type_changes() {
+        assert_eq!(
+            comparison_summary(0, 1, 0, 0, 0, 0, 0),
+            "0 of 1 file · 0 added · 0 modified · 0 deleted · 0 renamed · 0 type changes"
+        );
+        assert_eq!(
+            comparison_summary(1, 1, 0, 0, 0, 0, 1),
+            "1 of 1 file · 0 added · 0 modified · 0 deleted · 0 renamed · 1 type change"
+        );
+        assert_eq!(
+            comparison_summary(1010, 2000, 1000, 1, 2, 3, 4),
+            "1,010 of 2,000 files · 1,000 added · 1 modified · 2 deleted · 3 renamed · 4 type changes"
+        );
+    }
 
     #[test]
     fn line_picker_formats_ranges_but_keeps_source_numbers_and_content() {

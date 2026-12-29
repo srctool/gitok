@@ -360,9 +360,23 @@ pub(crate) fn on_branch(branch: &str) -> String {
     format!("on {branch}")
 }
 
+pub(crate) fn refresh_warning(problem: &str) -> String {
+    format!(
+        "{problem} Changes from other programs may only show after you refresh, or return to this window."
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_warning_preserves_the_watcher_error() {
+        assert_eq!(
+            refresh_warning("東京: access denied."),
+            "東京: access denied. Changes from other programs may only show after you refresh, or return to this window."
+        );
+    }
 
     #[test]
     fn worktree_removal_distinguishes_missing_and_existing_folders() {

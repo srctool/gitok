@@ -149,10 +149,7 @@ impl Render for Options {
             );
         if let Some(agent) = self.agent {
             body = body
-                .child(format!(
-                    "{} executable · leave blank to use PATH",
-                    agent.name()
-                ))
+                .child(crate::i18n::preferences::agent_executable(agent.name()))
                 .child(
                     Textarea::new(&self.program)
                         .aria_label(controls::AGENT_EXECUTABLE)

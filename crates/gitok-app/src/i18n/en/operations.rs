@@ -305,9 +305,35 @@ pub(crate) fn repo_in_use(repo: &std::path::Path) -> String {
     )
 }
 
+pub(crate) fn identity_mismatch(expected: &str, active: Option<&str>) -> String {
+    let active = active.unwrap_or("unavailable");
+    format!("Identity mismatch · expected {expected} · active {active}")
+}
+
+pub(crate) fn branch_identity(branch: &str, current: Option<&str>) -> String {
+    format!("{branch} · {}", current.unwrap_or(GIT_IDENTITY_UNAVAILABLE))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn identity_labels_keep_expected_and_active_values_distinct() {
+        assert_eq!(
+            identity_mismatch("Zoë", Some("東京")),
+            "Identity mismatch · expected Zoë · active 東京"
+        );
+        assert_eq!(
+            identity_mismatch("Zoë", None),
+            "Identity mismatch · expected Zoë · active unavailable"
+        );
+        assert_eq!(
+            branch_identity("fix/東京", None),
+            "fix/東京 · Git identity unavailable"
+        );
+        assert_eq!(branch_identity("main", Some("Zoë")), "main · Zoë");
+    }
+
     #[test]
     fn outgoing_distinguishes_unknown_from_zero_and_groups_counts() {
         assert_eq!(outgoing(None), NO_RELIABLE_COUNT);

@@ -7,6 +7,8 @@
 mod agent;
 mod agent_privacy;
 mod agent_worktree;
+mod branch_plan;
+pub use branch_plan::{BranchIntent, BranchPlan};
 mod branches;
 mod cleanup;
 pub use cleanup::{Cleanup, CleanupCandidate};

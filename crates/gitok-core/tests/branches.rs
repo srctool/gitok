@@ -440,3 +440,59 @@ fn issue_branch_never_overwrites_an_ignored_local_file() {
     assert_eq!(std::fs::read(repo.join("local.txt")).unwrap(), b"private");
     assert!(!names(repo).contains(&"feat/123".to_owned()));
 }
+
+#[test]
+fn workspace_branch_review_retries_only_the_unfinished_repo() {
+    use gitok_core::{BranchIntent::*, BranchPlan};
+    let a = repository(&[("a", b"base")]);
+    let b = repository(&[("a", b"base")]);
+    let root_a = gitok_core::repository_root(a.path()).unwrap();
+    let root_b = gitok_core::repository_root(b.path()).unwrap();
+    let first = BranchPlan::review(&root_a, "topic", Create).unwrap();
+    let second = BranchPlan::review(&root_b, "topic", Create).unwrap();
+    write(&root_b, "a", "changed after review");
+    first.run().unwrap();
+    assert!(second.run().is_err());
+    assert!(
+        BranchPlan::review(&root_a, "topic", Switch)
+            .unwrap()
+            .already_current()
+    );
+    assert!(!names(&root_b).contains(&"topic".to_owned()));
+    BranchPlan::review(&root_b, "topic", Create)
+        .unwrap()
+        .run()
+        .unwrap();
+    assert_eq!(
+        std::fs::read(root_b.join("a")).unwrap(),
+        b"changed after review"
+    );
+    assert_eq!(git(&root_a, &["branch", "--show-current"]), "topic");
+    assert_eq!(git(&root_b, &["branch", "--show-current"]), "topic");
+}
+
+#[test]
+fn workspace_switch_blocks_busy_and_overwriting_destinations() {
+    use gitok_core::{BranchIntent::Switch, BranchPlan};
+    let dir = repository(&[("a", b"base")]);
+    let root = gitok_core::repository_root(dir.path()).unwrap();
+    let repo = root.as_path();
+    git(repo, &["branch", "old"]);
+    git(repo, &["worktree", "add", "-b", "busy", "other"]);
+    assert!(
+        BranchPlan::review(repo, "main", Switch)
+            .unwrap()
+            .already_current()
+    );
+    assert!(
+        BranchPlan::review(repo, "busy", Switch)
+            .unwrap_err()
+            .to_string()
+            .contains("worktree")
+    );
+    save(repo, "a", "changed");
+    write(repo, "a", "private");
+    assert!(BranchPlan::review(repo, "old", Switch).is_err());
+    assert!(BranchPlan::review(repo, "missing", Switch).is_err());
+    assert_eq!(git(repo, &["branch", "--show-current"]), "main");
+}

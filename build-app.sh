@@ -5,6 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 PATH="$HOME/.cargo/bin:$PATH"
 export MACOSX_DEPLOYMENT_TARGET=12.0
+mode=dev
 case "$#:${1:-}" in
     0:)
         name="Gitok Dev"
@@ -14,7 +15,8 @@ case "$#:${1:-}" in
         app="$name.app"
         set --
         ;;
-    2:--production)
+    2:--production|2:--prepare-release)
+        mode=$1
         name=Gitok
         bundle=local.gitok
         icon=assets/icon.icns
@@ -73,5 +75,8 @@ cat > "$contents/Info.plist" <<PLIST
 <key>NSDownloadsFolderUsageDescription</key><string>$name reads the repositories you open here.</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$app"
+# Tag ditandatangani setelah kompilasi, di langkah terpisah yang menerima secrets.
+if [ "$mode" != --prepare-release ]; then
+    codesign --force --sign - "$app"
+fi
 echo "Done: $app"

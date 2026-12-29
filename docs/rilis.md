@@ -1,7 +1,9 @@
 # Prosedur rilis
 
-Paket macOS ditandatangani secara ad hoc, belum dengan Developer ID dan belum
-melalui notarization, sehingga macOS akan memperingatkan orang yang mengunduhnya.
+Tag rilis baru mewajibkan Developer ID dan notarization untuk macOS.
+Build Dev dan verifikasi paket di `main` memakai tanda tangan ad hoc.
+Konfigurasi tag perlu diuji dengan kredensial Apple dan Mac bersih sebelum
+menyatakan paket siap didistribusikan.
 Paket Windows dan Linux belum ditandatangani, sehingga SmartScreen dan sebagian
 distribusi juga akan memperingatkan.
 
@@ -18,6 +20,42 @@ Untuk mengulang satu OS di main, tambahkan `-f platform=linux`,
 `-f platform=windows` atau `-f platform=macos`. Tag selalu membangun semua OS.
 Pengemasan memerlukan Python 3, Cargo dan Git untuk memeriksa
 [inventaris lisensi](licenses/README.md).
+
+## Penandatanganan macOS untuk tag
+
+Sebelum membuat tag, siapkan GitHub Actions Secrets berikut pada repo.
+Gunakan runner macOS sementara. Jangan memasukkan sertifikat, password
+atau berkas kunci privat ke repo, log maupun artefak.
+
+| Secret | Isi |
+| --- | --- |
+| `MACOS_CERTIFICATE_BASE64` | Ekspor PKCS#12 (.p12) sertifikat Developer ID Application beserta kunci privat dalam Base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | Password ekspor .p12 |
+| `APPLE_TEAM_ID` | Team ID pemilik sertifikat |
+| `APPLE_API_KEY_BASE64` | Kunci privat .p8 untuk team API key App Store Connect dalam Base64 |
+| `APPLE_KEY_ID` | Key ID pasangan .p8 |
+| `APPLE_ISSUER_ID` | Issuer ID team API key |
+
+Build universal berjalan sebelum langkah yang menerima secrets.
+[Skrip penandatanganan](../scripts/sign-macos.py) memilih tepat satu
+Developer ID Application sesuai tim di keychain sementara. Skrip menandatangani
+aplikasi dengan Hardened Runtime dan stempel waktu, mengirim ZIP sementara
+lewat `notarytool`, menunggu status `Accepted`, lalu menempelkan dan
+memeriksa tiket aplikasi. DMG berisi aplikasi tersebut juga ditandatangani,
+dikirim dan diberi tiket. Keychain sementara dihapus saat langkah berakhir.
+
+Langkah berikutnya membuat ZIP akhir, memeriksa DMG, mengekstrak ZIP
+dan memasang DMG baca saja. Tanda tangan, tiket dan penilaian Gatekeeper
+harus lulus untuk DMG dan kedua salinan aplikasi. Kegagalan menghentikan
+alur sebelum publikasi. Jangan mengganti paket gagal dengan paket ad hoc.
+
+Jalankan `python3 -m unittest discover -s scripts -p 'test_sign_macos.py'`
+untuk memeriksa urutan, penolakan dan pembersihan tanpa menghubungi Apple.
+Saat memverifikasi rilis nyata, unduh ZIP dan DMG melalui Safari di Mac
+bersih, pasang masing-masing secara terpisah, lalu buka dari Finder
+tanpa menghapus atribut karantina. Catat versi macOS, arsitektur, nomor
+rilis dan hasil tiap peluncuran. Ikuti [panduan Apple](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+dan [pengaturan sertifikat runner GitHub](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications).
 
 ## Prasyarat pengguna dan alat rilis
 

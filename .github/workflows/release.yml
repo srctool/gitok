@@ -132,8 +132,27 @@ jobs:
       - name: Apply tag version
         if: github.ref_type == 'tag'
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
-      - name: Package
+      - name: Package for local verification
+        if: github.ref_type != 'tag'
         run: ./scripts/package-macos.sh
+      - name: Build universal application before loading signing credentials
+        if: github.ref_type == 'tag'
+        run: |
+          mkdir "$RUNNER_TEMP/gitok-release"
+          TARGETS="aarch64-apple-darwin x86_64-apple-darwin" ./build-app.sh --prepare-release "$RUNNER_TEMP/gitok-release"
+      - name: Sign and notarize the application and disk image
+        if: github.ref_type == 'tag'
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+        run: python3 scripts/sign-macos.py "$RUNNER_TEMP/gitok-release"
+      - name: Verify final signed distribution with Gatekeeper
+        if: github.ref_type == 'tag'
+        run: ./scripts/package-macos.sh --distribution "$RUNNER_TEMP/gitok-release"
       - name: Verify in-app update packages and recovery
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)

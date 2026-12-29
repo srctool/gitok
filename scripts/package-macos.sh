@@ -6,8 +6,23 @@ cd "$(dirname "$0")/.."
 export TARGETS="${TARGETS:-aarch64-apple-darwin x86_64-apple-darwin}"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-./build-app.sh --production "$stage"
-app="$stage/Gitok.app"
+distribution=false
+case "$#:${1:-}" in
+    0:)
+        if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+            echo "A release tag requires --distribution." >&2
+            exit 1
+        fi
+        ./build-app.sh --production "$stage"
+        app="$stage/Gitok.app"
+        ;;
+    2:--distribution)
+        distribution=true
+        app="$2/Gitok.app"
+        test -s "$2/Gitok.dmg"
+        ;;
+    *) echo "Usage: $0 [--distribution SIGNED_FOLDER]" >&2; exit 2 ;;
+esac
 
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 slices=$(lipo -archs "$app/Contents/MacOS/gitok")
@@ -24,11 +39,23 @@ mkdir -p "$out"
 rm -f "$zip" "$dmg"
 ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip"
 
-./scripts/create-macos-dmg.sh "$app" "$dmg"
+if [ "$distribution" = true ]; then
+    test "$arch" = universal
+    ditto "$2/Gitok.dmg" "$dmg"
+    codesign --verify --strict "$dmg"
+    xcrun stapler validate "$dmg"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+else
+    ./scripts/create-macos-dmg.sh "$app" "$dmg"
+fi
 
 # Yang diunduh orang harus tetap bertanda tangan sah, bisa jalan, dan berkanal production.
 verify_app() {
-    codesign --verify --strict "$1"
+    codesign --verify --strict --all-architectures "$1"
+    if [ "$distribution" = true ]; then
+        xcrun stapler validate "$1"
+        spctl --assess --type execute --verbose=2 "$1"
+    fi
     program="$1/Contents/MacOS/gitok"
     cmp "$app/Contents/MacOS/gitok" "$program"
     test "$(lipo -archs "$program")" = "$slices"

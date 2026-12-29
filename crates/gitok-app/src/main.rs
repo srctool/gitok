@@ -34,6 +34,8 @@ fn main() {
     app::flows::MAIN_ENTERED.get_or_init(std::time::Instant::now);
     console::attach_parent();
     let mut arguments = std::env::args_os().skip(1).peekable();
+    let restarted =
+        channel::PRODUCTION && arguments.next_if(|arg| arg == "--gitok-updated").is_some();
     let check = arguments.peek().and_then(|argument| Check::named(argument));
     if let Some(check) = check {
         arguments.next();
@@ -97,7 +99,10 @@ fn main() {
                 if check == Some(Check::Flows) {
                     app::flows::WINDOW_CREATED.get_or_init(std::time::Instant::now);
                 }
-                let gitok = cx.new(|cx| Gitok::new(folder, window, cx));
+                let gitok = cx.new(|cx| Gitok::new(folder, restarted, window, cx));
+                if restarted || check == Some(Check::Window) {
+                    window.activate_window();
+                }
                 #[cfg(not(feature = "production"))]
                 if check == Some(Check::Flows) {
                     gitok.update(cx, |_, cx| app::flows::start(window, cx));
@@ -127,7 +132,14 @@ fn main() {
             });
             // Jendela yang tertutup penuh oleh aplikasi lain tidak digambar.
             cx.activate(true);
-            if check.is_some() {
+            if restarted {
+                cx.spawn(async move |cx| {
+                    if window.await.is_err() {
+                        cx.update(|cx| cx.quit());
+                    }
+                })
+                .detach();
+            } else if check.is_some() {
                 cx.spawn(async move |_| {
                     if let Err(error) = window.await {
                         check::fail(error);

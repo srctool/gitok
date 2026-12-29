@@ -139,9 +139,30 @@ untuk autentikasi HTTPS. Lihat [panduan panel GitHub](../README.md#issues-dan-pu
 
 ## Update dan rollback
 
-Penanda **Update available** membuka halaman rilis. Pilih versi stabil dan
-format yang sama dengan instalasi saat ini. Gitok Dev memakai konfigurasi
-terpisah dan diperbarui dari kode sumber.
+Pada instalasi yang dikenali, klik **Update** di sidebar dan konfirmasikan
+restart. Gitok memerlukan koneksi ke GitHub dan akses tulis ke folder
+aplikasi. Selesaikan operasi yang aktif dan simpan draf commit lebih dulu.
+Gitok mengunduh paket ke folder sementara di samping aplikasi, memeriksa
+ukuran, SHA-256, format executable dan versi production, lalu membuka versi
+baru. Draf yang belum disimpan menghalangi pemasangan. Jika penggantian
+gagal atau jendela baru tidak terbuka, Gitok mencoba mengembalikan berkas
+lama dan menampilkan alasan kegagalan.
+
+Gitok memakai curl sistem dan metadata [rilis GitHub](https://github.com/srctool/gitok/releases).
+Pemeriksaan SHA-256 membandingkan unduhan dengan catatan GitHub untuk aset
+yang sama. Keasliannya tetap bergantung pada GitHub dan akun penerbit.
+Periksa juga [batas penandatanganan paket](rilis.md).
+
+Pembaruan langsung mendukung Gitok.app universal, ZIP Windows x64 biasa
+dan portable, arsip Linux x86_64 lengkap serta AppImage. Pertahankan
+berkas lisensi di samping executable saat mengekstrak ZIP atau tar.gz.
+Untuk instalasi terkelola, gunakan pengelola paket semula. Penanda
+**Update available** membuka halaman rilis untuk pemasangan manual.
+Gitok Dev memakai konfigurasi terpisah dan diperbarui dari kode sumber.
+
+### Pemulihan manual
+
+Pilih versi stabil dan format yang sama dengan instalasi saat ini.
 
 | Instalasi | Paket | Folder konfigurasi Gitok |
 | --- | --- | --- |

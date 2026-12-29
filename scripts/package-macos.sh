@@ -10,7 +10,8 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/Gitok.app"
 
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
-arch=$(lipo -archs "$app/Contents/MacOS/gitok")
+slices=$(lipo -archs "$app/Contents/MacOS/gitok")
+arch=$slices
 case "$arch" in
     "arm64 x86_64"|"x86_64 arm64") arch=universal ;;
     arm64|x86_64) ;;
@@ -33,10 +34,7 @@ verify_app() {
     codesign --verify --strict "$1"
     program="$1/Contents/MacOS/gitok"
     cmp "$app/Contents/MacOS/gitok" "$program"
-    case "$arch" in
-        universal) lipo "$program" -verify_arch arm64 x86_64 ;;
-        *) lipo "$program" -verify_arch "$arch" ;;
-    esac
+    test "$(lipo -archs "$program")" = "$slices"
     test "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist")" = local.gitok
     test "$(plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist")" = "$version"
     test "$("$program" --version)" = "Gitok $version (local.gitok)"

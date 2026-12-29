@@ -23,6 +23,12 @@ struct Draft {
 }
 
 impl Drafts {
+    pub(super) fn has_text(&self, cx: &App) -> bool {
+        self.0
+            .values()
+            .any(|draft| !draft.input.read(cx).value().is_empty())
+    }
+
     /// Yang tertulis untuk `repo` saat ini.
     pub(super) fn message(&self, repo: &Path, cx: &App) -> SharedString {
         let draft = self.0.get(repo);

@@ -42,11 +42,13 @@ Ulangi setelah memasang `gh` tanpa menutup aplikasi.
 3. Workflow menyamakan versi di `Cargo.toml` dan `Cargo.lock` pada salinan
    build macOS, Windows, dan Linux. Setelah sepuluh paket siap, workflow
    menerbitkan rilis. Jika gagal, jalankan ulang dari halaman Actions.
-   Gitok bisa menawarkan update sejak tag muncul, sebelum paket tersedia.
+   Penanda berbasis tag pada instalasi manual bisa muncul sebelum paket
+   tersedia. Update langsung menunggu aset rilis yang cocok beserta digest.
 4. Tinjau dan gabungkan PR sinkronisasi versi ke `main`. Aktifkan
    **Allow GitHub Actions to create and approve pull requests** di pengaturan
    Actions repo agar bot dapat membuka PR. Workflow tidak menggabungkannya.
-5. Pastikan penanda update di Gitok mengarah ke halaman rilis yang benar.
+5. Pastikan **Update** menawarkan paket versi yang benar. Pada instalasi
+   terkelola, periksa tautan **Update available** ke halaman rilis.
 
 Paket juga bisa dibuat sendiri, misalnya untuk dicoba sebelum versi dinaikkan:
 
@@ -72,12 +74,20 @@ Hasilnya:
 - `dist/Gitok-X.Y.Z-linux-x86_64.rpm`
 - `dist/Gitok-X.Y.Z-linux-x86_64.flatpak`
 
-Penanda update membuka halaman rilis GitHub. Pengguna mengunduh dan
-mengganti aplikasi secara manual. Gunakan ZIP macOS, ZIP Windows atau
-`.tar.gz` Linux sesuai [panduan pemulihan](instalasi.md#update-dan-rollback).
-`.dmg`, installer Windows, AppImage, `.deb`, `.rpm`, dan Flatpak untuk pasang
-manual. Paket Windows portable menyimpan pengaturannya di folder `data` di
-samping programnya.
+Lihat [update dan rollback](instalasi.md#update-dan-rollback) untuk pilihan
+paket. Installer Windows, DMG, DEB, RPM dan Flatpak tidak digunakan sebagai
+arsip pengganti. Update langsung memakai ZIP, tar.gz atau AppImage. Pada
+Windows portable, folder `data` serta penanda `portable` tetap di tempat.
+
+Setiap runner menguji penggantian dan pemulihan berkas dengan paket lokal
+melalui tes `built_package_verifies_and_rolls_back`. Tes mengekstrak paket,
+memeriksa versi dengan `--version` dan menyimulasikan kegagalan pembukaan
+jendela baru. Jalankan hanya dengan build tepercaya. Contoh macOS berikut
+memerlukan versi arsip yang sama dengan versi workspace.
+
+```sh
+GITOK_TEST_ARCHIVE=dist/Gitok-0.2.1-macos-universal.zip cargo test --locked -p gitok-core --lib update::install::tests::built_package_verifies_and_rolls_back -- --ignored --exact
+```
 
 Skrip berhenti dengan galat bila kanal atau nomor versi di dalam paket tidak
 cocok. Di macOS, tanda tangan juga diperiksa. Di Windows, yang diperiksa juga

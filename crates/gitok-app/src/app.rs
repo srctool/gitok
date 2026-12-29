@@ -67,7 +67,6 @@ mod worktrees;
 
 use std::path::{Path, PathBuf};
 
-use gitok_core::update::Version;
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, Task, Window,
@@ -161,7 +160,9 @@ pub(crate) struct Gitok {
     palette: Option<gpui_kit::WeakEntity<palette::Palette>>,
     /// Proyek dibaca ulang sendiri saat berubah dari luar.
     keeps_up: bool,
-    update: Option<Version>,
+    signal_restart: bool,
+    update: Option<updates::Offer>,
+    update_phase: Option<updates::Phase>,
     repositories_place: ListPlace,
     repo_query: Entity<InputState>,
     sidebar_filter: repositories::Filter,
@@ -199,6 +200,7 @@ impl Gitok {
 
     pub(crate) fn new(
         folder: Option<PathBuf>,
+        signal_restart: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -364,7 +366,9 @@ impl Gitok {
             code_review_dialog: None,
             compose_all_editor: None,
             keeps_up: true,
+            signal_restart,
             update: None,
+            update_phase: None,
             repositories_place: ListPlace::default(),
             repo_query,
             sidebar_filter: Default::default(),
@@ -428,6 +432,12 @@ impl Render for Gitok {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(not(feature = "production"))]
         flows::DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if std::mem::take(&mut self.signal_restart) {
+            window.on_next_frame(|_, _| {
+                use std::io::Write as _;
+                let _ = writeln!(std::io::stdout(), "Gitok window ready");
+            });
+        }
         div()
             .id("gitok")
             .key_context(shortcuts::CONTEXT)
@@ -482,7 +492,15 @@ impl Render for Gitok {
                 this.step_row(false, window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings(cx)))
-            .child(if self.full_screen() {
+            .child(if self.update_phase == Some(updates::Phase::Installing) {
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(controls::INSTALLING_UPDATE)
+                    .into_any_element()
+            } else if self.full_screen() {
                 self.render_full_screen(cx)
             } else {
                 h_resizable("panes")

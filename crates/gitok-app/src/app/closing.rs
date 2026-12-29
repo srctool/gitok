@@ -17,6 +17,9 @@ impl Gitok {
     /// boleh langsung keluar. Bila tidak, yang sudah diterima diselesaikan
     /// dulu, yang baru ditolak, dan aplikasi keluar sendiri sesudahnya.
     pub(crate) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.update_phase == Some(super::updates::Phase::Installing) {
+            return false;
+        }
         if self.operations.is_idle() {
             return true;
         }

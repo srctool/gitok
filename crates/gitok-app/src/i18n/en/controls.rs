@@ -190,6 +190,12 @@ pub(crate) const BATCH_STOP_HINT: &str =
     "Select repositories. The batch stops on the first failure.";
 pub(crate) const ALL: &str = "All";
 pub(crate) const NONE: &str = "None";
+pub(crate) const DOWNLOAD_UPDATE: &str = "Download, verify and restart Gitok";
+pub(crate) const DOWNLOADING_UPDATE: &str = "Downloading and verifying…";
+pub(crate) const INSTALLING_UPDATE: &str = "Installing update and restarting Gitok…";
+pub(crate) const UPDATE_BUSY: &str =
+    "Finish active work, close dialogs and save or clear commit drafts before updating.";
+pub(crate) const UPDATE_CONFIRM: &str = "Gitok will download the package from GitHub, verify it and restart. Save your work before continuing.";
 pub(crate) const UPDATE_AVAILABLE: &str = "Update available";
 pub(crate) const WORKSPACE_NAME: &str = "Workspace name";
 pub(crate) const SAVE_AND_OPEN: &str = "Save and open";

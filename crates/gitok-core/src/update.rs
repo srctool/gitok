@@ -1,7 +1,12 @@
-//! Cek versi baru dari tag `vX.Y.Z` di repo Gitok.
-//!
-//! Memakai `git ls-remote`, jadi tidak perlu pustaka HTTP maupun API GitHub
-//! (yang dibatasi per jam). Tidak ada data pengguna yang dikirim.
+//! Production memakai metadata paket GitHub. Gitok Dev hanya memeriksa
+//! tag di repository pengujian yang dipilih pengguna.
+
+mod download;
+mod install;
+pub use install::{Installation, Prepared};
+mod package;
+pub use download::latest_package;
+pub use package::{Package, Target};
 
 use std::{fmt, str::FromStr};
 

@@ -331,7 +331,7 @@ impl Gitok {
     pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let marker = self
             .update
-            .map(|version| updates::marker(version, cx).into_any_element());
+            .map(|offer| updates::marker(offer, self.update_phase, cx).into_any_element());
         v_flex()
             .size_full()
             .pt(window::SIDEBAR_TOP)

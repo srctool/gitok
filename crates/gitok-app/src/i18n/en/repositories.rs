@@ -161,9 +161,66 @@ pub(crate) fn sidebar_label(color: &str, symbol: &str) -> String {
     format!("{color} {symbol}")
 }
 
+pub(crate) const UNINITIALIZED: &str = "not initialized";
+
+pub(crate) fn branch_changes(branch: &str, changes: usize) -> String {
+    format!("{branch}, {}", Count::ChangedPath.label(changes))
+}
+
+pub(crate) fn row_label(name: &str, description: &str) -> String {
+    format!("{name}, {description}")
+}
+
+pub(crate) fn row_hint(path: &std::path::Path, description: &str) -> String {
+    format!("{} · {description}", path.display())
+}
+
+pub(crate) fn batch_label(verb: &str, name: &str, turn: impl std::fmt::Display) -> String {
+    format!("{verb} {name}, {turn}")
+}
+
+pub(crate) fn batch_progress(turn: impl std::fmt::Display, name: &str) -> String {
+    format!("{turn}: {name}")
+}
+
+pub(crate) fn sync_counts(behind: u32, outgoing: Option<u32>) -> Option<String> {
+    let mut parts = Vec::new();
+    if behind > 0 {
+        parts.push(format!("↓{}", number(behind as usize)));
+    }
+    match outgoing {
+        None => parts.push("↑?".into()),
+        Some(0) => {}
+        Some(n) => parts.push(format!("↑{}", number(n as usize))),
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sidebar_distinguishes_unknown_outgoing_counts_from_zero() {
+        assert_eq!(sync_counts(0, Some(0)), None);
+        assert_eq!(sync_counts(0, None).as_deref(), Some("↑?"));
+        assert_eq!(sync_counts(1000, None).as_deref(), Some("↓1,000 ↑?"));
+        assert_eq!(sync_counts(1, Some(2345)).as_deref(), Some("↓1 ↑2,345"));
+    }
+
+    #[test]
+    fn sidebar_labels_keep_branch_and_repository_names() {
+        let details = branch_changes("fix/1234", 1);
+        assert_eq!(
+            row_label("東京", &details),
+            "東京, fix/1234, 1 changed path"
+        );
+        assert_eq!(
+            batch_label("Fetching", "東京", "1 of 2"),
+            "Fetching 東京, 1 of 2"
+        );
+        assert_eq!(batch_progress("1 of 2", "東京"), "1 of 2: 東京");
+    }
+
     #[test]
     fn dashboard_uses_singular_labels_and_preserves_unknown_outgoing_counts() {
         assert_eq!(

@@ -314,9 +314,44 @@ pub(crate) fn branch_identity(branch: &str, current: Option<&str>) -> String {
     format!("{branch} · {}", current.unwrap_or(GIT_IDENTITY_UNAVAILABLE))
 }
 
+pub(crate) fn refusal(reason: &str) -> String {
+    format!("{reason}.")
+}
+
+pub(crate) fn addressed(name: &str, message: &str) -> String {
+    format!("{name}: {message}")
+}
+
+pub(crate) fn project_message(project: &str, message: &str) -> String {
+    format!("{project} · {message}")
+}
+
+pub(crate) fn with_details(summary: &str, details: impl std::fmt::Display) -> String {
+    format!("{summary}\n{details}")
+}
+
+pub(crate) fn preview(text: &str) -> String {
+    match text.split_once('\n') {
+        Some((first, _)) => format!("{first}..."),
+        None => text.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn notification_preview_keeps_details_out_of_the_first_line() {
+        let title = addressed("東京", "Fetch failed");
+        assert_eq!(preview(&title), "東京: Fetch failed");
+        let full = with_details(&title, "Retry later");
+        assert_eq!(preview(&full), "東京: Fetch failed...");
+        assert_eq!(
+            project_message("café", &full),
+            "café · 東京: Fetch failed\nRetry later"
+        );
+    }
+
     #[test]
     fn identity_labels_keep_expected_and_active_values_distinct() {
         assert_eq!(

@@ -166,11 +166,7 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                             && branch.outgoing.is_none(),
                         behind: branch.behind,
                     };
-                    let mut description = format!(
-                        "{}, {}",
-                        branch_label(branch),
-                        crate::i18n::Count::ChangedPath.label(changes)
-                    );
+                    let mut description = labels::branch_changes(&branch_label(branch), changes);
                     if conflicts > 0 {
                         description.push_str(&labels::unresolved(conflicts));
                     }
@@ -191,9 +187,10 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                         description,
                     )
                 }
-                RepoState::Uninitialized => {
-                    (SummaryState::Uninitialized, "not initialized".to_owned())
-                }
+                RepoState::Uninitialized => (
+                    SummaryState::Uninitialized,
+                    labels::UNINITIALIZED.to_owned(),
+                ),
                 RepoState::Failed(error) => (SummaryState::Failed, error.to_string()),
             };
             RepoSummary {
@@ -569,12 +566,12 @@ impl Gitok {
             let rest = if next.is_empty() {
                 workspace_text::THIS_IS_THE_LAST_ONE.to_owned()
             } else {
-                workspace_text::next_repositories(&next.join(", then "))
+                workspace_text::next_repositories(&next)
             };
             let progress = div()
                 .id("batching")
                 .role(Role::Status)
-                .aria_label(format!("{verb} {name}, {turn}"))
+                .aria_label(labels::batch_label(verb, &name, turn))
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -583,7 +580,7 @@ impl Gitok {
                 .child(if stopping {
                     workspace_text::STOPPING.to_owned()
                 } else {
-                    format!("{turn}: {shown}")
+                    labels::batch_progress(turn, &shown)
                 });
             let stopping_hint = match lane {
                 Batch::Push => workspace_text::pushing_repo(&name, &rest),
@@ -1122,9 +1119,11 @@ fn repo_item(
                 )
             })
             .children(sync.clone())
-            .when(*changes > 0, |this| this.child(changes.to_string()))
+            .when(*changes > 0, |this| {
+                this.child(crate::i18n::number(*changes))
+            })
             .into_any_element(),
-        SummaryState::Uninitialized => "not initialized".into_any_element(),
+        SummaryState::Uninitialized => labels::UNINITIALIZED.into_any_element(),
         SummaryState::Failed => Icon::new(IconName::CircleAlert)
             .xsmall()
             .text_color(theme.danger)
@@ -1142,7 +1141,7 @@ fn repo_item(
         .text_size(theme::text(12.5))
         .text_color(if active { theme.foreground } else { dim })
         .when(active, |this| this.font_weight(FontWeight::MEDIUM))
-        .pressable(format!("{name}, {description}"), cx)
+        .pressable(labels::row_label(&name, description), cx)
         .aria_selected(active)
         .child(glow)
         .child(if let Some((closed, owner)) = fold {
@@ -1226,7 +1225,7 @@ fn repo_item(
                 .text_color(dim)
                 .child(state),
         );
-    hint(item, format!("{} · {description}", repo.path.display()))
+    hint(item, labels::row_hint(&repo.path, description))
 }
 
 /// Nama branch, atau commit-nya bila HEAD terlepas.
@@ -1240,22 +1239,12 @@ pub(super) fn branch_label(branch: &Branch) -> String {
 
 /// Commit yang belum di-pull (↓) dan belum di-push (↑), bila ada.
 pub(super) fn sync_label(branch: &Branch) -> Option<String> {
-    let mut parts = [
-        ('↓', branch.behind),
-        ('↑', branch.outgoing.unwrap_or_default()),
-    ]
-    .into_iter()
-    .filter(|(_, count)| *count > 0)
-    .map(|(arrow, count)| format!("{arrow}{count}"))
-    .collect::<Vec<_>>();
-    if branch.has_remote
-        && !branch.is_detached()
-        && branch.oid.is_some()
-        && branch.outgoing.is_none()
-    {
-        parts.push("↑?".into());
-    }
-    (!parts.is_empty()).then(|| parts.join(" "))
+    let outgoing = if branch.has_remote && !branch.is_detached() && branch.oid.is_some() {
+        branch.outgoing
+    } else {
+        Some(branch.outgoing.unwrap_or_default())
+    };
+    labels::sync_counts(branch.behind, outgoing)
 }
 
 /// Selisih pointer submodule dalam kata-kata, bukan hash.

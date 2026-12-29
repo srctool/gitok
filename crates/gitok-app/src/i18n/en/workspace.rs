@@ -264,8 +264,8 @@ pub(crate) fn earlier_commits(count: usize) -> String {
     }
 }
 
-pub(crate) fn next_repositories(names: &str) -> String {
-    format!("Next: {names}")
+pub(crate) fn next_repositories(names: &[String]) -> String {
+    format!("Next: {}", names.join(", then "))
 }
 
 pub(crate) fn pushing_repo(name: &str, rest: &str) -> String {

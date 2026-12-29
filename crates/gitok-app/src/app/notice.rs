@@ -203,9 +203,9 @@ impl Gitok {
                 let summary = push.as_ref().map(|check| check.summary());
                 let shown = if expanded {
                     match summary {
-                        Some(summary) => {
-                            gitok_core::redact_diagnostic(&format!("{summary}\n{details}"))
-                        }
+                        Some(summary) => gitok_core::redact_diagnostic(
+                            &operations_text::with_details(&summary, &details),
+                        ),
                         None => details.clone(),
                     }
                 } else {
@@ -407,9 +407,10 @@ impl Gitok {
                         None => again.on_click(cx.listener(move |this, _, window, cx| {
                             this.review_targets(&project, super::notice::Batch::Fetch, window, cx)
                         })),
-                        Some((repo, reason)) => {
-                            hint(again, format!("{}: {reason}", self.repo_name(repo)))
-                        }
+                        Some((repo, reason)) => hint(
+                            again,
+                            operations_text::addressed(&self.repo_name(repo), reason),
+                        ),
                     }
                 })
             }
@@ -429,9 +430,10 @@ impl Gitok {
                         None => again.on_click(cx.listener(move |this, _, window, cx| {
                             this.review_targets(&project, super::notice::Batch::Push, window, cx)
                         })),
-                        Some((repo, reason)) => {
-                            hint(again, format!("{}: {reason}", self.repo_name(repo)))
-                        }
+                        Some((repo, reason)) => hint(
+                            again,
+                            operations_text::addressed(&self.repo_name(repo), reason),
+                        ),
                     }
                 })
             }
@@ -498,7 +500,7 @@ impl Gitok {
             failure.text.lines().next().unwrap_or_default().to_owned()
         };
         if let Some(check) = &failure.push {
-            shown.push_str(&format!("\n{}", check.summary()));
+            shown = operations_text::with_details(&shown, check.summary());
         }
         if here && self.git_ready() && self.project.contains(repo) {
             if let Some(check) = &failure.push {
@@ -533,7 +535,7 @@ impl Gitok {
             }
         }
         if !here {
-            shown = format!("{} · {shown}", project_name(&failure.project));
+            shown = operations_text::project_message(&project_name(&failure.project), &shown);
         }
         problem(
             "batch-failure",
@@ -547,10 +549,7 @@ impl Gitok {
     pub(super) fn render_done(&self, place: Place, cx: &App) -> Option<AnyElement> {
         let done = self.done.as_ref().filter(|done| done.place == place)?;
         let text = &done.text;
-        let line = match text.split_once('\n') {
-            Some((first, _)) => format!("{first}..."),
-            None => text.to_string(),
-        };
+        let line = operations_text::preview(text);
         let line = h_flex()
             .id("done")
             .role(Role::Status)

@@ -109,7 +109,7 @@ impl Gitok {
             let is_repeated =
                 self.operations.is_doing(&repo, kind) || self.operations.is_outdated(&repo, kind);
             if !is_repeated {
-                self.report(&repo, format!("{reason}."));
+                self.report(&repo, operations_text::refusal(reason));
                 cx.notify();
             }
             return;
@@ -371,7 +371,7 @@ impl Gitok {
             ),
         ];
         let left = left.iter().filter(|(_, names)| !names.is_empty());
-        let left = left.map(|(label, names)| format!("{label}: {names}"));
+        let left = left.map(|(label, names)| operations_text::addressed(label, names));
         let has_failed = problem.is_some();
         let lines = problem.into_iter().chain(left).collect::<Vec<_>>();
         if !lines.is_empty() {
@@ -424,7 +424,7 @@ impl Gitok {
                     true => Done::new(Place::ComposeAll, text, cx),
                     false => Done::new(
                         Place::Footer,
-                        format!("{}: {text}", short_path(&job.project)),
+                        operations_text::addressed(&short_path(&job.project), &text),
                         cx,
                     ),
                 });
@@ -462,7 +462,7 @@ impl Gitok {
                 } else {
                     Done::new(
                         Place::Footer,
-                        format!("{}: {text}", short_path(&job.project)),
+                        operations_text::addressed(&short_path(&job.project), &text),
                         cx,
                     )
                 }
@@ -518,7 +518,8 @@ impl Gitok {
         self.batch_failure = Some(BatchFailure {
             project: job.project.clone(),
             repo: repo.to_owned(),
-            text: gitok_core::redact_diagnostic(&format!("{text}\n{error}")).into(),
+            text: gitok_core::redact_diagnostic(&operations_text::with_details(&text, error))
+                .into(),
             batch,
             expanded: false,
             push: match &job.action {
@@ -612,12 +613,12 @@ impl Gitok {
     /// Kabar tentang `repo`, dengan namanya bila bukan yang sedang ditampilkan.
     pub(super) fn addressed(&self, repo: &Path, text: String) -> String {
         if self.navigation.tab().all_changes.is_some() {
-            return format!("{} · {text}", short_path(repo));
+            return operations_text::project_message(&short_path(repo), &text);
         }
         if self.navigation.repo().is_some_and(|shown| shown == repo) {
             text
         } else {
-            format!("{}: {text}", self.repo_name(repo))
+            operations_text::addressed(&self.repo_name(repo), &text)
         }
     }
 
@@ -717,7 +718,7 @@ impl Gitok {
             .collect::<Vec<_>>();
         if requests.is_empty() {
             if let Some((repo, reason)) = refused {
-                self.report(&repo, format!("{reason}."));
+                self.report(&repo, operations_text::refusal(reason));
                 cx.notify();
             }
             return;

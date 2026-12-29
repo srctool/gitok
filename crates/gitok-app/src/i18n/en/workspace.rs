@@ -327,9 +327,65 @@ pub(crate) fn watching(folder: &str, problem: Option<&str>) -> String {
     }
 }
 
+pub(crate) fn setup_title(action: &str) -> String {
+    format!("{action} repository")
+}
+
+pub(crate) fn clone_into(path: &std::path::Path) -> String {
+    format!("Clone into {}", path.display())
+}
+
+pub(crate) fn create_worktree(folder: &str) -> String {
+    format!("Creates {folder}")
+}
+
+pub(crate) fn remove_worktree(folder: &str, missing: bool) -> String {
+    if missing {
+        format!(
+            "{folder} cannot be found. Git will forget this worktree. If the folder is on a disk that is not connected, keep it instead."
+        )
+    } else {
+        format!(
+            "{folder} will be deleted and cannot be brought back, including files that Git ignores, such as .env and build output. Its branch and commits are kept."
+        )
+    }
+}
+
+pub(crate) const FOLDER_NOT_FOUND: &str = "folder not found";
+pub(crate) const LOCKED: &str = "locked";
+pub(crate) const MAIN_FOLDER: &str = "main folder";
+pub(crate) const OPEN_NOW: &str = "open now";
+
+pub(crate) fn on_branch(branch: &str) -> String {
+    format!("on {branch}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worktree_removal_distinguishes_missing_and_existing_folders() {
+        let folder = "café 東京";
+        let missing = remove_worktree(folder, true);
+        assert!(missing.starts_with("café 東京 cannot be found. Git will forget this worktree."));
+        assert!(missing.contains("disk that is not connected, keep it instead."));
+        assert!(!missing.contains("will be deleted"));
+        let deletion = remove_worktree(folder, false);
+        assert!(deletion.starts_with("café 東京 will be deleted and cannot be brought back"));
+        assert!(deletion.contains("files that Git ignores, such as .env and build output"));
+        assert!(deletion.ends_with("Its branch and commits are kept."));
+    }
+
+    #[test]
+    fn setup_preserves_unicode_paths_and_branch_names() {
+        assert_eq!(
+            clone_into(std::path::Path::new("café 東京")),
+            "Clone into café 東京"
+        );
+        assert_eq!(on_branch("fix/東京"), "on fix/東京");
+        assert_eq!(detached_at("1234567"), "detached at 1234567");
+    }
 
     #[test]
     fn selection_reports_skipped_folders_only_when_present() {

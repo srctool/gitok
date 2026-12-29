@@ -99,7 +99,7 @@ impl Gitok {
             dialog
                 .width(px(480.))
                 .centered()
-                .title(format!("{} repository", mode.label()))
+                .title(workspace_text::setup_title(mode.label()))
                 .overlay_closable(false)
                 .keyboard(idle)
                 .close_button(idle)
@@ -283,7 +283,7 @@ impl Render for Setup {
             });
         let help = match self.mode {
             Mode::Clone => match self.clone_destination(cx) {
-                Ok(path) => format!("Clone into {}", path.display()),
+                Ok(path) => workspace_text::clone_into(&path),
                 Err(_) => workspace_text::EMPTY_FOLDER_HINT.to_owned(),
             },
             Mode::Init => workspace_text::CREATE_REPOSITORY_HINT.to_owned(),

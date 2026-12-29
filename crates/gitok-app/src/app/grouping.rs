@@ -5,8 +5,8 @@ use super::{
     queue::{Action, Kind},
 };
 use crate::components::{button, hint, primary_button};
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{changes as messages, controls};
 use gitok_core::{CommitGroup, CommitPlan};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -59,10 +59,7 @@ impl Gitok {
         let Some(repo) = self.selected_repo() else {
             return;
         };
-        let title = match &list {
-            Some(list) => format!("Review {} · {}", list.name, repo.name()),
-            None => format!("Group staged changes · {}", repo.name()),
-        };
+        let title = messages::grouping(&repo.name(), list.as_ref().map(|list| list.name.as_str()));
         let repo = repo.path.clone();
         let owner = cx.entity();
         let view = cx.new(|cx: &mut Context<Groups>| {
@@ -320,7 +317,7 @@ impl Render for Groups {
                             item.child(
                                 Textarea::new(&g.message)
                                     .text_sm()
-                                    .aria_label(format!("Group {} message", ix + 1)),
+                                    .aria_label(messages::group_message(ix + 1)),
                             )
                         })
                         .children(g.files.iter().map(|&f| self.row(plan, f, Some(ix), cx))),

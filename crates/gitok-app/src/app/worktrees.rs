@@ -75,17 +75,7 @@ impl Gitok {
             return;
         };
         let folder = short_path(&worktree.path);
-        let description = if worktree.is_missing {
-            format!(
-                "{folder} cannot be found. Git will forget this worktree. If the folder is on a \
-                 disk that is not connected, keep it instead."
-            )
-        } else {
-            format!(
-                "{folder} will be deleted and cannot be brought back, including files that Git \
-                 ignores, such as .env and build output. Its branch and commits are kept."
-            )
-        };
+        let description = workspace_text::remove_worktree(&folder, worktree.is_missing);
         let question = Question {
             title: workspace_text::CONFIRM_REMOVE_WORKTREE.into(),
             description,
@@ -120,7 +110,7 @@ impl Gitok {
         let explanation = if branch.is_empty() {
             workspace_text::WORKTREE_HINT.into()
         } else {
-            format!("Creates {}", short_path(&all.path_for(&branch)))
+            workspace_text::create_worktree(&short_path(&all.path_for(&branch)))
         };
         let owner = cx.entity().downgrade();
         let count = all.entries.len();
@@ -166,10 +156,10 @@ fn render_row(
     let theme = cx.theme();
     let dim = theme.muted_foreground;
     let note = [
-        (worktree.is_missing, "folder not found"),
-        (worktree.is_locked, "locked"),
-        (worktree.is_main, "main folder"),
-        (worktree.is_current, "open now"),
+        (worktree.is_missing, workspace_text::FOLDER_NOT_FOUND),
+        (worktree.is_locked, workspace_text::LOCKED),
+        (worktree.is_main, workspace_text::MAIN_FOLDER),
+        (worktree.is_current, workspace_text::OPEN_NOW),
     ]
     .into_iter()
     .filter(|(applies, _)| *applies)
@@ -185,8 +175,8 @@ fn render_row(
         false => (IconName::Folder, dim),
     };
     let head = match &worktree.branch {
-        Some(branch) => format!("on {branch}"),
-        None => format!("detached at {}", worktree.oid.get(..7).unwrap_or_default()),
+        Some(branch) => workspace_text::on_branch(branch),
+        None => workspace_text::detached_at(worktree.oid.get(..7).unwrap_or_default()),
     };
     components::row(ix, cx)
         .child(row_hint(worktree.path.display().to_string()))

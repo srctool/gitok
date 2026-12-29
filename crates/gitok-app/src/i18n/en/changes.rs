@@ -82,9 +82,43 @@ pub(crate) fn deletions(count: usize) -> String {
     format!("−{}", number(count))
 }
 
+pub(crate) fn changelists(repo: &str, branch: &str) -> String {
+    format!("Changelists · {repo} · {branch}")
+}
+
+pub(crate) fn membership(change: &str, state: &str, owner: &str) -> String {
+    format!("{change} · {state} · {owner}")
+}
+
+pub(crate) fn list_size(name: &str, count: usize) -> String {
+    format!("{name} · {}", Count::File.label(count))
+}
+
+pub(crate) fn grouping(repo: &str, list: Option<&str>) -> String {
+    match list {
+        Some(name) => format!("Review {name} · {repo}"),
+        None => format!("Group staged changes · {repo}"),
+    }
+}
+
+pub(crate) fn group_message(index: usize) -> String {
+    format!("Group {} message", number(index))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changelists_preserve_names_and_format_only_display_counts() {
+        let name = "東京 (1234)";
+        assert_eq!(list_size(name, 0), "東京 (1234) · 0 files");
+        assert_eq!(list_size(name, 1), "東京 (1234) · 1 file");
+        assert_eq!(list_size(name, 1234), "東京 (1234) · 1,234 files");
+        assert_eq!(grouping("café", Some(name)), "Review 東京 (1234) · café");
+        assert_eq!(grouping("café", None), "Group staged changes · café");
+        assert_eq!(group_message(1234), "Group 1,234 message");
+    }
 
     #[test]
     fn diff_keeps_the_signs_and_pointer_direction() {

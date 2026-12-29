@@ -1,8 +1,8 @@
 //! Daftar lokal menyimpan path relatif per repo dan branch, tanpa menyalin isi
 //! file. Snapshot Git baru dibuat ketika pengguna membuka pratinjau commit.
 use super::{Gitok, changes::describe, diff::Source, operations::typed, queue::Action};
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{changes as messages, controls};
 use crate::{
     components::{button, choice, hint, primary_button},
     settings::Changelists,
@@ -60,7 +60,7 @@ impl Gitok {
         }
         let repo = self.selected_repo()?;
         let branch = &repo.status()?.branch;
-        let title = format!("Changelists · {} · {}", repo.name(), branch.label());
+        let title = messages::changelists(&repo.name(), &branch.label());
         let data = self.settings.changelists(&repo.path, &scope(branch));
         let owner = cx.entity();
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(controls::NEW_LIST_NAME));
@@ -315,10 +315,10 @@ impl Lists {
         } else {
             review_text::UNSTAGED
         };
-        let label = format!(
-            "{} · {state} · {}",
-            describe(change),
-            owner.map_or(review_text::UNASSIGNED, String::as_str)
+        let label = messages::membership(
+            &describe(change),
+            state,
+            owner.map_or(review_text::UNASSIGNED, String::as_str),
         );
         let change = change.clone();
         h_flex()
@@ -392,10 +392,12 @@ impl Render for Lists {
                 stage = !pending.is_empty();
                 let reason = self.blocked(&status, &pending, cx);
                 enabled = !inside.is_empty() && reason.is_none();
-                let count = inside.len();
-                let files = crate::i18n::Count::File.label(count);
                 body = body
-                    .child(div().truncate().child(format!("{} · {files}", list.name)))
+                    .child(
+                        div()
+                            .truncate()
+                            .child(messages::list_size(&list.name, inside.len())),
+                    )
                     .children(reason);
                 if inside.is_empty() {
                     body = body.child(controls::EMPTY_CHANGELIST);

@@ -1,6 +1,8 @@
 //! Satu folder pilihan selama proyek aktif. Hasil pindai hanya usulan.
 use super::{Gitok, repositories::short_path};
 use crate::components::{button, hint};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use gitok_core::{Cancel, scan_repositories};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, PathPromptOptions,
@@ -41,7 +43,7 @@ impl Gitok {
             directories: true,
             files: false,
             multiple: false,
-            prompt: Some("Watch folder".into()),
+            prompt: Some(review_text::WATCH_FOLDER_TITLE.into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(result) = choice.await else { return };
@@ -158,9 +160,9 @@ impl Gitok {
         let title = if n > 0 {
             format!("Review {n} new")
         } else if watch.problem.is_some() {
-            "Scan warning".into()
+            review_text::SCAN_WARNING.into()
         } else {
-            "Watching".into()
+            review_text::WATCHING.into()
         };
         let mut tip = format!(
             "Watching {} every 30 seconds until you switch projects.",
@@ -180,7 +182,7 @@ impl Gitok {
                     tip,
                 ))
                 .child(
-                    button("stop-folder", "Stop", true, cx).on_click(cx.listener(
+                    button("stop-folder", controls::STOP, true, cx).on_click(cx.listener(
                         |app, _, _, cx| {
                             app.project.discovery = None;
                             cx.notify();

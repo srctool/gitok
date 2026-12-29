@@ -6,6 +6,8 @@ mod images;
 mod lines;
 mod review;
 
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use images::Images;
 use std::{cell::Cell, rc::Rc};
 
@@ -47,7 +49,11 @@ use crate::{
 pub(super) const WORD_LIMIT: usize = 4 * 1024;
 
 pub(super) fn change_controls(view: &Entity<DiffState>, cx: &App) -> [impl IntoElement; 2] {
-    [("Previous Change", false), ("Next Change", true)].map(|(label, forward)| {
+    [
+        (review_text::PREVIOUS_CHANGE, false),
+        (review_text::NEXT_CHANGE, true),
+    ]
+    .map(|(label, forward)| {
         let view = view.clone();
         components::button(label, label, true, cx).on_click(move |_, _, cx| {
             view.update(cx, |state, cx| {
@@ -151,11 +157,11 @@ fn parse(patch: &Result<Patch, GitError>) -> Result<Vec<DiffFile>, String> {
             let files = DiffFile::parse(patch)
                 .map_err(|error| format!("This change could not be displayed. {error}"))?;
             if files.is_empty() {
-                return Err("The content is the same.".into());
+                return Err(review_text::SAME_CONTENT.into());
             }
             Ok(files)
         }
-        Ok(Patch::TooLarge) => Err("This change is too large to display.".into()),
+        Ok(Patch::TooLarge) => Err(review_text::DIFF_TOO_LARGE.into()),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -212,7 +218,7 @@ impl Gitok {
             file.display = display;
             file.restoring_patch = display == DiffOptions::default();
             file.parts.clear();
-            file.note = Some("Loading changes…".into());
+            file.note = Some(review_text::LOADING_CHANGES.into());
             file.shown = None;
             self.load_file(cx);
             cx.notify();
@@ -371,7 +377,7 @@ impl Gitok {
                     let files = if display.ignore_whitespace
                         && matches!(&patch,Ok(Patch::Patch(text)) if text.is_empty())
                     {
-                        Err("No changes remain with whitespace hidden.".into())
+                        Err(review_text::ONLY_WHITESPACE.into())
                     } else {
                         parse(&patch)
                     };
@@ -661,8 +667,8 @@ impl Gitok {
             Some(DiffAnnotation::line(ix, line))
         });
         let toggle = match opened.source {
-            Source::Area(Area::Staged) => "Unstage this part",
-            _ => "Stage this part",
+            Source::Area(Area::Staged) => review_text::UNSTAGE_THIS_PART,
+            _ => review_text::STAGE_THIS_PART,
         };
         let can_discard = opened.source == Source::Area(Area::Unstaged);
         let busy = opened.parts.iter().map(|part| part.is_busy);
@@ -695,7 +701,7 @@ impl Gitok {
                     })
                 };
                 let handler = owner.clone();
-                let lines = button("Lines…", PartAction::Lines);
+                let lines = button(review_text::LINES, PartAction::Lines);
                 #[cfg(not(feature = "production"))]
                 let lines = super::flows::measure(lines, super::flows::OPEN_LINES);
                 h_flex()
@@ -709,7 +715,7 @@ impl Gitok {
                     .justify_end()
                     .gap_2()
                     .when(can_discard, |this| {
-                        this.child(button("Discard this part", PartAction::Discard))
+                        this.child(button(review_text::DISCARD_THIS_PART, PartAction::Discard))
                     })
                     .child(lines)
                     .child(button(toggle, PartAction::Toggle).track_focus(&toggles.of(ix, cx)))
@@ -746,11 +752,15 @@ impl Gitok {
                         };
                         let mut menu = menu
                             .item(action(toggle, PartAction::Toggle))
-                            .item(action("Select lines…", PartAction::Lines));
+                            .item(action(review_text::SELECT_LINES, PartAction::Lines));
                         if can_discard {
-                            menu = menu.item(action("Discard this part", PartAction::Discard));
+                            menu = menu
+                                .item(action(review_text::DISCARD_THIS_PART, PartAction::Discard));
                         }
-                        menu.item(super::context_menu::copy("Copy changes", hunk.text.clone()))
+                        menu.item(super::context_menu::copy(
+                            review_text::COPY_CHANGES,
+                            hunk.text.clone(),
+                        ))
                     })
             })
     }
@@ -795,42 +805,54 @@ impl Gitok {
             }
             Ok(Added(oid)) => {
                 panel = panel
-                    .child("Submodule added")
+                    .child(controls::SUBMODULE_ADDED)
                     .child(components::short_hash(oid, cx))
             }
             Ok(Deleted(oid)) => {
                 panel = panel
-                    .child("Submodule deleted")
+                    .child(controls::SUBMODULE_DELETED)
                     .child(components::short_hash(oid, cx))
             }
             Ok(Unavailable) => {
-                panel = panel.child("Initialize the submodule to read its history.");
+                panel = panel.child(controls::INITIALIZE_FOR_HISTORY);
             }
             Ok(Missing(ids)) => {
                 panel = panel
-                    .child("Missing submodule commits")
+                    .child(controls::MISSING_SUBMODULE_COMMITS)
                     .children(ids.iter().map(|id| components::short_hash(id, cx)));
                 if active {
                     let allowed = self.refusal_of(&repo, &Action::Fetch).is_none();
                     panel = panel
                         .child(
-                            components::button("fetch-pointer", "Fetch submodule", allowed, cx)
-                                .on_click(cx.listener(move |app, _, window, cx| {
+                            components::button(
+                                "fetch-pointer",
+                                controls::FETCH_SUBMODULE,
+                                allowed,
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |app, _, window, cx| {
                                     app.act(repo.clone(), Action::Fetch, window, cx)
-                                })),
+                                },
+                            )),
                         )
                         .child(
-                            components::button("retry-pointer", "Check again", true, cx)
-                                .on_click(cx.listener(|app, _, _, cx| app.load_file(cx))),
+                            components::button(
+                                "retry-pointer",
+                                crate::i18n::navigation::CHECK_AGAIN,
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(|app, _, _, cx| app.load_file(cx))),
                         );
                 }
             }
             Ok(Ready { pair, drift }) => {
                 let direction = match (drift.ahead, drift.behind) {
-                    (0, 0) => "Unchanged pointer",
-                    (_, 0) => "Advanced",
-                    (0, _) => "Rewound",
-                    _ => "Diverged",
+                    (0, 0) => review_text::UNCHANGED_POINTER,
+                    (_, 0) => review_text::ADVANCED,
+                    (0, _) => review_text::REWOUND,
+                    _ => review_text::DIVERGED,
                 };
                 panel = panel.child(format!(
                     "{direction} · {} ahead · {} behind",
@@ -847,16 +869,23 @@ impl Gitok {
                 if active {
                     let pair = std::sync::Arc::new(*pair.clone());
                     panel = panel.child(
-                        components::button("compare-pointer", "Compare submodule", true, cx)
-                            .on_click(cx.listener(move |app, _, window, cx| {
+                        components::button(
+                            "compare-pointer",
+                            controls::COMPARE_SUBMODULE,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(
+                            move |app, _, window, cx| {
                                 app.compare_child(repo.clone(), pair.clone(), window, cx)
-                            })),
+                            },
+                        )),
                     );
                 }
             }
         }
         if !active && matches!(pointer, Ok(Missing(_) | Ready { .. })) {
-            panel = panel.child("Open this submodule in the current project to continue.");
+            panel = panel.child(controls::OPEN_SUBMODULE_HINT);
         }
         panel
             .id("pointer-details")
@@ -874,8 +903,8 @@ impl Gitok {
             .px_3()
             .py_1()
             .child(
-                components::choice("Ignore Whitespace", display.ignore_whitespace, cx).on_click(
-                    cx.listener(move |app, _, _, cx| {
+                components::choice(controls::IGNORE_WHITESPACE, display.ignore_whitespace, cx)
+                    .on_click(cx.listener(move |app, _, _, cx| {
                         app.display_diff(
                             DiffOptions {
                                 ignore_whitespace: !display.ignore_whitespace,
@@ -883,12 +912,11 @@ impl Gitok {
                             },
                             cx,
                         )
-                    }),
-                ),
+                    })),
             );
         for (label, context) in [
-            ("Expand Context", DiffContext::Expanded),
-            ("Show Full File", DiffContext::Full),
+            (review_text::EXPAND_CONTEXT, DiffContext::Expanded),
+            (review_text::SHOW_FULL_FILE, DiffContext::Full),
         ] {
             let selected = display.context == context;
             let next = if selected {
@@ -911,7 +939,7 @@ impl Gitok {
             );
         }
         bar = bar.child(
-            components::button("find-diff", "Find", true, cx)
+            components::button("find-diff", controls::FIND, true, cx)
                 .on_click(cx.listener(|app, _, window, cx| app.find_diff(window, cx))),
         );
         bar = bar.children(change_controls(&file.view, cx));
@@ -920,20 +948,22 @@ impl Gitok {
                 div()
                     .text_color(cx.theme().warning)
                     .text_size(theme::SMALL)
-                    .child("Whitespace hidden"),
+                    .child(controls::WHITESPACE_HIDDEN),
             );
         }
         if display != DiffOptions::default() {
             bar = bar.child(
-                components::button("restore-patch", "Restore original diff", true, cx).on_click(
-                    cx.listener(|app, _, _, cx| app.display_diff(DiffOptions::default(), cx)),
-                ),
+                components::button("restore-patch", controls::RESTORE_ORIGINAL_DIFF, true, cx)
+                    .on_click(
+                        cx.listener(|app, _, _, cx| app.display_diff(DiffOptions::default(), cx)),
+                    ),
             );
             if file.reviewing() {
-                bar =
-                    bar.child(div().text_size(theme::SMALL).child(
-                        "Read only. Restore the original diff to stage or discard changes.",
-                    ));
+                bar = bar.child(
+                    div()
+                        .text_size(theme::SMALL)
+                        .child(controls::READ_ONLY_DIFF),
+                );
             }
         }
         bar
@@ -1072,11 +1102,10 @@ impl Gitok {
                             && !opened.change.is_submodule,
                         |bar| {
                             bar.child(
-                                components::button("resolve-file", "Resolve…", true, cx).on_click(
-                                    cx.listener(|this, _, window, cx| {
+                                components::button("resolve-file", controls::RESOLVE, true, cx)
+                                    .on_click(cx.listener(|this, _, window, cx| {
                                         this.resolve_file(window, cx)
-                                    }),
-                                ),
+                                    })),
                             )
                         },
                     )
@@ -1087,9 +1116,9 @@ impl Gitok {
                         components::button(
                             "focus-diff",
                             if opened.full_screen {
-                                "Exit Full Screen"
+                                review_text::EXIT_FULL_SCREEN
                             } else {
-                                "Full Screen"
+                                review_text::FULL_SCREEN
                             },
                             true,
                             cx,
@@ -1100,8 +1129,13 @@ impl Gitok {
                         opened.full_screen && !opened.change.is_submodule && opened.shown.is_some(),
                         |bar| {
                             bar.child(
-                                components::button("external-diff", "External Diff", true, cx)
-                                    .on_click(cx.listener(|app, _, _, cx| app.external_diff(cx))),
+                                components::button(
+                                    "external-diff",
+                                    controls::EXTERNAL_DIFF,
+                                    true,
+                                    cx,
+                                )
+                                .on_click(cx.listener(|app, _, _, cx| app.external_diff(cx))),
                             )
                         },
                     )
@@ -1114,18 +1148,20 @@ impl Gitok {
                     .children(self.review_controls(opened, cx))
                     .when(has_files, |bar| {
                         let (label, next) = if self.settings.split_diff() {
-                            ("Unified", DiffMode::Unified)
+                            (review_text::UNIFIED, DiffMode::Unified)
                         } else {
-                            ("Side by side", DiffMode::Split)
+                            (review_text::SIDE_BY_SIDE, DiffMode::Split)
                         };
-                        bar.child(components::choice("Word Wrap", opened.wrap, cx).on_click(
-                            cx.listener(|app, _, window, cx| {
-                                app.toggle_diff_wrap(cx);
-                                window.on_next_frame(|window, _| window.refresh());
-                            }),
-                        ))
+                        bar.child(
+                            components::choice(controls::WORD_WRAP, opened.wrap, cx).on_click(
+                                cx.listener(|app, _, window, cx| {
+                                    app.toggle_diff_wrap(cx);
+                                    window.on_next_frame(|window, _| window.refresh());
+                                }),
+                            ),
+                        )
                         .child(
-                            components::choice("Syntax", opened.syntax, cx)
+                            components::choice(controls::SYNTAX, opened.syntax, cx)
                                 .on_click(cx.listener(|app, _, _, cx| app.toggle_diff_syntax(cx))),
                         )
                         .child(
@@ -1139,7 +1175,11 @@ impl Gitok {
                             icon_button(
                                 "close",
                                 IconName::X,
-                                shortcuts::with_key("Close", &shortcuts::Back, cx),
+                                shortcuts::with_key(
+                                    crate::i18n::preferences::CLOSE,
+                                    &shortcuts::Back,
+                                    cx,
+                                ),
                                 cx,
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.close_file(cx))),

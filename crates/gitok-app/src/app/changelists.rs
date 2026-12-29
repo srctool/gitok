@@ -1,6 +1,8 @@
 //! Daftar lokal menyimpan path relatif per repo dan branch, tanpa menyalin isi
 //! file. Snapshot Git baru dibuat ketika pengguna membuka pratinjau commit.
 use super::{Gitok, changes::describe, diff::Source, operations::typed, queue::Action};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use crate::{
     components::{button, choice, hint, primary_button},
     settings::Changelists,
@@ -61,7 +63,7 @@ impl Gitok {
         let title = format!("Changelists · {} · {}", repo.name(), branch.label());
         let data = self.settings.changelists(&repo.path, &scope(branch));
         let owner = cx.entity();
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("New list name"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(controls::NEW_LIST_NAME));
         let view = cx.new(|cx: &mut Context<Lists>| {
             cx.observe(&owner, |_, _, cx| cx.notify()).detach();
             Lists {
@@ -117,7 +119,7 @@ impl Lists {
     pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = typed(&self.name, cx);
         if name.is_empty() || self.data.lists.contains_key(&name) {
-            self.problem = Some("Enter a new, unique list name.".into());
+            self.problem = Some(review_text::LIST_NAME_REQUIRED.into());
             cx.notify();
             return;
         }
@@ -172,7 +174,7 @@ impl Lists {
             .cloned()
             .collect();
         if files.is_empty() {
-            self.problem = Some("All changes already belong to a list.".into());
+            self.problem = Some(review_text::NO_UNASSIGNED_CHANGES.into());
             cx.notify();
             return;
         }
@@ -234,10 +236,10 @@ impl Lists {
         cx: &Context<Self>,
     ) -> Option<&'static str> {
         if status.ongoing.is_some() || !status.conflicts.is_empty() {
-            return Some("Finish the current Git operation and resolve conflicts first.");
+            return Some(review_text::FINISH_OPERATION_FIRST);
         }
         if status.lock.is_some() {
-            return Some("The Git index is locked.");
+            return Some(review_text::INDEX_LOCKED);
         }
         self.owner
             .read_with(cx, |app, _| {
@@ -246,7 +248,7 @@ impl Lists {
                         .operations
                         .is_doing(&self.data.repo, super::queue::Kind::Edit)
                 {
-                    return Some("Updating changes…");
+                    return Some(review_text::UPDATING_CHANGES);
                 }
                 if pending.is_empty() {
                     app.refusal(&self.data.repo, super::queue::Kind::Commit)
@@ -254,7 +256,7 @@ impl Lists {
                     app.refusal_of(&self.data.repo, &Action::Stage(pending.to_vec()))
                 }
             })
-            .unwrap_or(Some("Repository unavailable"))
+            .unwrap_or(Some(review_text::REPOSITORY_UNAVAILABLE))
     }
 
     pub(super) fn proceed(&mut self, stage: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -300,23 +302,23 @@ impl Lists {
             .map(|(name, _)| name);
         let selected = owner.is_some() && owner == self.active.as_ref();
         let action = if selected {
-            "Remove"
+            review_text::REMOVE
         } else if owner.is_some() {
-            "Move here"
+            review_text::MOVE_HERE
         } else {
-            "Add"
+            review_text::ADD
         };
         let state = if partial {
-            "Partial · staged only"
+            review_text::PARTIAL_STAGED_ONLY
         } else if area == Area::Staged {
-            "Staged"
+            crate::i18n::navigation::STAGED
         } else {
-            "Unstaged"
+            review_text::UNSTAGED
         };
         let label = format!(
             "{} · {state} · {}",
             describe(change),
-            owner.map_or("Unassigned", String::as_str)
+            owner.map_or(review_text::UNASSIGNED, String::as_str)
         );
         let change = change.clone();
         h_flex()
@@ -331,13 +333,13 @@ impl Lists {
                 label,
             ))
             .child(
-                button(("list-diff", ix), "Diff", true, cx).on_click(cx.listener(
+                button(("list-diff", ix), review_text::DIFF, true, cx).on_click(cx.listener(
                     move |this, _, window, cx| {
                         if !this
                             .status(cx)
                             .is_some_and(|status| status.changes(area).contains(&change))
                         {
-                            this.problem = Some("File changed. Review its current version.".into());
+                            this.problem = Some(review_text::FILE_CHANGED.into());
                             cx.notify();
                             return;
                         }
@@ -391,27 +393,23 @@ impl Render for Lists {
                 let reason = self.blocked(&status, &pending, cx);
                 enabled = !inside.is_empty() && reason.is_none();
                 let count = inside.len();
-                let noun = if count == 1 { "file" } else { "files" };
+                let files = crate::i18n::Count::File.label(count);
                 body = body
-                    .child(
-                        div()
-                            .truncate()
-                            .child(format!("{} · {count} {noun}", list.name)),
-                    )
+                    .child(div().truncate().child(format!("{} · {files}", list.name)))
                     .children(reason);
                 if inside.is_empty() {
-                    body = body.child("Add changes below or move them here from another list.");
+                    body = body.child(controls::EMPTY_CHANGELIST);
                 }
             }
             let rows = |(ix, (c, area, partial))| self.row(ix, c, area, partial, cx);
             body = body.children(inside.into_iter().map(rows));
             if !outside.is_empty() {
                 body = body
-                    .child("Other changes")
+                    .child(controls::OTHER_CHANGES)
                     .children(outside.into_iter().map(rows));
             }
         } else {
-            body = body.child("The repository or branch changed. Reopen Changelists.");
+            body = body.child(controls::CHANGELIST_STALE);
         }
         v_flex()
             .gap_2()
@@ -421,11 +419,11 @@ impl Render for Lists {
                     .gap_2()
                     .child(div().flex_1().child(Input::new(&self.name)))
                     .child(
-                        button("new-list", "Create", true, cx)
+                        button("new-list", controls::CREATE, true, cx)
                             .on_click(cx.listener(|v, _, w, cx| v.create(w, cx))),
                     )
                     .child(
-                        button("suggest-lists", "Group unassigned", true, cx)
+                        button("suggest-lists", controls::GROUP_UNASSIGNED, true, cx)
                             .on_click(cx.listener(|v, _, _, cx| v.suggest(cx))),
                     ),
             )
@@ -447,7 +445,7 @@ impl Render for Lists {
                         }))
                     })),
             )
-            .child("Only staged content is committed. Stage list skips partially staged files.")
+            .child(controls::CHANGELIST_STAGING_HINT)
             .child(body)
             .children(self.problem.clone())
             .child(
@@ -457,23 +455,23 @@ impl Render for Lists {
                     .when(self.active.is_some(), |row| {
                         row.child(
                             hint(
-                                button("delete-list", "Delete list", true, cx),
-                                "Keep files and staging",
+                                button("delete-list", controls::DELETE_LIST, true, cx),
+                                review_text::KEEP_FILES_AND_STAGING,
                             )
                             .on_click(cx.listener(|v, _, _, cx| v.delete(cx))),
                         )
                     })
                     .child(
-                        button("close-lists", "Close", true, cx)
+                        button("close-lists", crate::i18n::preferences::CLOSE, true, cx)
                             .on_click(cx.listener(|v, _, w, cx| v.close(w, cx))),
                     )
                     .child(
                         primary_button(
                             "review-list",
                             if stage {
-                                "Stage list"
+                                review_text::STAGE_LIST
                             } else {
-                                "Review commit…"
+                                review_text::REVIEW_COMMIT
                             },
                             enabled,
                             cx,

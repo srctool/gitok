@@ -1,5 +1,6 @@
 //! Menjalankan antrean tindakan, dan menampilkan hasilnya.
 
+use crate::i18n::operations as operations_text;
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -18,26 +19,23 @@ use super::{
     rules,
 };
 
-const PULL_CONFLICTS: &str =
-    "Pull stopped with conflicts. Resolve the files, then commit to finish the pull.";
-const MERGE_CONFLICTS: &str =
-    "Some files changed on both branches. Resolve the conflicts, then commit to finish the merge.";
-const STASH_CONFLICTS: &str =
-    "Resolve the conflicting files in Changes. The stash is still available.";
+const PULL_CONFLICTS: &str = operations_text::PULL_CONFLICT;
+const MERGE_CONFLICTS: &str = operations_text::BOTH_CHANGED;
+const STASH_CONFLICTS: &str = operations_text::RESOLVE_CONFLICTS_HINT;
 
 impl Gitok {
     /// Alasan semua tindakan golongan `kind` belum bisa dilakukan di `repo`,
     /// menurut yang sedang berjalan dan keadaan repo yang terakhir dibaca.
     pub(super) fn refusal(&self, repo: &Path, kind: Kind) -> Option<&'static str> {
         if !self.git_ready() {
-            return Some("Check Git before continuing");
+            return Some(operations_text::CHECK_GIT);
         }
         self.operations.refusal(repo, kind).or_else(|| {
             match &self.project.workspace()?.find(repo)?.state {
                 RepoState::Ready(status) => rules::blocked(status, kind),
                 RepoState::Uninitialized if kind == Kind::Initialize => None,
-                RepoState::Uninitialized => Some("Initialize this submodule first"),
-                RepoState::Failed(_) => Some("Refresh this repository before trying again"),
+                RepoState::Uninitialized => Some(operations_text::INITIALIZE_FIRST),
+                RepoState::Failed(_) => Some(operations_text::REFRESH_FIRST),
             }
         })
     }
@@ -48,10 +46,10 @@ impl Gitok {
         if let Action::Push(target) = action
             && self.confirmed_pushes.get(repo) == Some(target)
         {
-            return Some("Commit already confirmed on the remote");
+            return Some(operations_text::PUSH_CONFIRMED);
         }
         if !self.git_ready() {
-            return Some("Check Git before continuing");
+            return Some(operations_text::CHECK_GIT);
         }
         if self
             .navigation
@@ -69,7 +67,7 @@ impl Gitok {
                 _ => false,
             }
         {
-            return Some("Restore the original diff before staging or discarding this file");
+            return Some(operations_text::RESTORE_DIFF_FIRST);
         }
         self.refusal(repo, action.kind()).or_else(|| {
             let status = self.project.workspace()?.find(repo)?.status()?;
@@ -356,12 +354,21 @@ impl Gitok {
         };
         let left = [
             (
-                "Not done, because it was waiting for this",
+                operations_text::CANCELLED_WHILE_WAITING,
                 finished.dropped.join(", "),
             ),
-            ("Not pushed yet", self.repo_names(&finished.not_pushed)),
-            ("Not fetched yet", self.repo_names(&finished.not_fetched)),
-            ("Not filled yet", self.repo_names(&finished.not_composed)),
+            (
+                operations_text::NOT_PUSHED_YET,
+                self.repo_names(&finished.not_pushed),
+            ),
+            (
+                operations_text::NOT_FETCHED_YET,
+                self.repo_names(&finished.not_fetched),
+            ),
+            (
+                operations_text::NOT_FILLED_YET,
+                self.repo_names(&finished.not_composed),
+            ),
         ];
         let left = left.iter().filter(|(_, names)| !names.is_empty());
         let left = left.map(|(label, names)| format!("{label}: {names}"));
@@ -397,7 +404,7 @@ impl Gitok {
             if !worked {
                 let reason = match result {
                     Err(error) => error.to_string(),
-                    Ok(_) => "No message".to_owned(),
+                    Ok(_) => operations_text::NO_MESSAGE.to_owned(),
                 };
                 let reason = reason.lines().next().unwrap_or_default().to_owned();
                 self.compose_failures.push((job.repo.clone(), reason));
@@ -406,7 +413,7 @@ impl Gitok {
                 let total = finished.turn.map_or(1, |turn| turn.total);
                 let filled = total - self.compose_failures.len();
                 let mut text = match (filled, total) {
-                    (1, 1) => "The message is ready for 1 repository".to_owned(),
+                    (1, 1) => operations_text::ONE_MESSAGE_READY.to_owned(),
                     (filled, total) => {
                         format!("The messages are ready for {filled} of {total} repositories")
                     }
@@ -451,9 +458,9 @@ impl Gitok {
             Some(turn) if turn.is_last() => {
                 // Teks sukses yang singkat tidak perlu diulang per repo.
                 let text = match (job.action.kind(), turn.total) {
-                    (Kind::Fetch, 1) => "Fetched 1 repo".to_owned(),
+                    (Kind::Fetch, 1) => operations_text::FETCHED_ONE.to_owned(),
                     (Kind::Fetch, total) => format!("Fetched {total} repos"),
-                    (_, 1) => "Pushed 1 repo".to_owned(),
+                    (_, 1) => operations_text::PUSHED_ONE.to_owned(),
                     (_, total) => format!("Pushed {total} repos"),
                 };
                 if self.is_open_now(&job.project) {
@@ -496,13 +503,13 @@ impl Gitok {
             Kind::Fetch => (
                 Batch::Fetch,
                 "fetched",
-                "Not fetched yet",
+                operations_text::NOT_FETCHED_YET,
                 &finished.not_fetched,
             ),
             _ => (
                 Batch::Push,
                 "pushed",
-                "Not pushed yet",
+                operations_text::NOT_PUSHED_YET,
                 &finished.not_pushed,
             ),
         };

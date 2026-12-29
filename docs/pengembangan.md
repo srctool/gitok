@@ -197,6 +197,37 @@ menambah atau mengubah teks.
 - Gaya teks antarmuka tetap mengikuti bagian [Bahasa dan penamaan](#bahasa-dan-penamaan):
   berbahasa Inggris, sedangkan penjelasan di sekitarnya berbahasa Indonesia.
 
+## Katalog teks antarmuka
+
+Gitok saat ini memakai satu katalog [bahasa Inggris](../crates/gitok-app/src/i18n/en.rs).
+Aplikasi memilih katalog saat kompilasi. Tidak ada pemilih bahasa antarmuka
+atau pembacaan bahasa OS. Pilihan bahasa di **Commit message preferences**
+hanya berlaku untuk pesan commit yang dihasilkan.
+
+Untuk label tetap, gunakan konstanta bernama sesuai fungsi kontrol, misalnya
+`crate::i18n::navigation::OPEN_FOLDER`. Untuk kalimat dengan nilai dinamis,
+gunakan fungsi dengan parameter bernama di modul katalog yang sesuai.
+Contohnya, `crate::i18n::success::merged(source, into)` mengatur urutan
+nama branch. Compiler memeriksa nama key dan tipe argumen.
+
+- Gunakan `Count::Repository.label(count)` untuk jumlah repo. Fungsi ini
+  menghasilkan `1 repository` atau `1,234 repositories` sesuai jumlahnya.
+- Gunakan `utc_date_time` dan `utc_time` untuk waktu UTC pada tampilan.
+  Format data JSON diagnosis ditentukan tersendiri agar tetap stabil.
+- Gunakan nilai enum untuk memilih tindakan dan status. Biarkan argumen Git,
+  nama berkas, ID kontrol, dan pengenal yang tersimpan terpisah dari teks.
+  Nama branch, path, hash, dan keluaran program tetap berasal dari sumbernya.
+
+Jalankan tes format dan uji label panjang di sesi desktop dengan perintah
+berikut. Uji GUI memakai label Inggris yang diperpanjang, aksen dan emoji.
+Tes mengeklik keenam tab di jendela 800 × 480 dan memeriksa perpindahan
+halaman serta susunan tab ke baris berikutnya.
+
+```sh
+cargo test --locked -p gitok-app --bin gitok i18n::
+GITOK_CHECK_I18N=1 cargo test --locked -p gitok-app --test flows -- run
+```
+
 ## Kompatibilitas Git
 
 `GitProgram::verify` di [gitok-core](../crates/gitok-core/src/git.rs) memeriksa

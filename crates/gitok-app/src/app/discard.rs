@@ -1,5 +1,6 @@
 //! Membuang perubahan yang belum di-stage, setelah disetujui.
 
+use crate::i18n::review as review_text;
 use gitok_core::{Area, Change, ChangeKind, Hunk};
 use gpui_kit::{Context, Window};
 
@@ -58,12 +59,12 @@ impl Gitok {
         };
         let lines = part_size(count('+'), count('-'));
         let question = Question {
-            title: "Discard this part?".into(),
+            title: review_text::CONFIRM_DISCARD_PART.into(),
             description: format!(
                 "This part of {} ({lines}) will be undone and cannot be brought back.",
                 change.path.display()
             ),
-            button: "Discard",
+            button: review_text::DISCARD,
         };
         let action = Action::DiscardHunk(change.clone(), hunk);
         self.confirm(question, repo, action, window, cx);
@@ -119,12 +120,12 @@ fn question(changes: &[Change], staged: &[Change]) -> Question {
             "the last commit"
         };
         return Question {
-            title: "Discard changes to this file?".into(),
+            title: review_text::CONFIRM_DISCARD_FILE.into(),
             description: format!(
                 "{path} goes back to {version}. What you changed since then cannot be brought \
                  back."
             ),
-            button: "Discard",
+            button: review_text::DISCARD,
         };
     }
     let created = changes.iter().filter(|change| change.is_created()).count();
@@ -151,12 +152,12 @@ fn question(changes: &[Change], staged: &[Change]) -> Question {
         ));
     }
     if !staged.is_empty() {
-        parts.push("What you staged is kept.".into());
+        parts.push(review_text::STAGED_KEPT.into());
     }
     Question {
         title: format!("Discard changes to {}?", files(changes.len())),
         description: parts.join(" "),
-        button: "Discard all",
+        button: crate::i18n::navigation::DISCARD_ALL,
     }
 }
 

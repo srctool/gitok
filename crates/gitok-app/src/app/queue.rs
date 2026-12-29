@@ -4,6 +4,8 @@
 
 pub(super) mod locks;
 
+use crate::i18n::operations as operations_text;
+use crate::i18n::progress as text;
 use std::{
     collections::{HashMap, VecDeque},
     fmt,
@@ -269,29 +271,29 @@ impl Kind {
     /// Alasan yang lain harus menunggu.
     fn wait(self) -> &'static str {
         match self {
-            Self::Create => "Wait for the repository to be created",
-            Self::Edit => "Wait for your last change to finish",
-            Self::Compose => "Wait for Auto Commit to finish",
-            Self::SmartSync => "Wait for Smart Submodule Sync to finish",
-            Self::Config => "Wait for the remote change to finish",
-            Self::Replay => "Wait for the history operation to finish",
-            Self::Rewrite => "Wait for the last commit to be updated",
-            Self::Commit => "Wait for the commit to finish",
-            Self::Checkout => "Wait for the checkout to finish",
-            Self::Initialize => "Wait for the submodule to finish initializing",
-            Self::Stash | Self::DropStash => "Wait for the other stash to finish",
-            Self::Pull => "Wait for the pull to finish",
-            Self::Fetch => "Wait for the fetch to finish",
-            Self::Push => "Wait for the push to finish",
-            Self::Worktree => "Wait for the other worktree to finish",
+            Self::Create => operations_text::WAIT_CREATE,
+            Self::Edit => operations_text::WAIT_EDIT,
+            Self::Compose => operations_text::WAIT_COMPOSE,
+            Self::SmartSync => operations_text::WAIT_SYNC,
+            Self::Config => operations_text::WAIT_REMOTE,
+            Self::Replay => operations_text::WAIT_HISTORY,
+            Self::Rewrite => operations_text::WAIT_REWRITE,
+            Self::Commit => operations_text::WAIT_COMMIT,
+            Self::Checkout => operations_text::WAIT_CHECKOUT,
+            Self::Initialize => operations_text::WAIT_SUBMODULE,
+            Self::Stash | Self::DropStash => operations_text::WAIT_STASH,
+            Self::Pull => operations_text::WAIT_PULL,
+            Self::Fetch => operations_text::WAIT_FETCH,
+            Self::Push => operations_text::WAIT_PUSH,
+            Self::Worktree => operations_text::WAIT_WORKTREE,
         }
     }
 }
 
-const IS_CLOSING: &str = "Gitok is about to quit";
-const IN_PUSH_ALL: &str = "Wait for Push all to finish";
-const IN_FETCH_ALL: &str = "Wait for Fetch all to finish";
-const OUTDATED: &str = "Reading what has changed";
+const IS_CLOSING: &str = operations_text::QUITTING;
+const IN_PUSH_ALL: &str = operations_text::WAIT_PUSH_ALL;
+const IN_FETCH_ALL: &str = operations_text::WAIT_FETCH_ALL;
+const OUTDATED: &str = operations_text::READING_WHAT_HAS_CHANGED;
 
 impl Action {
     pub(super) fn kind(&self) -> Kind {
@@ -388,11 +390,18 @@ impl Action {
                 ..
             } => return compose(repo, *scope, *agent, style, cancel),
             Self::Fetch => gitok_core::fetch(repo, cancel),
-            Self::Pull {branch,strategy,then_push} => {
+            Self::Pull {
+                branch,
+                strategy,
+                then_push,
+            } => {
                 let result = gitok_core::pull(repo, branch, *strategy, cancel)?;
-                if let (Some(reviewed), Pulled::Done(target)) = (then_push,&result)
-                    && *reviewed != target.push_config {
-                    return Err(GitError::Failed("Pull finished, but the push destination changed. Review the remote before pushing.".into()));
+                if let (Some(reviewed), Pulled::Done(target)) = (then_push, &result)
+                    && *reviewed != target.push_config
+                {
+                    return Err(GitError::Failed(
+                        operations_text::PUSH_AFTER_PULL_FAILED.into(),
+                    ));
                 }
                 return Ok(Outcome::from(result));
             }
@@ -435,50 +444,50 @@ impl Action {
     /// Keterangan selama berjalan, misalnya "Committing".
     fn progress(&self) -> &'static str {
         match self {
-            Self::Clone(_) => "Cloning repository",
-            Self::Init => "Initializing repository",
-            Self::Resolve(..) => "Resolving conflict",
-            Self::Stage(_) | Self::StageHunk(..) => "Staging",
-            Self::Unstage(_) | Self::UnstageHunk(..) => "Unstaging",
-            Self::Discard(_) | Self::DiscardHunk(..) => "Discarding changes",
+            Self::Clone(_) => text::CLONING_REPOSITORY,
+            Self::Init => text::INITIALIZING_REPOSITORY,
+            Self::Resolve(..) => text::RESOLVING_CONFLICT,
+            Self::Stage(_) | Self::StageHunk(..) => text::STAGING,
+            Self::Unstage(_) | Self::UnstageHunk(..) => text::UNSTAGING,
+            Self::Discard(_) | Self::DiscardHunk(..) => text::DISCARDING_CHANGES,
             Self::Compose { agent, .. } => match agent {
-                None => "Writing the message",
-                Some(Agent::Claude) => "Claude is writing the message",
-                Some(Agent::OpenCode) => "OpenCode is writing the message",
-                Some(Agent::Hermes) => "Hermes is writing the message",
+                None => text::WRITING_THE_MESSAGE,
+                Some(Agent::Claude) => text::CLAUDE_IS_WRITING_THE_MESSAGE,
+                Some(Agent::OpenCode) => text::OPENCODE_IS_WRITING_THE_MESSAGE,
+                Some(Agent::Hermes) => text::HERMES_IS_WRITING_THE_MESSAGE,
             },
-            Self::Replay(..) => "Updating history",
-            Self::Grouped(..) => "Committing groups",
-            Self::Commit { .. } => "Committing",
-            Self::Amend(..) => "Amending the last commit",
-            Self::UndoCommit(_) => "Undoing the last commit",
-            Self::Fetch => "Fetching",
-            Self::Pull { .. } => "Pulling",
-            Self::Push(_) => "Pushing",
+            Self::Replay(..) => text::UPDATING_HISTORY,
+            Self::Grouped(..) => text::COMMITTING_GROUPS,
+            Self::Commit { .. } => text::COMMITTING,
+            Self::Amend(..) => text::AMENDING_THE_LAST_COMMIT,
+            Self::UndoCommit(_) => text::UNDOING_THE_LAST_COMMIT,
+            Self::Fetch => text::FETCHING,
+            Self::Pull { .. } => text::PULLING,
+            Self::Push(_) => text::PUSHING,
             Self::SmartSync(plan, index) => match plan.steps[*index] {
-                SyncStep::Pull { .. } => "Pulling",
-                SyncStep::CommitStaged { .. } => "Committing staged files",
-                SyncStep::Push { .. } => "Pushing",
-                SyncStep::CommitPointers { .. } => "Committing submodule pointers",
+                SyncStep::Pull { .. } => text::PULLING,
+                SyncStep::CommitStaged { .. } => text::COMMITTING_STAGED_FILES,
+                SyncStep::Push { .. } => text::PUSHING,
+                SyncStep::CommitPointers { .. } => text::COMMITTING_SUBMODULE_POINTERS,
             },
-            Self::Switch(_) => "Switching branch",
-            Self::CheckoutCommit { .. } => "Checking out commit",
-            Self::RecoverBranch { .. } => "Creating recovery branch",
-            Self::CreateBranch(_) => "Creating branch",
-            Self::RenameBranch { .. } => "Renaming branch",
-            Self::DeleteBranch(_) => "Deleting branch",
-            Self::Merge { .. } => "Merging",
-            Self::Initialize(_) => "Initializing",
-            Self::UpdateSubmodule { .. } => "Updating submodule",
-            Self::AddWorktree { .. } => "Creating worktree",
-            Self::RemoveWorktree(_) => "Removing worktree",
-            Self::Stash(_) => "Stashing changes",
-            Self::ApplyStash(_) | Self::PopStash(_) => "Bringing changes back",
-            Self::DropStash(_) => "Deleting stash",
-            Self::AddRemote { .. } => "Adding remote",
-            Self::SetRemoteUrl { .. } => "Changing remote",
-            Self::PushChoice(..) => "Updating push destination",
-            Self::RemoveRemote(_) => "Removing remote",
+            Self::Switch(_) => text::SWITCHING_BRANCH,
+            Self::CheckoutCommit { .. } => text::CHECKING_OUT_COMMIT,
+            Self::RecoverBranch { .. } => text::CREATING_RECOVERY_BRANCH,
+            Self::CreateBranch(_) => text::CREATING_BRANCH,
+            Self::RenameBranch { .. } => text::RENAMING_BRANCH,
+            Self::DeleteBranch(_) => text::DELETING_BRANCH,
+            Self::Merge { .. } => text::MERGING,
+            Self::Initialize(_) => text::INITIALIZING,
+            Self::UpdateSubmodule { .. } => text::UPDATING_SUBMODULE,
+            Self::AddWorktree { .. } => text::CREATING_WORKTREE,
+            Self::RemoveWorktree(_) => text::REMOVING_WORKTREE,
+            Self::Stash(_) => text::STASHING_CHANGES,
+            Self::ApplyStash(_) | Self::PopStash(_) => text::BRINGING_CHANGES_BACK,
+            Self::DropStash(_) => text::DELETING_STASH,
+            Self::AddRemote { .. } => text::ADDING_REMOTE,
+            Self::SetRemoteUrl { .. } => text::CHANGING_REMOTE,
+            Self::PushChoice(..) => text::UPDATING_PUSH_DESTINATION,
+            Self::RemoveRemote(_) => text::REMOVING_REMOTE,
         }
     }
 
@@ -639,84 +648,67 @@ impl Job {
 
     /// Kabar setelah berhasil, bila hasilnya tidak langsung terlihat di halaman.
     pub(super) fn success(&self, outcome: &Outcome) -> Option<String> {
+        use crate::i18n::success;
         let text = match (&self.action, outcome) {
             (_, Outcome::Committed(hash)) => {
                 let hash = hash.as_deref().map(|hash| {
-                    let display = if matches!(self.action, Action::Commit { .. }) {
+                    if matches!(self.action, Action::Commit { .. }) {
                         hash.get(..7).unwrap_or(hash)
                     } else {
                         hash
-                    };
-                    format!(" {display}")
+                    }
                 });
-                let label = if matches!(self.action, Action::Amend(..)) {
-                    "Amended"
-                } else {
-                    "Committed"
-                };
-                format!("{label}{}", hash.unwrap_or_default())
+                success::committed(matches!(self.action, Action::Amend(..)), hash)
             }
             (Action::Replay(plan, _), Outcome::Done) => {
-                format!("{} finished", plan.operation().label())
+                success::replay_finished(plan.operation().label())
             }
-            (Action::UndoCommit(revision), Outcome::Done) => {
-                format!("Undid {} · Files kept", &revision.oid()[..7])
-            }
-            (Action::RecoverBranch { name, .. }, Outcome::Done) => {
-                format!("Created {name}. Your current branch is unchanged.")
-            }
-            (Action::CreateBranch(branch), Outcome::Done) => format!("Created branch {branch}"),
-            (Action::Switch(branch), Outcome::Done) => {
-                format!("Switched to {}", branch.local_name())
-            }
-            (Action::CheckoutCommit { oid, .. }, Outcome::Done) => {
-                format!("HEAD detached at {}", &oid[..7])
-            }
+            (Action::UndoCommit(revision), Outcome::Done) => success::undo(&revision.oid()[..7]),
+            (Action::RecoverBranch { name, .. }, Outcome::Done) => success::recovered(name),
+            (Action::CreateBranch(branch), Outcome::Done) => success::created_branch(branch),
+            (Action::Switch(branch), Outcome::Done) => success::switched(branch.local_name()),
+            (Action::CheckoutCommit { oid, .. }, Outcome::Done) => success::detached(&oid[..7]),
             (Action::RenameBranch { branch, to }, Outcome::Done) => {
-                format!("Renamed {} to {to}", branch.name)
+                success::renamed(&branch.name, to)
             }
-            (Action::DeleteBranch(branch), Outcome::Done) => {
-                format!("Deleted branch {}", branch.name)
-            }
+            (Action::DeleteBranch(branch), Outcome::Done) => success::deleted_branch(&branch.name),
             (Action::Merge { source, into, .. }, Outcome::Merge(Merged::Committed)) => {
-                format!("Merged {} into {into}", source.name)
+                success::merged(&source.name, into)
             }
             (Action::Merge { source, into, .. }, Outcome::Merge(Merged::FastForward)) => {
-                format!("Fast-forwarded {into} to {}", source.name)
+                success::fast_forward(&source.name, into)
             }
             (Action::Merge { source, .. }, Outcome::Merge(Merged::Unchanged)) => {
-                format!("{} is already part of this branch", source.name)
+                success::already_merged(&source.name)
             }
-            (Action::Stash(_), Outcome::Done) => "Stashed changes".into(),
-            (Action::ApplyStash(_) | Action::PopStash(_), Outcome::Done) => "Applied stash".into(),
-            (Action::DropStash(_), Outcome::Done) => "Deleted stash".into(),
-            (Action::Initialize(_), Outcome::Done) => "Initialized submodule".into(),
+            (Action::Stash(_), Outcome::Done) => success::STASHED_CHANGES.into(),
+            (Action::ApplyStash(_) | Action::PopStash(_), Outcome::Done) => {
+                success::APPLIED_STASH.into()
+            }
+            (Action::DropStash(_), Outcome::Done) => success::DELETED_STASH.into(),
+            (Action::Initialize(_), Outcome::Done) => success::INITIALIZED_SUBMODULE.into(),
             (Action::AddWorktree { branch, .. }, Outcome::Done) => {
-                format!("Created worktree for {branch}")
+                success::created_worktree(branch)
             }
-            (Action::RemoveWorktree(_), Outcome::Done) => "Removed worktree".into(),
-            (Action::AddRemote { name, .. }, Outcome::Done) => format!("Added remote {name}"),
+            (Action::RemoveWorktree(_), Outcome::Done) => success::REMOVED_WORKTREE.into(),
+            (Action::AddRemote { name, .. }, Outcome::Done) => success::added_remote(name),
             (Action::SetRemoteUrl { remote, .. }, Outcome::Done) => {
-                format!("Changed remote {}", remote.name)
+                success::changed_remote(&remote.name)
             }
-            (Action::PushChoice(_, true), Outcome::Done) => "Saved push destination".into(),
-            (Action::PushChoice(_, false), Outcome::Done) => "Restored Git push defaults".into(),
-            (Action::RemoveRemote(remote), Outcome::Done) => {
-                format!("Removed remote {}", remote.name)
+            (Action::PushChoice(_, true), Outcome::Done) => success::SAVED_PUSH_DESTINATION.into(),
+            (Action::PushChoice(_, false), Outcome::Done) => {
+                success::RESTORED_GIT_PUSH_DEFAULTS.into()
             }
-            (Action::Fetch, _) => "Fetched from the remote".into(),
+            (Action::RemoveRemote(remote), Outcome::Done) => success::removed_remote(&remote.name),
+            (Action::Fetch, _) => success::FETCHED_FROM_THE_REMOTE.into(),
             (
                 Action::Pull {
                     branch, then_push, ..
                 },
                 Outcome::Pulled(_),
-            ) if then_push.is_none() => {
-                format!("Pulled {branch} from the remote")
-            }
-            (Action::Push(target), _) if self.is_sync => {
-                format!("Synced {} with the remote", target.branch)
-            }
-            (Action::Push(target), _) => format!("Pushed {} to the remote", target.branch),
+            ) if then_push.is_none() => success::pulled(branch),
+            (Action::Push(target), _) if self.is_sync => success::synced(&target.branch),
+            (Action::Push(target), _) => success::pushed(&target.branch),
             _ => return None,
         };
         Some(text)
@@ -782,12 +774,10 @@ impl Job {
     pub(super) fn progress(&self) -> String {
         let progress = self.action.progress();
         if self.cancel.is_requested() {
-            "Cancelling...".into()
-        } else if self.elapsed() < SLOW {
-            format!("{progress}...")
+            text::CANCELLING.into()
         } else {
-            let seconds = self.elapsed().as_secs();
-            format!("{progress}... {}:{:02}", seconds / 60, seconds % 60)
+            let elapsed = self.elapsed();
+            crate::i18n::progress(progress, (elapsed >= SLOW).then_some(elapsed.as_secs()))
         }
     }
 }

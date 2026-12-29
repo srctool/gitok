@@ -1,5 +1,6 @@
 //! Tab Changes: perubahan yang belum di-commit di repo atau submodule terpilih.
 
+use crate::i18n::navigation as text;
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -39,8 +40,7 @@ use crate::{
     theme,
 };
 
-const DETACHED: &str = "HEAD is detached. New commits won’t belong to a branch. Open Branches to \
-                        create a branch here or switch back to an existing one.";
+const DETACHED: &str = text::DETACHED_HEAD;
 
 /// Satu baris daftar. Judul grup ikut menjadi baris supaya seluruh daftar
 /// bisa divirtualisasi.
@@ -241,19 +241,20 @@ fn is_outdated(submodule: &RepoNode) -> bool {
 
 /// Ringkasan di footer.
 pub(super) fn summary(status: &RepoStatus) -> String {
+    use crate::i18n::Count;
     let parts = [
-        (status.conflicts.len(), "in conflict"),
-        (status.staged.len(), "staged"),
-        (status.unstaged.len(), "not staged"),
+        (status.conflicts.len(), Count::InConflict),
+        (status.staged.len(), Count::Staged),
+        (status.unstaged.len(), Count::Unstaged),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
-    .map(|(count, label)| format!("{count} {label}"))
+    .map(|(count, label)| label.label(count))
     .collect::<Vec<_>>();
     if is_ready_without_changes(status) && parts.is_empty() {
-        "Merge ready to commit".into()
+        text::MERGE_READY_TO_COMMIT.into()
     } else if parts.is_empty() {
-        "Nothing to commit".into()
+        text::NOTHING_TO_COMMIT.into()
     } else {
         parts.join(", ")
     }
@@ -261,11 +262,11 @@ pub(super) fn summary(status: &RepoStatus) -> String {
 
 fn empty_changes(status: &RepoStatus) -> &'static str {
     if status.ongoing.is_some() {
-        "No file changes. Follow the instructions above to finish the operation."
+        text::FINISH_OPERATION
     } else if status.branch.oid.is_none() {
-        "No commits yet. Add a file to this folder, then stage it to create your first commit."
+        text::FIRST_COMMIT_HELP
     } else {
-        "Working tree clean. Open History to review commits or edit a file to start a change."
+        text::CLEAN_WORKTREE
     }
 }
 
@@ -321,7 +322,7 @@ impl Gitok {
             .size_full()
             .children(status.lock.as_ref().map(|lock| {
                 let text = format!("{} · Git index locked. You can review files and edit the draft. Wait for Git to finish before staging or committing.",repo.name());
-                let check = components::button("check-lock", "Check again", true, cx)
+                let check = components::button("check-lock", text::CHECK_AGAIN, true, cx)
                     .on_click(cx.listener(|app, _, window, cx| app.refresh(window,cx)));
                 let location = gitok_core::redact_diagnostic(&lock.display().to_string());
                 components::message_with("lock", Icon::new(IconName::TriangleAlert).xsmall(), text, cx.theme().warning,
@@ -363,7 +364,7 @@ impl Gitok {
                         .child(
                             Textarea::new(draft)
                                 .text_sm()
-                                .aria_label("Commit message")
+                                .aria_label(text::COMMIT_MESSAGE)
                                 .disabled(self.is_committing(&repo.path)),
                         )
                         .child(self.render_auto_commit_note(status, cx)),
@@ -612,9 +613,9 @@ impl DraggedFile {
 fn drop_zone(destination: Area, owner: WeakEntity<Gitok>, cx: &App) -> Div {
     let check = owner.clone();
     let label = if destination == Area::Staged {
-        "Drop to stage"
+        text::DROP_TO_STAGE
     } else {
-        "Drop to unstage"
+        text::DROP_TO_UNSTAGE
     };
     div()
         .flex_1()
@@ -664,32 +665,30 @@ fn render_row(
             let (submodules, updater) = (outdated.clone(), owner.clone());
             let discarder = owner.clone();
             let (title, all) = match area {
-                Area::Conflicts => ("Conflicts", None),
-                Area::Staged => ("Staged", Some("Unstage all")),
-                Area::Unstaged => ("Changes", Some("Stage all")),
+                Area::Conflicts => (text::CONFLICTS, None),
+                Area::Staged => (text::STAGED, Some(text::UNSTAGE_ALL)),
+                Area::Unstaged => (text::CHANGES, Some(text::STAGE_ALL)),
             };
             components::counted_group(title, *count, flash, cx)
                 .when(area == Area::Conflicts, |this| {
                     this.text_color(theme.danger)
                 })
                 .when(!submodules.is_empty(), |this| {
-                    let update =
-                        link("update", "Update submodules", cx).on_click(move |_, window, cx| {
+                    let update = link("update", text::UPDATE_SUBMODULES, cx).on_click(
+                        move |_, window, cx| {
                             let _ = updater.update(cx, |this, cx| {
                                 this.update_submodules(&submodules, window, cx);
                             });
-                        });
-                    this.child(hint(
-                        update,
-                        "Move submodules that are behind to the commits recorded here",
-                    ))
+                        },
+                    );
+                    this.child(hint(update, text::UPDATE_SUBMODULES_HINT))
                 })
                 .when(*can_discard, |this| {
-                    this.child(
-                        link("discard", "Discard all", cx).on_click(move |_, window, cx| {
+                    this.child(link("discard", text::DISCARD_ALL, cx).on_click(
+                        move |_, window, cx| {
                             let _ = discarder.update(cx, |this, cx| this.discard_all(window, cx));
-                        }),
-                    )
+                        },
+                    ))
                 })
                 // Konflik diselesaikan satu per satu, supaya tidak ada yang
                 // terlewat dengan penanda konflik masih di dalamnya.
@@ -803,25 +802,21 @@ fn render_row(
 
 fn update_button(change: &Change, owner: &WeakEntity<Gitok>, cx: &App) -> gpui_kit::Stateful<Div> {
     let (owner, path) = (owner.clone(), change.path.clone());
-    icon_button(
-        "update",
-        IconName::FolderSync,
-        "Move to the commit recorded here",
-        cx,
+    icon_button("update", IconName::FolderSync, text::UPDATE_HINT, cx).on_click(
+        move |_, window, cx| {
+            // Barisnya sendiri juga bisa ditekan.
+            cx.stop_propagation();
+            let _ = owner.update(cx, |this, cx| {
+                this.update_submodules(std::slice::from_ref(&path), window, cx);
+            });
+        },
     )
-    .on_click(move |_, window, cx| {
-        // Barisnya sendiri juga bisa ditekan.
-        cx.stop_propagation();
-        let _ = owner.update(cx, |this, cx| {
-            this.update_submodules(std::slice::from_ref(&path), window, cx);
-        });
-    })
 }
 
 fn discard_button(change: &Change, owner: &WeakEntity<Gitok>, cx: &App) -> gpui_kit::Stateful<Div> {
     let label = match change.kind {
-        ChangeKind::Deleted => "Bring this file back",
-        _ => "Discard changes",
+        ChangeKind::Deleted => text::RESTORE_FILE,
+        _ => text::DISCARD_CHANGES,
     };
     let (owner, change) = (owner.clone(), change.clone());
     // Ditandai dengan artinya: saat daftar bergeser, tooltip tombol lama tidak
@@ -840,9 +835,9 @@ fn stage_button(
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
     let (icon, label) = match area {
-        Area::Conflicts => (IconName::Check, "Mark as resolved"),
-        Area::Staged => (IconName::Minus, "Unstage"),
-        Area::Unstaged => (IconName::Plus, "Stage"),
+        Area::Conflicts => (IconName::Check, text::MARK_AS_RESOLVED),
+        Area::Staged => (IconName::Minus, text::UNSTAGE),
+        Area::Unstaged => (IconName::Plus, text::STAGE),
     };
     let (owner, change) = (owner.clone(), change.clone());
     icon_button(label, icon, label, cx).on_click(move |_, window, cx| {
@@ -894,14 +889,14 @@ pub(super) fn describe(change: &Change) -> String {
 
 pub(super) fn kind_name(kind: ChangeKind) -> &'static str {
     match kind {
-        ChangeKind::Added => "added",
-        ChangeKind::Modified => "modified",
-        ChangeKind::Deleted => "deleted",
-        ChangeKind::Renamed => "renamed",
-        ChangeKind::Copied => "copied",
-        ChangeKind::TypeChanged => "file type changed",
-        ChangeKind::Untracked => "untracked",
-        ChangeKind::Conflicted => "in conflict",
+        ChangeKind::Added => text::ADDED,
+        ChangeKind::Modified => text::MODIFIED,
+        ChangeKind::Deleted => text::DELETED,
+        ChangeKind::Renamed => text::RENAMED,
+        ChangeKind::Copied => text::COPIED,
+        ChangeKind::TypeChanged => text::FILE_TYPE_CHANGED,
+        ChangeKind::Untracked => text::UNTRACKED,
+        ChangeKind::Conflicted => text::IN_CONFLICT,
     }
 }
 

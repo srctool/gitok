@@ -5,6 +5,9 @@ use super::{
     navigation::{Layout, Navigation},
     operations::typed,
 };
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
+use crate::i18n::workspace as workspace_text;
 use crate::{
     components::{button, primary_button},
     platform::folders,
@@ -69,18 +72,18 @@ fn write(
         let i = list
             .iter()
             .position(|s| s == old)
-            .ok_or("Session changed in another window. Reopen Sessions.")?;
+            .ok_or(workspace_text::SESSION_CHANGED)?;
         list.remove(i);
     }
     if let Some(new) = new {
         if new.name.trim().is_empty() || new.name.contains(char::is_control) {
-            return Err("Enter a session name.".into());
+            return Err(workspace_text::ENTER_A_SESSION_NAME.into());
         }
         if list
             .iter()
             .any(|s| s.name.to_lowercase() == new.name.to_lowercase())
         {
-            return Err("Name already used. Choose Update to replace the saved session.".into());
+            return Err(workspace_text::SESSION_EXISTS.into());
         }
         list.insert(0, new);
     }
@@ -90,12 +93,15 @@ fn write(
 
 impl Gitok {
     fn capture_session(&self, name: String, cx: &App) -> Result<Session, String> {
-        let ws = self.project.workspace().ok_or("Open a project first.")?;
+        let ws = self
+            .project
+            .workspace()
+            .ok_or(workspace_text::OPEN_A_PROJECT_FIRST)?;
         let active = self
             .navigation
             .repo()
             .cloned()
-            .ok_or("Select a repository first.")?;
+            .ok_or(workspace_text::SELECT_A_REPOSITORY_FIRST)?;
         let mut branches = HashMap::new();
         let mut drafts = HashMap::new();
         for repo in &ws.repos {
@@ -130,10 +136,7 @@ impl Gitok {
         let mut s = pending.session;
         let mut notes = Vec::new();
         if s.busy {
-            notes.push(
-                "Git was busy when saved. Check its current status. No operation was replayed."
-                    .to_owned(),
-            );
+            notes.push(workspace_text::SESSION_BUSY.to_owned());
         }
         let valid = |path: &Path| ws.find(path).and_then(|r| r.status()).is_some();
         s.layouts.retain(|p, _| valid(p));
@@ -191,13 +194,13 @@ impl Gitok {
         let folder = folders::settings();
         let result = folder
             .as_deref()
-            .ok_or_else(|| "Settings folder unavailable.".to_owned())
+            .ok_or_else(|| operations_text::SETTINGS_FOLDER_UNAVAILABLE.to_owned())
             .and_then(read);
         let (list, note) = match result {
             Ok(items) => (items, None),
             Err(reason) => (vec![], Some(reason)),
         };
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Session name"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(controls::SESSION_NAME));
         let view = cx.new(|_| Manager {
             owner,
             folder,
@@ -209,7 +212,7 @@ impl Gitok {
         });
         let content = view.clone();
         let id = window.open_dialog(cx, move |d, _, _| {
-            d.title("Workspace Sessions")
+            d.title(crate::i18n::navigation::WORKSPACE_SESSIONS)
                 .centered()
                 .width(px(620.))
                 .child(content.clone())
@@ -240,7 +243,7 @@ impl Manager {
     pub(super) fn edit(&mut self, action: Edit, cx: &mut Context<Self>) {
         if action != Edit::New && self.confirm != Some(action) {
             self.confirm = Some(action);
-            self.note = Some("Click again to confirm changing the saved session.".into());
+            self.note = Some(workspace_text::CONFIRM_SESSION_CHANGE.into());
             cx.notify();
             return;
         }
@@ -249,12 +252,14 @@ impl Manager {
             let folder = self
                 .folder
                 .as_deref()
-                .ok_or("Settings folder unavailable.")?;
+                .ok_or(operations_text::SETTINGS_FOLDER_UNAVAILABLE)?;
             let old = match action {
                 Edit::New => None,
-                Edit::Update(i) | Edit::Delete(i) => {
-                    Some(self.list.get(i).ok_or("Session unavailable.")?)
-                }
+                Edit::Update(i) | Edit::Delete(i) => Some(
+                    self.list
+                        .get(i)
+                        .ok_or(workspace_text::SESSION_UNAVAILABLE)?,
+                ),
             };
             let new = if matches!(action, Edit::Delete(_)) {
                 None
@@ -263,7 +268,7 @@ impl Manager {
                 Some(
                     self.owner
                         .read_with(cx, |app, cx| app.capture_session(name, cx))
-                        .map_err(|_| "Project closed.")??,
+                        .map_err(|_| workspace_text::PROJECT_CLOSED)??,
                 )
             };
             write(folder, old, new)
@@ -271,7 +276,7 @@ impl Manager {
         self.note = Some(match result {
             Ok(list) => {
                 self.list = list;
-                "Sessions saved locally.".into()
+                workspace_text::SESSIONS_SAVED_LOCALLY.into()
             }
             Err(e) => e,
         });
@@ -318,16 +323,30 @@ impl Render for Manager {
             .owner
             .read_with(cx, |app, _| app.project.workspace().is_some())
             .unwrap_or(false);
-        let mut body=v_flex().gap_2().text_sm()
-            .child("Saved locally, including commit drafts in plain text. Restoring never switches branches.")
-            .when(can_save,|body|body.child(h_flex().gap_2()
-                .child(div().flex_1().child(Input::new(&self.name).aria_label("Session name")))
-                .child(primary_button("save-session","Save session",true,cx).on_click(cx.listener(|v,_,_,cx|v.edit(Edit::New,cx))))));
+        let mut body = v_flex()
+            .gap_2()
+            .text_sm()
+            .child(controls::SESSION_PRIVACY)
+            .when(can_save, |body| {
+                body.child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(Input::new(&self.name).aria_label(controls::SESSION_NAME)),
+                        )
+                        .child(
+                            primary_button("save-session", controls::SAVE_SESSION, true, cx)
+                                .on_click(cx.listener(|v, _, _, cx| v.edit(Edit::New, cx))),
+                        ),
+                )
+            });
         if let Some(note) = &self.note {
             body = body.child(note.clone());
         }
         if self.list.is_empty() {
-            return body.child("No saved sessions.");
+            return body.child(controls::NO_SAVED_SESSIONS);
         }
         let mut rows = v_flex()
             .id("sessions-list")
@@ -351,9 +370,9 @@ impl Render for Manager {
                     button(
                         ("restore-session", i),
                         if conflict {
-                            "Open, keep drafts"
+                            workspace_text::OPEN_KEEP_DRAFTS
                         } else {
-                            "Open"
+                            crate::i18n::controls::OPEN
                         },
                         true,
                         cx,
@@ -362,8 +381,13 @@ impl Render for Manager {
                 )
                 .when(conflict, |a| {
                     a.child(
-                        button(("replace-drafts", i), "Open, replace drafts", true, cx)
-                            .on_click(cx.listener(move |v, _, w, cx| v.restore(i, true, w, cx))),
+                        button(
+                            ("replace-drafts", i),
+                            workspace_text::OPEN_REPLACE_DRAFTS,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |v, _, w, cx| v.restore(i, true, w, cx))),
                     )
                 })
                 .when(can_save, |a| {
@@ -371,9 +395,9 @@ impl Render for Manager {
                         button(
                             ("update-session", i),
                             if self.confirm == Some(Edit::Update(i)) {
-                                "Confirm update"
+                                workspace_text::CONFIRM_UPDATE
                             } else {
-                                "Update"
+                                workspace_text::UPDATE
                             },
                             true,
                             cx,
@@ -385,9 +409,9 @@ impl Render for Manager {
                     button(
                         ("delete-session", i),
                         if self.confirm == Some(Edit::Delete(i)) {
-                            "Confirm delete"
+                            workspace_text::CONFIRM_DELETE
                         } else {
-                            "Delete"
+                            workspace_text::DELETE
                         },
                         true,
                         cx,

@@ -2,6 +2,8 @@
 
 mod graph;
 
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 pub(super) use graph::Graph;
 use std::{collections::HashMap, sync::Arc};
 
@@ -193,7 +195,7 @@ impl Gitok {
                 .gap_2()
                 .child(div().flex_1().child(title))
                 .child(
-                    button("clear-graph", "Show All", true, cx)
+                    button("clear-graph", controls::SHOW_ALL, true, cx)
                         .on_click(cx.listener(|app, _, _, cx| app.filter_graph(None, cx))),
                 ),
         )
@@ -224,24 +226,16 @@ impl Gitok {
                 .children(self.active_filter(cx))
                 .child(blank(
                     match tab.filter.as_ref() {
-                        Some(GraphFilter::Incoming) => {
-                            "No incoming commits in the last fetched history."
-                        }
-                        Some(GraphFilter::Outgoing) => {
-                            "No outgoing commits against the local tracking branch."
-                        }
-                        _ => "No commits match this filter.",
+                        Some(GraphFilter::Incoming) => review_text::NO_INCOMING,
+                        Some(GraphFilter::Outgoing) => review_text::NO_OUTGOING,
+                        _ => review_text::NO_COMMITS_MATCH,
                     },
                     cx,
                 ))
                 .into_any_element();
         }
         if rows.is_empty() {
-            return blank(
-                "No commits yet. Open Changes to stage files and create the first commit.",
-                cx,
-            )
-            .into_any_element();
+            return blank(controls::EMPTY_HISTORY, cx).into_any_element();
         }
         let width = graph.width();
         let start = tab.first_lane.min(width.saturating_sub(graph::VISIBLE));
@@ -254,7 +248,11 @@ impl Gitok {
             move |ix, cx| render_row(ix, &rows[ix], &graph, start, &owner, cx),
         );
         let scope = h_flex().flex_none().flex_wrap().pl_3().gap_1().children(
-            [("Current branch", false), ("All branches", true)].map(|(label, all)| {
+            [
+                (review_text::CURRENT_BRANCH, false),
+                (review_text::ALL_BRANCHES, true),
+            ]
+            .map(|(label, all)| {
                 components::choice(label, tab.filter.is_none() && tab.all_branches == all, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.navigation.set_history_scope(all) {
@@ -266,16 +264,16 @@ impl Gitok {
         );
         let scope = scope
             .child(
-                button("compare-revisions", "Compare…", true, cx)
+                button("compare-revisions", controls::COMPARE, true, cx)
                     .on_click(cx.listener(|app, _, window, cx| app.compare_revisions(window, cx))),
             )
             .child(
-                button("history-file", "File history…", true, cx).on_click(
+                button("history-file", controls::FILE_HISTORY_MENU, true, cx).on_click(
                     cx.listener(|this, _, window, cx| this.pick_history_file(window, cx)),
                 ),
             )
             .child(
-                button("activity", "Activity…", true, cx).on_click(cx.listener(
+                button("activity", controls::ACTIVITY, true, cx).on_click(cx.listener(
                     |app, _, window, cx| {
                         app.show_activity(window, cx);
                     },
@@ -298,7 +296,7 @@ impl Gitok {
                             start.saturating_sub(graph::VISIBLE),
                             start > 0,
                         )
-                        .aria_label("Show previous graph lanes"),
+                        .aria_label(controls::SHOW_PREVIOUS_GRAPH_LANES),
                     )
                     .child(
                         div()
@@ -312,7 +310,7 @@ impl Gitok {
                             end.min(width - graph::VISIBLE),
                             end < width,
                         )
-                        .aria_label("Show next graph lanes"),
+                        .aria_label(controls::SHOW_NEXT_GRAPH_LANES),
                     )
             });
         v_flex()
@@ -346,11 +344,8 @@ impl Gitok {
         }
         let question = Question {
             title: format!("Check out {}?", commit.short_oid()),
-            description: "Git will update your files to this commit without moving any branch. \
-                HEAD will be detached, so new commits won’t belong to a branch. In Branches, \
-                create a branch here to keep your work or switch back to an existing branch."
-                .into(),
-            button: "Check out commit",
+            description: review_text::CHECKOUT_DESCRIPTION.into(),
+            button: review_text::CHECK_OUT_COMMIT,
         };
         self.confirm(question, repo.clone(), action, window, cx);
     }
@@ -361,7 +356,7 @@ impl Gitok {
         let browse_repo = repo.clone();
         let browse_oid = oid.clone();
         let blocked = self.refusal_of(&repo, &self.checkout_action(&oid)?);
-        let checkout = button("checkout", "Check out…", blocked.is_none(), cx).when(
+        let checkout = button("checkout", controls::CHECK_OUT, blocked.is_none(), cx).when(
             blocked.is_none(),
             |item| {
                 item.on_click(cx.listener(move |this, _, window, cx| {
@@ -379,30 +374,30 @@ impl Gitok {
                 .justify_end()
                 .gap_1()
                 .child(
-                    button("browse-commit", "Browse files…", true, cx).on_click(cx.listener(
-                        move |_, _, window, cx| {
+                    button("browse-commit", controls::BROWSE_FILES, true, cx).on_click(
+                        cx.listener(move |_, _, window, cx| {
                             super::browse::open(
                                 browse_repo.clone(),
                                 browse_oid.clone(),
                                 window,
                                 cx,
                             );
-                        },
-                    )),
+                        }),
+                    ),
                 )
                 .child(hint(
                     checkout,
-                    blocked.unwrap_or("Check out this commit with a detached HEAD"),
+                    blocked.unwrap_or(review_text::DETACHED_CHECKOUT),
                 ))
                 .child(
-                    button("history-operation", "Edit history…", true, cx).on_click(cx.listener(
-                        |this, _, window, cx| {
+                    button("history-operation", controls::EDIT_HISTORY, true, cx).on_click(
+                        cx.listener(|this, _, window, cx| {
                             this.preview_history(gitok_core::Operation::CherryPick, window, cx);
-                        },
-                    )),
+                        }),
+                    ),
                 )
                 .child(
-                    button("recover", "Recover…", true, cx).on_click(cx.listener(
+                    button("recover", controls::RECOVER, true, cx).on_click(cx.listener(
                         |app, _, window, cx| {
                             app.recovery_dialog(window, cx);
                         },
@@ -424,9 +419,9 @@ impl Gitok {
             Some(Err(error)) => blank(error.to_string(), cx).into_any_element(),
             Some(Ok(details)) if details.changes.is_empty() => blank(
                 if opened.comparison.is_some() {
-                    "No differences match. Check the revisions or clear the filters."
+                    review_text::NO_DIFF_MATCH
                 } else {
-                    "No files were changed."
+                    review_text::NO_CHANGED_FILES
                 },
                 cx,
             )
@@ -469,7 +464,7 @@ impl Gitok {
         let buttons =
             match &opened.stash {
                 _ if opened.comparison.is_some() => Some(h_flex().child(
-                    button("edit-filter", "Revisions and filters…", true, cx).on_click(
+                    button("edit-filter", controls::REVISIONS_AND_FILTERS, true, cx).on_click(
                         cx.listener(|app, _, window, cx| app.compare_revisions(window, cx)),
                     ),
                 )),
@@ -478,7 +473,7 @@ impl Gitok {
             };
         let oid = commit.oid.clone();
         let copy = link("copy", commit.short_oid().to_owned(), cx)
-            .aria_label("Copy full commit hash")
+            .aria_label(controls::COPY_FULL_COMMIT_HASH)
             .text_size(theme::IDENTIFIER)
             .font_family(cx.theme().mono_font_family.clone())
             .on_click(move |_, _, cx| {
@@ -498,7 +493,11 @@ impl Gitok {
                         icon_button(
                             "back",
                             IconName::ArrowLeft,
-                            shortcuts::with_key("Back to the list", &shortcuts::Back, cx),
+                            shortcuts::with_key(
+                                review_text::BACK_TO_THE_LIST,
+                                &shortcuts::Back,
+                                cx,
+                            ),
                             cx,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.close_commit(cx))),
@@ -529,7 +528,7 @@ impl Gitok {
                                     .text_color(dim)
                                     .child(div().min_w_0().truncate().child(facts.join("  ·  ")))
                                     .child("·")
-                                    .child(hint(copy, "Copy the full hash")),
+                                    .child(hint(copy, review_text::COPY_THE_FULL_HASH)),
                             )
                             .children(body.map(|body| {
                                 div()
@@ -597,10 +596,10 @@ impl Gitok {
 
 pub(super) fn filter_title(filter: &GraphFilter) -> String {
     let (action, item) = match filter {
-        GraphFilter::Solo(item) => ("Solo", item),
-        GraphFilter::Hide(item) => ("Hide", item),
-        GraphFilter::Incoming => return "Incoming from Pull source".into(),
-        GraphFilter::Outgoing => return "Outgoing to Push destination".into(),
+        GraphFilter::Solo(item) => (review_text::SOLO, item),
+        GraphFilter::Hide(item) => (review_text::HIDE, item),
+        GraphFilter::Incoming => return review_text::INCOMING_FROM_PULL_SOURCE.into(),
+        GraphFilter::Outgoing => return review_text::OUTGOING_TO_PUSH_DESTINATION.into(),
     };
     let kind = match item.kind {
         RefKind::Remote => "remote",
@@ -647,7 +646,7 @@ fn render_row(
                 .gap_3()
                 .child(graph.draw(ix, start, cx))
                 .child(
-                    link("more", "Show older commits", cx).on_click(move |_, _, cx| {
+                    link("more", controls::SHOW_OLDER_COMMITS, cx).on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |this, cx| this.show_more_history(cx));
                     }),
                 )

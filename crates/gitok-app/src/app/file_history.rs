@@ -1,6 +1,8 @@
 //! Riwayat satu file di tab History. Diff, daftar dan Blame mengacu ke
 //! commit yang sama walaupun pengguna mengubah HEAD dari terminal.
 
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use std::{path::PathBuf, sync::Arc};
 
 use gitok_core::{BlameLine, ChangeKind, FileHistory, FileRevision, GitError};
@@ -50,17 +52,14 @@ impl Timeline {
     pub(super) fn summary(&self) -> String {
         if let Some(blame) = &self.blame {
             return match &blame.lines {
-                Some(Ok(lines)) if lines.len() == 1 => "1 line".into(),
-                Some(Ok(lines)) => format!("{} lines", lines.len()),
+                Some(Ok(lines)) => crate::i18n::Count::Line.label(lines.len()),
                 _ => String::new(),
             };
         }
         match &self.history {
-            Some(Ok(history)) if history.has_more => {
-                format!("Latest {} revisions", history.revisions.len())
+            Some(Ok(history)) => {
+                crate::i18n::Count::Revision.latest(history.revisions.len(), history.has_more)
             }
-            Some(Ok(history)) if history.revisions.len() == 1 => "1 revision".into(),
-            Some(Ok(history)) => format!("{} revisions", history.revisions.len()),
             _ => String::new(),
         }
     }
@@ -129,8 +128,8 @@ impl Gitok {
         };
         let repo = repo.path.clone();
         Some(
-            button("file-history", "History", true, cx)
-                .aria_label("File history and blame")
+            button("file-history", crate::i18n::navigation::HISTORY, true, cx)
+                .aria_label(controls::FILE_HISTORY_AND_BLAME)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.navigation.repo() == Some(&repo) {
                         this.open_timeline(oid.clone(), path.clone(), window, cx);
@@ -363,7 +362,7 @@ impl Gitok {
                 icon_button(
                     "leave-file-history",
                     IconName::ArrowLeft,
-                    "Back to commit graph",
+                    review_text::BACK_TO_COMMIT_GRAPH,
                     cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -377,17 +376,19 @@ impl Gitok {
                 format!("Committed version at {oid}"),
             ))
             .child(
-                choice("File history", !blame, cx).on_click(cx.listener(|this, _, _, cx| {
-                    this.close_blame(cx);
-                })),
+                choice(crate::i18n::navigation::FILE_HISTORY, !blame, cx).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.close_blame(cx);
+                    },
+                )),
             )
             .child(if view.history.is_none() {
                 hint(
-                    button("loading-blame", "Blame", false, cx),
-                    "Reading the committed version…",
+                    button("loading-blame", controls::BLAME, false, cx),
+                    review_text::READING_THE_COMMITTED_VERSION,
                 )
             } else {
-                choice("Blame", blame, cx)
+                choice(controls::BLAME, blame, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.show_blame(window, cx)))
             });
         let content = if let Some(blame) = &view.blame {
@@ -407,7 +408,7 @@ impl Gitok {
             None => return view.pending.render(super::skeleton::Shape::List, cx),
             Some(Err(error)) => return blank(error.to_string(), cx).into_any_element(),
             Some(Ok(history)) if history.revisions.is_empty() => {
-                return blank("No commits for this file at this revision.", cx).into_any_element();
+                return blank(controls::NO_FILE_COMMITS, cx).into_any_element();
             }
             Some(Ok(history)) => history.clone(),
         };
@@ -422,9 +423,9 @@ impl Gitok {
             });
         let count = history.revisions.len() + usize::from(history.has_more);
         let more = if view.load.is_some() {
-            "Reading older revisions…"
+            review_text::READING_OLDER_REVISIONS
         } else {
-            "Show older revisions"
+            review_text::SHOW_OLDER_REVISIONS
         };
         let owner = cx.entity().downgrade();
         let focus = view.place.rows.clone();
@@ -499,7 +500,7 @@ impl Gitok {
             None => return blame.pending.render(super::skeleton::Shape::Code, cx),
             Some(Err(error)) => return blank(error.to_string(), cx).into_any_element(),
             Some(Ok(lines)) if lines.is_empty() => {
-                return blank("This file is empty.", cx).into_any_element();
+                return blank(controls::EMPTY_FILE, cx).into_any_element();
             }
             Some(Ok(lines)) => lines.clone(),
         };

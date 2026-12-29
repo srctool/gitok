@@ -123,14 +123,11 @@ impl Gitok {
 
     /// Ringkasan isi tab di footer.
     pub(super) fn summary(&self, status: &RepoStatus) -> String {
-        let plural = |count: usize, one: &str, many: &str| match count {
-            1 => format!("1 {one}"),
-            _ => format!("{count} {many}"),
-        };
+        use crate::i18n::{Count, branch_summary};
         let tab = self.navigation.tab();
         if let Some(commit) = &tab.commit {
             return match &commit.details {
-                Some(Ok(details)) => plural(details.changes.len(), "file changed", "files changed"),
+                Some(Ok(details)) => Count::ChangedFile.label(details.changes.len()),
                 _ => String::new(),
             };
         }
@@ -141,25 +138,15 @@ impl Gitok {
             _ if self.navigation.page() == Page::Changes => changes::summary(status),
             Some(Ok(Listing::History {
                 commits, has_more, ..
-            })) => {
-                let count = plural(*commits, "commit", "commits");
-                if *has_more {
-                    format!("Latest {count}")
-                } else {
-                    count
-                }
-            }
+            })) => Count::Commit.latest(*commits, *has_more),
             Some(Ok(Listing::Branches(all))) => {
                 let remote = all.iter().filter(|branch| branch.is_remote).count();
                 let local = all.len() - remote;
-                match remote {
-                    0 => format!("{local} local"),
-                    _ => format!("{local} local, {remote} only on the remote"),
-                }
+                branch_summary(local, remote)
             }
-            Some(Ok(Listing::Stashes(all))) => plural(all.len(), "stash", "stashes"),
-            Some(Ok(Listing::Worktrees(all))) => plural(all.entries.len(), "worktree", "worktrees"),
-            Some(Ok(Listing::Remotes(all))) => plural(all.len(), "remote", "remotes"),
+            Some(Ok(Listing::Stashes(all))) => Count::Stash.label(all.len()),
+            Some(Ok(Listing::Worktrees(all))) => Count::Worktree.label(all.entries.len()),
+            Some(Ok(Listing::Remotes(all))) => Count::Remote.label(all.len()),
             _ => String::new(),
         }
     }

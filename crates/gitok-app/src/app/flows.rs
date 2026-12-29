@@ -161,6 +161,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             all_changes(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_I18N").is_some() {
+            expanded_tabs(&mut flow).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_E2E").is_some() {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -240,6 +244,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         settings(&mut flow).await;
         select_lines(&mut flow, &repos).await;
         end_to_end::run(&mut flow, &repos).await;
+        expanded_tabs(&mut flow).await;
         overwrite_review(&mut flow, &repos).await;
         motion(&mut flow, &repos).await;
         // Terakhir, karena jendela lain bisa menutupi yang ini.
@@ -271,11 +276,64 @@ pub(super) const OUTGOING: usize = 20;
 pub(super) const SWITCH_LOCAL: usize = 21;
 pub(super) const SYNC: usize = 22;
 pub(super) const DIAGNOSTICS: usize = 23;
-const CONTROL_COUNT: usize = 24;
+pub(super) const FIRST_TAB: usize = 24;
+const CONTROL_COUNT: usize = FIRST_TAB + Page::ALL.len();
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {
+    static EXPANDED_TABS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CENTERS: std::cell::RefCell<Option<Centers>> = const { std::cell::RefCell::new(None) };
+}
+
+// Hanya untuk pengujian tata letak. Tidak mengubah bahasa aplikasi.
+pub(super) fn tab_title(page: Page, title: &'static str) -> &'static str {
+    if !EXPANDED_TABS.get() {
+        return title;
+    }
+    match page {
+        Page::Changes => "Review all working tree changes",
+        Page::History => "Repository commit history",
+        Page::Branches => "Local and remote branches",
+        Page::Stashes => "Saved changes and stashes",
+        Page::Worktrees => "Linked worktrees · café 🚀",
+        Page::Remotes => "Remote repository connections",
+    }
+}
+
+async fn expanded_tabs(flow: &mut Flow<'_>) {
+    let original = flow.with_window(|window, _| window.viewport_size());
+    let previous = flow.with(|app, _, _| app.navigation.page());
+    EXPANDED_TABS.set(true);
+    flow.with_window(|window, _| window.resize(gpui_kit::size(px(800.), px(480.))));
+    flow.pause(Duration::from_millis(350)).await;
+    let mut first = None;
+    let mut wrapped = false;
+    for page in Page::ALL {
+        let (x, y) = flow
+            .control_center(FIRST_TAB + page as usize)
+            .expect("visible tab");
+        wrapped |= y > *first.get_or_insert(y);
+        flow.left_click(x, y);
+        flow.draw();
+        let selected = flow.with(|app, _, _| app.navigation.page());
+        flow.check(
+            "expanded English tab selects its own page",
+            selected == page,
+            format_args!("{page:?} at {x},{y}"),
+        );
+    }
+    flow.check(
+        "expanded tabs wrap at narrow width",
+        wrapped,
+        "all tabs on one row",
+    );
+    EXPANDED_TABS.set(false);
+    flow.with(|app, window, cx| {
+        window.resize(original);
+        app.show_page(previous, cx);
+        cx.notify();
+    });
+    flow.pause(Duration::from_millis(350)).await;
 }
 
 pub(super) fn measure<T: gpui_kit::ParentElement>(element: T, index: usize) -> T {

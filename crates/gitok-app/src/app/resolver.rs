@@ -1,6 +1,9 @@
 //! Kedua sisi dibaca dari index. Hasil baru disimpan setelah pratinjau
 //! yang sesuai dengan isi editor disetujui.
 use super::{Gitok, diff::Source, queue::Action};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
+use crate::i18n::workspace as workspace_text;
 use crate::{
     components::{button, primary_button},
     theme,
@@ -176,7 +179,7 @@ impl Resolver {
         let repo = self.repo.clone();
         let result = self.owner.update(cx, |app, cx| {
             if app.navigation.repo() != Some(&repo) {
-                return Some("The selected repository changed.");
+                return Some(review_text::SELECTED_REPOSITORY_CHANGED);
             }
             if let Some(reason) = app.refusal_of(&repo, &action) {
                 return Some(reason);
@@ -185,7 +188,7 @@ impl Resolver {
             None
         });
         self.problem = result
-            .unwrap_or(Some("The repository is unavailable."))
+            .unwrap_or(Some(workspace_text::UNAVAILABLE_REPOSITORY))
             .map(str::to_owned);
         self.saving = self.problem.is_none();
         cx.notify();
@@ -236,43 +239,52 @@ impl Render for Resolver {
                             .overflow_y_scroll()
                             .text_size(theme::SMALL)
                             .font_family(cx.theme().mono_font_family.clone())
-                            .child(text.unwrap_or("Deleted").to_owned()),
+                            .child(text.unwrap_or(review_text::DELETED).to_owned()),
                     )
             };
             body = body
                 .child(
                     h_flex()
                         .gap_2()
-                        .child(side("ours", "Use ours", item.ours(), false))
-                        .child(side("theirs", "Use theirs", item.theirs(), true)),
+                        .child(side("ours", workspace_text::USE_OURS, item.ours(), false))
+                        .child(side(
+                            "theirs",
+                            workspace_text::USE_THEIRS,
+                            item.theirs(),
+                            true,
+                        )),
                 )
-                .child("Result · edit the text, then compare it before saving.")
+                .child(controls::RESOLUTION_HINT)
                 .child(
                     Textarea::new(&self.editor)
                         .text_sm()
-                        .aria_label("Resolution result")
+                        .aria_label(controls::RESOLUTION_RESULT)
                         .disabled(self.saving),
                 )
-                .child(h_flex().gap_2().children(
-                    [("Compare with ours", false), ("Compare with theirs", true)].map(
-                        |(label, theirs)| {
+                .child(
+                    h_flex().gap_2().children(
+                        [
+                            (workspace_text::COMPARE_WITH_OURS, false),
+                            (workspace_text::COMPARE_WITH_THEIRS, true),
+                        ]
+                        .map(|(label, theirs)| {
                             button(label, label, active, cx).when(active, |b| {
                                 b.on_click(
                                     cx.listener(move |this, _, _, cx| this.compare(theirs, cx)),
                                 )
                             })
-                        },
+                        }),
                     ),
-                ));
+                );
             if let Some((edited, patch, theirs)) = &self.preview
                 && self.editor.read(cx).value().as_ref() == edited.as_str()
             {
                 ready = active;
                 body = body
                     .child(if *theirs {
-                        "Theirs → Result"
+                        workspace_text::THEIRS_RESULT
                     } else {
-                        "Ours → Result"
+                        workspace_text::OURS_RESULT
                     })
                     .child(
                         div()
@@ -282,7 +294,7 @@ impl Render for Resolver {
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_size(theme::SMALL)
                             .child(if patch.is_empty() {
-                                "No text differences.".into()
+                                workspace_text::NO_TEXT_DIFFERENCES.into()
                             } else {
                                 patch.clone()
                             }),
@@ -290,7 +302,7 @@ impl Render for Resolver {
             }
         }
         if self.task.is_some() {
-            body = body.child("Reading changes…");
+            body = body.child(controls::READING_CHANGES);
         }
         v_flex()
             .text_sm()
@@ -306,7 +318,13 @@ impl Render for Resolver {
                     .justify_end()
                     .gap_2()
                     .child(
-                        button("close-resolver", "Cancel", active, cx).when(active, |b| {
+                        button(
+                            "close-resolver",
+                            crate::i18n::navigation::CANCEL,
+                            active,
+                            cx,
+                        )
+                        .when(active, |b| {
                             b.on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
                         }),
                     )
@@ -314,9 +332,9 @@ impl Render for Resolver {
                         primary_button(
                             "resolve",
                             if self.saving {
-                                "Saving…"
+                                workspace_text::SAVING
                             } else {
-                                "Save and mark resolved"
+                                workspace_text::SAVE_AND_MARK_RESOLVED
                             },
                             ready,
                             cx,

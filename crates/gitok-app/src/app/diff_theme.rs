@@ -1,6 +1,7 @@
 //! Tema pembaca diff. Jangan mengubah preferensi tampilan jendela atau
 //! membuat ulang DiffState, yang menyimpan posisi dan seleksi pengguna.
 use super::Gitok;
+use crate::i18n::controls;
 use crate::settings::Scheme;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId, InspectorElementId,
@@ -15,11 +16,11 @@ use gpui_kit::{
 use std::sync::{Arc, LazyLock};
 
 const OPTIONS: [(Scheme, &str); 5] = [
-    (Scheme::System, "Follow app"),
-    (Scheme::Light, "Light"),
-    (Scheme::Dark, "Dark"),
-    (Scheme::Paper, "Paper"),
-    (Scheme::Midnight, "Midnight"),
+    (Scheme::System, crate::i18n::review::FOLLOW_APP),
+    (Scheme::Light, crate::i18n::preferences::LIGHT),
+    (Scheme::Dark, crate::i18n::preferences::DARK),
+    (Scheme::Paper, crate::i18n::preferences::PAPER),
+    (Scheme::Midnight, crate::i18n::preferences::MIDNIGHT),
 ];
 
 impl Gitok {
@@ -34,7 +35,7 @@ impl Gitok {
 pub(super) fn picker(owner: WeakEntity<Gitok>, scheme: Scheme) -> impl IntoElement {
     Button::new("diff-theme")
         .compact()
-        .label("Diff Theme ▾")
+        .label(controls::DIFF_THEME)
         .dropdown_menu(move |mut menu, _, _| {
             for (value, name) in OPTIONS {
                 let owner = owner.clone();

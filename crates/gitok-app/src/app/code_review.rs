@@ -1,5 +1,7 @@
 //! Dialog review memegang task sendiri. Menutup dialog membatalkan agent.
 use super::Gitok;
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use crate::{
     components::{button, primary_button},
     theme,
@@ -124,28 +126,45 @@ impl Render for CodeReview {
             .max_h(px(310.))
             .overflow_y_scroll();
         match &self.result {
-            None if busy => body = body.child("Reviewing changes…"),
-            None => body = body.child("Review sends file paths and up to 64 KiB of diff to the selected agent. Its provider may receive this data. Check for secrets first. Files, staging and the commit message stay unchanged."),
-            Some(Err(error)) => body = body.child(div().text_color(cx.theme().danger).child(error.clone())),
+            None if busy => body = body.child(controls::REVIEWING_CHANGES),
+            None => body = body.child(controls::REVIEW_DISCLOSURE),
+            Some(Err(error)) => {
+                body = body.child(div().text_color(cx.theme().danger).child(error.clone()))
+            }
             Some(Ok(review)) => {
                 if review.partial {
-                    body = body.child(div().text_color(cx.theme().warning).child("Partial review. Some changes were skipped or truncated."));
+                    body = body.child(
+                        div()
+                            .text_color(cx.theme().warning)
+                            .child(controls::REVIEW_TRUNCATED),
+                    );
                 }
                 if review.findings.is_empty() {
-                    body = body.child("No findings in the reviewed changes.");
+                    body = body.child(controls::NO_FINDINGS);
                 }
                 for finding in &review.findings {
                     let side = if finding.removed { "removed" } else { "added" };
-                    body = body.child(v_flex().gap_1().child(
-                        div().text_color(cx.theme().info).child(format!("{}:{} · {side}", finding.path.display(), finding.line))
-                    ).child(finding.message.clone()));
+                    body = body.child(
+                        v_flex()
+                            .gap_1()
+                            .child(div().text_color(cx.theme().info).child(format!(
+                                "{}:{} · {side}",
+                                finding.path.display(),
+                                finding.line
+                            )))
+                            .child(finding.message.clone()),
+                    );
                 }
             }
         }
         let mut actions = h_flex().justify_end().gap_2().child(
             button(
                 "close-review",
-                if busy { "Cancel" } else { "Close" },
+                if busy {
+                    crate::i18n::navigation::CANCEL
+                } else {
+                    crate::i18n::preferences::CLOSE
+                },
                 true,
                 cx,
             )
@@ -153,7 +172,7 @@ impl Render for CodeReview {
         );
         if !busy && matches!(self.result, Some(Err(_))) {
             actions = actions.child(
-                button("agent-settings", "Agent settings", true, cx).on_click(cx.listener(
+                button("agent-settings", controls::AGENT_SETTINGS, true, cx).on_click(cx.listener(
                     |view, _, window, cx| {
                         view.close(window, cx);
                         let _ = view.owner.update(cx, |app, cx| app.agent_settings(cx));
@@ -166,9 +185,9 @@ impl Render for CodeReview {
                 primary_button(
                     "start-review",
                     if self.result.is_some() {
-                        "Review again"
+                        review_text::REVIEW_AGAIN
                     } else {
-                        "Review"
+                        review_text::REVIEW
                     },
                     true,
                     cx,

@@ -3,6 +3,7 @@ use super::{
     Gitok,
     notice::{BatchFailure, Kind, Notice},
 };
+use crate::i18n::operations as operations_text;
 use gitok_core::{PushReceipt, PushTarget};
 use gpui_kit::{AppContext as _, Context, Window};
 use std::{path::PathBuf, sync::Arc};
@@ -31,9 +32,11 @@ impl PushCheck {
         let label = self.target.push_config.label().unwrap_or_default();
         let sha = self.target.commit.chars().take(8).collect::<String>();
         let state = if self.checking() {
-            "Checking remote"
+            operations_text::CHECKING_REMOTE
         } else {
-            self.result.as_deref().unwrap_or("Push not confirmed")
+            self.result
+                .as_deref()
+                .unwrap_or(operations_text::PUSH_NOT_CONFIRMED)
         };
         format!("{state} · {sha} → {label}")
     }
@@ -121,19 +124,17 @@ impl Gitok {
                     Ok(PushReceipt::Found) => {
                         app.confirmed_pushes
                             .insert(repo.clone(), check.target.clone());
-                        "Commit found on remote".into()
+                        operations_text::COMMIT_FOUND_ON_REMOTE.into()
                     }
                     Ok(PushReceipt::BranchMissing) => {
                         app.confirmed_pushes.remove(repo);
-                        "Branch not found on the remote".into()
+                        operations_text::REMOTE_BRANCH_NOT_FOUND.into()
                     }
                     Ok(PushReceipt::Missing) => {
                         app.confirmed_pushes.remove(repo);
-                        "Commit not found. Compare the destination before pushing again".into()
+                        operations_text::COMMIT_NOT_FOUND.into()
                     }
-                    Ok(PushReceipt::Unknown) => {
-                        "Push status unknown. Check the connection and try checking again".into()
-                    }
+                    Ok(PushReceipt::Unknown) => operations_text::PUSH_UNKNOWN.into(),
                     Err(error) => gitok_core::redact_diagnostic(&error.to_string()),
                 };
                 check.result = Some(message);

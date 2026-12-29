@@ -1,6 +1,7 @@
 //! Ringkas repo yang sudah dibaca, satu baris per path tanpa duplikat pin.
 use super::*;
 use crate::components::choice;
+use crate::i18n::controls;
 use gpui_kit::{
     AppContext as _, Entity, Render, WeakEntity,
     component::{WindowExt as _, dialog::DialogId},
@@ -38,7 +39,7 @@ impl Gitok {
         let content = view.clone();
         let id = window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title("Repository Dashboard")
+                .title(crate::i18n::navigation::REPOSITORY_DASHBOARD)
                 .centered()
                 .width(px(690.))
                 .child(content.clone())
@@ -92,9 +93,7 @@ impl Render for Dashboard {
         };
         let app = owner.read(cx);
         if app.project.root() != Some(&self.project) {
-            return div()
-                .child("Project changed. Reopen the dashboard.")
-                .into_any_element();
+            return div().child(controls::DASHBOARD_STALE).into_any_element();
         }
         let repos = app.project.summaries.clone();
         self.selected.retain(|p| app.project.contains(p));
@@ -135,8 +134,10 @@ impl Render for Dashboard {
                                 repo.counts.behind,
                                 repo.counts.outgoing_label()
                             ),
-                            SummaryState::Failed => "Unavailable".into(),
-                            SummaryState::Uninitialized => "Not initialized".into(),
+                            SummaryState::Failed => crate::i18n::operations::UNAVAILABLE.into(),
+                            SummaryState::Uninitialized => {
+                                crate::i18n::navigation::NOT_INITIALIZED.into()
+                            }
                         };
                         let name = format!("{}  ·  {}", repo.name, repo.branch);
                         h_flex()
@@ -193,18 +194,21 @@ impl Render for Dashboard {
                     .gap_2()
                     .child(format!("{} selected", self.selected.len()))
                     .children(
-                        [(Batch::Fetch, "Fetch", fetch), (Batch::Push, "Push", push)]
-                            .into_iter()
-                            .map(|(batch, title, n)| {
-                                button(title, format!("Review {title} ({n})"), n > 0, cx).when(
-                                    n > 0,
-                                    |btn| {
-                                        btn.on_click(cx.listener(move |view, _, window, cx| {
-                                            view.review(batch, window, cx)
-                                        }))
-                                    },
-                                )
-                            }),
+                        [
+                            (Batch::Fetch, crate::i18n::navigation::FETCH, fetch),
+                            (Batch::Push, crate::i18n::navigation::PUSH, push),
+                        ]
+                        .into_iter()
+                        .map(|(batch, title, n)| {
+                            button(title, format!("Review {title} ({n})"), n > 0, cx).when(
+                                n > 0,
+                                |btn| {
+                                    btn.on_click(cx.listener(move |view, _, window, cx| {
+                                        view.review(batch, window, cx)
+                                    }))
+                                },
+                            )
+                        }),
                     ),
             )
             .into_any_element()

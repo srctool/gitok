@@ -1,5 +1,6 @@
 //! Perbandingan dua versi gambar. Pembacaan dan dekode hanya di thread latar.
 
+use crate::i18n::review as review_text;
 use std::{io::Cursor, path::Path, sync::Arc};
 
 use gitok_core::{Change, FileContent};
@@ -87,16 +88,16 @@ impl Images {
 impl Preview {
     fn read(content: FileContent) -> Self {
         let bytes = match content {
-            FileContent::Missing => return Self::Note("No file"),
-            FileContent::TooLarge => return Self::Note("File exceeds 16 MiB"),
-            FileContent::Unavailable => return Self::Note("File unavailable"),
+            FileContent::Missing => return Self::Note(review_text::NO_FILE),
+            FileContent::TooLarge => return Self::Note(review_text::FILE_SIZE_LIMIT),
+            FileContent::Unavailable => return Self::Note(review_text::FILE_UNAVAILABLE),
             FileContent::Bytes(bytes) => bytes,
         };
         let Ok(format) = image::guess_format(&bytes) else {
-            return Self::Note("No preview");
+            return Self::Note(review_text::NO_PREVIEW);
         };
         if !supported(format) {
-            return Self::Note("Unsupported format");
+            return Self::Note(review_text::UNSUPPORTED_FORMAT);
         }
         let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
         let mut limits = Limits::default();
@@ -106,8 +107,8 @@ impl Preview {
         reader.limits(limits);
         let image = match reader.decode() {
             Ok(image) => image,
-            Err(image::ImageError::Limits(_)) => return Self::Note("Image too large"),
-            Err(_) => return Self::Note("Cannot decode image"),
+            Err(image::ImageError::Limits(_)) => return Self::Note(review_text::IMAGE_TOO_LARGE),
+            Err(_) => return Self::Note(review_text::CANNOT_DECODE_IMAGE),
         };
         let mut rgba = image.into_rgba8();
         let (width, height) = rgba.dimensions();

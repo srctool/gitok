@@ -124,7 +124,11 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) {
         let Some(first) = saved.roots.first().cloned() else {
-            self.notice = Some("Edit this workspace to add a repository.".to_owned().into());
+            self.notice = Some(
+                crate::i18n::operations::ADD_REPOSITORY_HINT
+                    .to_owned()
+                    .into(),
+            );
             cx.notify();
             return;
         };
@@ -403,7 +407,7 @@ impl Gitok {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open".into()),
+            prompt: Some(crate::i18n::controls::OPEN.into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             // Galat di lapisan luar berarti dialognya ditutup oleh sistem.

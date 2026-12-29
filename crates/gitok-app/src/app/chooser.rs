@@ -3,6 +3,8 @@
 //! Tampil selama belum ada proyek yang terbuka, dan bisa dibuka dari sidebar.
 //! Daftarnya disimpan oleh [`crate::projects`].
 
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -64,12 +66,15 @@ impl Chooser {
     fn rows(&self) -> Vec<Row> {
         let all = self.projects.all().iter().cloned();
         let (favorites, recent) = all.partition::<Vec<_>, _>(|entry| entry.is_favorite);
-        let groups = [("Favorites", favorites), ("Recent", recent)];
+        let groups = [
+            (review_text::FAVORITES, favorites),
+            (review_text::RECENT, recent),
+        ];
         let groups = groups.into_iter().filter(|(_, all)| !all.is_empty());
         let workspaces = self.projects.workspaces();
         let mut rows = Vec::new();
         if !workspaces.is_empty() {
-            rows.push(Row::Group("Workspaces", workspaces.len()));
+            rows.push(Row::Group(review_text::WORKSPACES, workspaces.len()));
             rows.extend(workspaces.iter().cloned().map(Row::Workspace));
         }
         rows.extend(groups.flat_map(|(title, all)| {
@@ -189,27 +194,29 @@ impl Gitok {
     pub(super) fn render_chooser(&self, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.chooser.rows();
         let title = if rows.is_empty() {
-            "Open a project"
+            review_text::OPEN_A_PROJECT
         } else {
-            "Projects"
+            crate::i18n::navigation::PROJECTS
         };
-        let open = primary_button("open", "Open folder", true, cx)
+        let open = primary_button("open", crate::i18n::navigation::OPEN_FOLDER, true, cx)
             .on_click(cx.listener(|this, _, window, cx| this.choose_folder(None, window, cx)));
         let actions = h_flex()
             .flex_wrap()
             .gap_2()
             .child(open)
             .child(
-                button("compare-files", "Compare Files", true, cx).on_click(cx.listener(
+                button("compare-files", controls::COMPARE_FILES, true, cx).on_click(cx.listener(
                     |app, _, window, cx| {
                         app.compare_files(window, cx);
                     },
                 )),
             )
             .child(
-                button("sessions", "Sessions…", true, cx).on_click(cx.listener(|app, _, w, cx| {
-                    app.sessions(w, cx);
-                })),
+                button("sessions", controls::SESSIONS, true, cx).on_click(cx.listener(
+                    |app, _, w, cx| {
+                        app.sessions(w, cx);
+                    },
+                )),
             )
             .children([Mode::Clone, Mode::Init].map(|mode| {
                 button(mode.label(), mode.label(), true, cx).on_click(
@@ -217,14 +224,18 @@ impl Gitok {
                 )
             }))
             .child(
-                button("new-workspace", "New workspace…", true, cx).on_click(
+                button("new-workspace", controls::NEW_WORKSPACE, true, cx).on_click(
                     cx.listener(|this, _, window, cx| this.edit_workspace(None, window, cx)),
                 ),
             );
         let close = self.chooser.is_open.then(|| {
             hint(
-                button("close-projects", "Close", true, cx),
-                shortcuts::with_key("Back to the repository", &shortcuts::Back, cx),
+                button("close-projects", crate::i18n::preferences::CLOSE, true, cx),
+                shortcuts::with_key(
+                    crate::i18n::preferences::BACK_TO_THE_REPOSITORY,
+                    &shortcuts::Back,
+                    cx,
+                ),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.close_chooser(cx);
@@ -241,10 +252,7 @@ impl Gitok {
                         .flex_1()
                         .min_h_0()
                         .items_center()
-                        .child(blank(
-                            "Open a Git repository, clone one, or start tracking a local folder.",
-                            cx,
-                        ))
+                        .child(blank(controls::OPEN_REPOSITORY_HELP, cx))
                         .child(actions),
                 )
                 .into_any_element();
@@ -338,7 +346,7 @@ fn workspace_row(
     .child(row_name(saved.name.clone()))
     .child(row_facts(facts, cx))
     .child(
-        button("edit-workspace", "Edit…", true, cx).on_click(move |_, window, cx| {
+        button("edit-workspace", controls::EDIT_MENU, true, cx).on_click(move |_, window, cx| {
             cx.stop_propagation();
             let _ = editor.update(cx, |this, cx| {
                 this.edit_workspace(Some(original.clone()), window, cx)
@@ -411,8 +419,8 @@ fn missing_row(ix: usize, entry: &Entry, owner: &WeakEntity<Gitok>, cx: &App) ->
         )
         .child(
             hint(
-                button("locate", "Locate", true, cx),
-                "Choose where this project is now",
+                button("locate", controls::LOCATE, true, cx),
+                review_text::LOCATE_PROJECT,
             )
             .on_click(move |_, window, cx| {
                 let _ = locator.update(cx, |this, cx| {
@@ -428,8 +436,8 @@ fn missing_row(ix: usize, entry: &Entry, owner: &WeakEntity<Gitok>, cx: &App) ->
 fn favorite_button(entry: &Entry, owner: &WeakEntity<Gitok>, cx: &App) -> impl IntoElement {
     let is_favorite = entry.is_favorite;
     let label = match is_favorite {
-        true => "Remove from favorites",
-        false => "Add to favorites",
+        true => review_text::REMOVE_FROM_FAVORITES,
+        false => review_text::ADD_TO_FAVORITES,
     };
     let (owner, path) = (owner.clone(), entry.path.clone());
     let color = cx.theme().warning;
@@ -443,7 +451,7 @@ fn favorite_button(entry: &Entry, owner: &WeakEntity<Gitok>, cx: &App) -> impl I
 }
 
 fn forget_button(path: &Path, owner: &WeakEntity<Gitok>, cx: &App) -> impl IntoElement {
-    const LABEL: &str = "Remove from this list. The folder is kept";
+    const LABEL: &str = review_text::REMOVE_PROJECT_HINT;
     let (owner, path) = (owner.clone(), path.to_owned());
     icon_button("forget", IconName::X, LABEL, cx).on_click(move |_, _, cx| {
         cx.stop_propagation();

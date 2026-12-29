@@ -1,6 +1,9 @@
 //! Satu pratinjau untuk pohon repo yang dipilih. Sesudah gagal atau berhenti,
 //! pengguna harus meninjau rencana baru dari keadaan Git yang terbaru.
 
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
+use crate::i18n::workspace as workspace_text;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -88,9 +91,9 @@ impl Gitok {
             .filter_map(|repo| {
                 let status = repo.status()?;
                 let role = if repo.depth > 0 {
-                    "Submodule"
+                    workspace_text::SUBMODULE
                 } else {
-                    "Repository"
+                    review_text::REPOSITORY
                 };
                 Some(Pick {
                     path: repo.path.clone(),
@@ -125,9 +128,9 @@ impl Gitok {
             return;
         }
         let title = if picks.is_some() {
-            "Smart Workspace Sync"
+            crate::i18n::navigation::SMART_WORKSPACE_SYNC
         } else {
-            "Smart Submodule Sync"
+            crate::i18n::navigation::SMART_SUBMODULE_SYNC
         };
         let owner = cx.entity();
         let view = cx.new(|cx: &mut Context<SyncDialog>| {
@@ -183,7 +186,7 @@ impl Gitok {
             }
             || plan.repos().iter().any(|path| !self.project.contains(path))
         {
-            return Some("The project changed. Refresh and reopen the sync preview.");
+            return Some(workspace_text::PROJECT_CHANGED);
         }
         plan.repos()
             .iter()
@@ -403,14 +406,14 @@ impl SyncDialog {
     fn row(&self, index: usize, step: &SyncStep, cx: &Context<Self>) -> Div {
         let dim = cx.theme().muted_foreground;
         let (state, color) = if index < self.completed {
-            ("Done", cx.theme().success)
+            (workspace_text::DONE, cx.theme().success)
         } else if index == self.completed && self.phase == Phase::Running {
-            ("Running", cx.theme().info)
+            (review_text::RUNNING, cx.theme().info)
         } else if index == self.completed && self.phase == Phase::Stopped && self.problem.is_some()
         {
-            ("Stopped", cx.theme().danger)
+            (workspace_text::STOPPED, cx.theme().danger)
         } else {
-            ("Pending", dim)
+            (workspace_text::PENDING, dim)
         };
         let name = if self.picks.is_some() {
             short_path(step.repo())
@@ -574,11 +577,15 @@ impl Render for SyncDialog {
             && let Some(picks) = &self.picks
         {
             let enabled = picks.iter().any(|p| p.selected);
-            let help = "Fetch first to update incoming counts. Select parents to record new submodule pointers. Only checked staging areas will be committed.";
+            let help = workspace_text::FETCH_FIRST;
             let rows = picks.iter().enumerate().map(|(ix, p)| {
                 let pick = button(
                     ("pick-sync", ix),
-                    if p.selected { "Selected" } else { "Select" },
+                    if p.selected {
+                        review_text::SELECTED
+                    } else {
+                        review_text::SELECT
+                    },
                     true,
                     cx,
                 )
@@ -605,9 +612,9 @@ impl Render for SyncDialog {
                 let mut row = h_flex().flex_none().gap_2().child(pick).child(paths);
                 if p.staged && p.selected {
                     let label = if p.commit {
-                        "Include staged ✓"
+                        workspace_text::STAGED_INCLUDED
                     } else {
-                        "Include staged"
+                        workspace_text::INCLUDE_STAGED
                     };
                     row = row.child(
                         button(("pick-staged", ix), label, true, cx)
@@ -626,10 +633,20 @@ impl Render for SyncDialog {
                     .children(rows),
             );
             footer = footer.justify_end().child(
-                button("cancel-workspace-sync", "Cancel", true, cx)
-                    .on_click(cx.listener(|d, _, w, cx| d.close(w, cx))),
+                button(
+                    "cancel-workspace-sync",
+                    crate::i18n::navigation::CANCEL,
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(|d, _, w, cx| d.close(w, cx))),
             );
-            let preview = primary_button("preview-workspace-sync", "Preview plan", enabled, cx);
+            let preview = primary_button(
+                "preview-workspace-sync",
+                controls::PREVIEW_PLAN,
+                enabled,
+                cx,
+            );
             let preview = if enabled {
                 preview.on_click(cx.listener(|d, _, _, cx| d.read_plan(cx)))
             } else {
@@ -645,11 +662,11 @@ impl Render for SyncDialog {
                 Some(SyncStep::Pull { .. } | SyncStep::CommitStaged { .. })
             );
             let mut help = if next_phase {
-                "Only the steps below will run. Review the next phase after Gitok rechecks the repositories.".to_owned()
+                workspace_text::PLAN_SCOPE.to_owned()
             } else if plan.is_empty() {
-                "No pending pointer updates or pushes. Commit file changes separately.".to_owned()
+                workspace_text::NO_PENDING_STEPS.to_owned()
             } else {
-                "Review each branch, push address and change. Only submodule pointers will be committed. Other staged files and local edits stay in place.".to_owned()
+                workspace_text::REVIEW_SYNC_HINT.to_owned()
             };
             if self.skipped > 0 {
                 help.push_str(&format!(
@@ -673,20 +690,14 @@ impl Render for SyncDialog {
                         ),
                 );
                 summary = match self.phase {
-                    Phase::Review if count == 1 => "1 step to review".to_owned(),
-                    Phase::Review => format!("{count} steps to review"),
-                    Phase::Running => format!("Step {} of {count}", self.completed + 1),
-                    Phase::Complete if count == 1 => "1 step completed".to_owned(),
-                    Phase::Complete => format!("All {count} steps completed"),
-                    _ => format!(
-                        "{} completed · {} remaining",
-                        self.completed,
-                        count - self.completed
-                    ),
+                    Phase::Review => workspace_text::review_steps(count),
+                    Phase::Running => workspace_text::step(self.completed + 1, count),
+                    Phase::Complete => workspace_text::completed_steps(count),
+                    _ => workspace_text::remaining_steps(self.completed, count - self.completed),
                 };
             }
         } else if self.phase == Phase::Reading {
-            body = body.child("Reading repositories and push destinations…");
+            body = body.child(controls::READING_PUSH_TARGETS);
         }
         if let Some(problem) = &self.problem {
             body = body.child(
@@ -719,10 +730,10 @@ impl Render for SyncDialog {
                 .unwrap_or(false);
             let label = match step {
                 SyncStep::CommitPointers { .. } | SyncStep::CommitStaged { .. } => {
-                    "Stop after commit"
+                    workspace_text::STOP_AFTER_COMMIT
                 }
-                SyncStep::Pull { .. } => "Stop after pull",
-                SyncStep::Push { .. } => "Stop",
+                SyncStep::Pull { .. } => workspace_text::STOP_AFTER_PULL,
+                SyncStep::Push { .. } => crate::i18n::controls::STOP,
             };
             footer = footer.child(button("stop-sync", label, can_stop, cx).when(
                 can_stop,
@@ -739,16 +750,16 @@ impl Render for SyncDialog {
             let label = if self.phase == Phase::Review
                 && self.plan.as_ref().is_some_and(|plan| !plan.is_empty())
             {
-                "Cancel"
+                crate::i18n::navigation::CANCEL
             } else {
-                "Close"
+                crate::i18n::preferences::CLOSE
             };
             footer = footer.child(
                 button("close-sync", label, true, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
             );
             if self.picks.is_some() && self.phase != Phase::Reading {
-                footer = footer.child(button("edit-sync", "Selection", true, cx).on_click(
+                footer = footer.child(button("edit-sync", controls::SELECTION, true, cx).on_click(
                     cx.listener(|d, _, _, cx| {
                         d.plan = None;
                         d.problem = None;
@@ -759,11 +770,11 @@ impl Render for SyncDialog {
             }
             if self.phase == Phase::Stopped || (self.phase == Phase::Complete && next_phase) {
                 let label = if self.phase == Phase::Complete {
-                    "Review next phase"
+                    workspace_text::REVIEW_NEXT_PHASE
                 } else if self.plan.is_none() {
-                    "Read again"
+                    workspace_text::READ_AGAIN
                 } else {
-                    "Review remaining steps"
+                    workspace_text::REVIEW_REMAINING_STEPS
                 };
                 footer = footer.child(
                     primary_button("review-sync", label, true, cx)
@@ -778,7 +789,7 @@ impl Render for SyncDialog {
                     .read_with(cx, |app, _| {
                         app.sync_refusal(&self.root, plan, self.picks.as_deref())
                     })
-                    .unwrap_or(Some("Repository unavailable"));
+                    .unwrap_or(Some(review_text::REPOSITORY_UNAVAILABLE));
                 if let Some(reason) = blocked {
                     body = body.child(
                         div()
@@ -788,17 +799,17 @@ impl Render for SyncDialog {
                     );
                 }
                 let label = if matches!(plan.steps.first(), Some(SyncStep::Pull { .. })) {
-                    "Pull reviewed commits"
+                    workspace_text::PULL_REVIEWED_COMMITS
                 } else if matches!(plan.steps.first(), Some(SyncStep::CommitStaged { .. })) {
-                    "Commit staged files"
+                    workspace_text::COMMIT_STAGED_FILES
                 } else if plan
                     .steps
                     .iter()
                     .any(|step| matches!(step, SyncStep::CommitPointers { .. }))
                 {
-                    "Commit pointers and push"
+                    workspace_text::COMMIT_POINTERS_AND_PUSH
                 } else {
-                    "Push commits"
+                    workspace_text::PUSH_COMMITS
                 };
                 footer = footer.child(
                     primary_button("run-sync", label, blocked.is_none(), cx).when(

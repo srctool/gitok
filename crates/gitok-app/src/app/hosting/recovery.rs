@@ -1,5 +1,6 @@
 //! Bantuan hanya muncul saat pengguna membuka fitur GitHub.
 use super::*;
+use crate::i18n::controls;
 use gpui_kit::{ClipboardItem, PathPromptOptions};
 use std::path::PathBuf;
 
@@ -11,7 +12,7 @@ impl Panel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose GitHub CLI executable".into()),
+            prompt: Some(crate::i18n::review::CHOOSE_GITHUB_CLI_EXECUTABLE.into()),
         });
         cx.spawn(async move |view, cx| {
             let Ok(result) = path.await else { return };
@@ -64,23 +65,28 @@ impl Panel {
         if program {
             actions = actions
                 .child(
-                    button("choose-gh", "Choose gh…", true, cx)
+                    button("choose-gh", controls::CHOOSE_GH, true, cx)
                         .on_click(cx.listener(|view, _, _, cx| view.choose_cli(cx))),
                 )
                 .child(
-                    button("gh-path", "Use PATH", true, cx)
+                    button("gh-path", crate::i18n::navigation::USE_PATH, true, cx)
                         .on_click(cx.listener(|view, _, _, cx| view.use_cli(None, cx))),
                 )
                 .child(
-                    button("gh-install", "Installation guide", true, cx)
-                        .on_click(|_, _, cx| cx.open_url("https://cli.github.com/")),
+                    button(
+                        "gh-install",
+                        crate::i18n::navigation::INSTALLATION_GUIDE,
+                        true,
+                        cx,
+                    )
+                    .on_click(|_, _, cx| cx.open_url("https://cli.github.com/")),
                 );
         }
         if matches!(error, Error::Authentication) {
             actions = actions.child(
-                button("gh-sign-in", "Copy sign-in command", true, cx).on_click(|_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(SIGN_IN.into()))
-                }),
+                button("gh-sign-in", controls::COPY_SIGN_IN_COMMAND, true, cx).on_click(
+                    |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(SIGN_IN.into())),
+                ),
             );
         }
         if program
@@ -90,14 +96,19 @@ impl Panel {
             )
         {
             actions = actions.child(
-                button("gh-recheck", "Check again", true, cx)
+                button("gh-recheck", crate::i18n::navigation::CHECK_AGAIN, true, cx)
                     .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
             );
         }
         if !self.stale {
             actions = actions.child(
-                button("gh-browser", "Open on GitHub", true, cx)
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                button(
+                    "gh-browser",
+                    crate::i18n::navigation::OPEN_ON_GITHUB,
+                    true,
+                    cx,
+                )
+                .on_click(move |_, _, cx| cx.open_url(&url)),
             );
         }
         v_flex()

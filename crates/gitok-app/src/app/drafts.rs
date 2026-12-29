@@ -100,7 +100,7 @@ impl Gitok {
             return draft.input.clone();
         }
         let placeholder = shortcuts::label(&shortcuts::Commit, cx).map_or_else(
-            || "Commit message".into(),
+            || crate::i18n::navigation::COMMIT_MESSAGE.into(),
             |key| format!("Commit message ({key} to commit)"),
         );
         let input = cx.new(|cx| {

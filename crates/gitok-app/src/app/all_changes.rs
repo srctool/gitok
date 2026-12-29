@@ -1,5 +1,7 @@
 //! Daftar lintas proyek. Setiap tindakan tetap milik satu repo dan satu sisi diff.
 use super::{Gitok, changes, diff::Source, navigation::Page, repositories::short_path};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use crate::{
     components::{self, ListPlace, button, choice},
     theme,
@@ -282,12 +284,12 @@ impl Gitok {
             .px_3()
             .py_1()
             .text_size(theme::SMALL)
-            .child("Group by")
+            .child(controls::GROUP_BY)
             .children(
                 [
-                    ("Project", GroupBy::Project),
-                    ("Repository", GroupBy::Repository),
-                    ("Change type", GroupBy::Kind),
+                    (review_text::PROJECT, GroupBy::Project),
+                    (review_text::REPOSITORY, GroupBy::Repository),
+                    (review_text::CHANGE_TYPE, GroupBy::Kind),
                 ]
                 .map(|(label, by)| {
                     choice(label, view.by == by, cx).on_click(cx.listener(move |app, _, _, cx| {
@@ -301,9 +303,11 @@ impl Gitok {
                 }),
             )
             .when(!groups.is_empty() || view.group.is_some(), |bar| {
-                bar.child(choice("All projects", view.group.is_none(), cx).on_click(
-                    cx.listener(|app, _, window, cx| app.filter_changes(None, window, cx)),
-                ))
+                bar.child(
+                    choice(controls::ALL_PROJECTS, view.group.is_none(), cx).on_click(
+                        cx.listener(|app, _, window, cx| app.filter_changes(None, window, cx)),
+                    ),
+                )
                 .children(groups.iter().cloned().map(|name| {
                     choice(
                         format!("Group · {name}"),
@@ -323,7 +327,7 @@ impl Gitok {
             )
         });
         let list = if listing.rows.is_empty() {
-            components::blank("No changes in this selection", cx).into_any_element()
+            components::blank(controls::EMPTY_SELECTION, cx).into_any_element()
         } else {
             components::list(
                 "all-changes",
@@ -360,11 +364,7 @@ impl Entry {
         if !status.is_some_and(|s| {
             s.branch.label() == self.origin.branch && s.changes(self.area).contains(&self.change)
         }) {
-            app.notice = Some(
-                "This change is out of date. Refresh and review it again."
-                    .to_owned()
-                    .into(),
-            );
+            app.notice = Some(review_text::STALE_CHANGE.to_owned().into());
             cx.notify();
             return;
         }
@@ -384,9 +384,9 @@ impl Entry {
         cx: &App,
     ) -> AnyElement {
         let area = match self.area {
-            Area::Staged => "Staged",
-            Area::Unstaged => "Unstaged",
-            Area::Conflicts => "Conflict",
+            Area::Staged => crate::i18n::navigation::STAGED,
+            Area::Unstaged => review_text::UNSTAGED,
+            Area::Conflicts => review_text::CONFLICT,
         };
         let target = format!("{} · {}", self.origin.name, self.origin.branch);
         let active = owner
@@ -431,9 +431,9 @@ impl Entry {
             .child(description)
             .when(self.area != Area::Conflicts, |row| {
                 let op = if self.area == Area::Staged {
-                    "Unstage"
+                    crate::i18n::navigation::UNSTAGE
                 } else {
-                    "Stage"
+                    crate::i18n::navigation::STAGE
                 };
                 let owner = owner.clone();
                 let entry = entry.clone();

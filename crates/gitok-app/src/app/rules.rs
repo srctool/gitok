@@ -4,6 +4,7 @@
 //!
 //! Aturan tentang tindakan lain yang belum selesai ada di [`super::queue`].
 
+use crate::i18n::rules as rules_text;
 use gitok_core::{Ongoing, RepoStatus, Scope, Worktree};
 
 use super::{
@@ -11,25 +12,25 @@ use super::{
     queue::{Action, Kind},
 };
 
-const HAS_CONFLICTS: &str = "Resolve the conflicts first";
-const NOTHING_STAGED: &str = "Stage a change first";
-const NO_MESSAGE: &str = "Write a commit message first";
-const NOTHING_TO_PUSH: &str = "Every commit is already on the remote";
-const NO_BRANCH_NAME: &str = "Type a name for the new branch first";
-const BRANCH_EXISTS: &str = "This branch already exists. Switch to it instead";
-const NO_NEW_NAME: &str = "Type a new name for the branch first";
-const SAME_BRANCH_NAME: &str = "This is already its name";
-const REMOTE_BRANCH: &str = "This branch only exists on the remote";
-const CURRENT_BRANCH: &str = "This is the branch you are on";
-const WORKTREE_HAS_IT: &str = "Another worktree has this branch checked out";
-const NO_WORKTREE_BRANCH: &str = "Type a branch name first";
-const WORKTREE_NEEDS_COMMIT: &str = "Make a first commit before adding worktrees";
-const STASH_NEEDS_COMMIT: &str = "Make a first commit before stashing";
-const NOTHING_TO_STASH: &str = "There is nothing to stash";
-const NO_REMOTE_NAME: &str = "Type a name for the remote first";
-const NO_REMOTE_URL: &str = "Type the address of the remote first";
-const REMOTE_NAME_TAKEN: &str = "There is already a remote with this name";
-const REMOTE_UNCHANGED: &str = "This is already its address";
+const HAS_CONFLICTS: &str = rules_text::RESOLVE_FIRST;
+const NOTHING_STAGED: &str = rules_text::STAGE_FIRST;
+const NO_MESSAGE: &str = rules_text::WRITE_MESSAGE;
+const NOTHING_TO_PUSH: &str = rules_text::ALL_PUSHED;
+const NO_BRANCH_NAME: &str = rules_text::NEW_BRANCH_NAME_REQUIRED;
+const BRANCH_EXISTS: &str = rules_text::BRANCH_EXISTS;
+const NO_NEW_NAME: &str = rules_text::RENAME_REQUIRED;
+const SAME_BRANCH_NAME: &str = rules_text::SAME_NAME;
+const REMOTE_BRANCH: &str = rules_text::REMOTE_ONLY;
+const CURRENT_BRANCH: &str = rules_text::CURRENT_BRANCH;
+const WORKTREE_HAS_IT: &str = rules_text::BRANCH_OCCUPIED;
+const NO_WORKTREE_BRANCH: &str = rules_text::BRANCH_REQUIRED;
+const WORKTREE_NEEDS_COMMIT: &str = rules_text::COMMIT_BEFORE_WORKTREE;
+const STASH_NEEDS_COMMIT: &str = rules_text::COMMIT_BEFORE_STASH;
+const NOTHING_TO_STASH: &str = rules_text::NOTHING_TO_STASH;
+const NO_REMOTE_NAME: &str = rules_text::REMOTE_NAME_REQUIRED;
+const NO_REMOTE_URL: &str = rules_text::REMOTE_ADDRESS_REQUIRED;
+const REMOTE_NAME_TAKEN: &str = rules_text::REMOTE_EXISTS;
+const REMOTE_UNCHANGED: &str = rules_text::SAME_ADDRESS;
 
 /// Alasan yang berlaku untuk semua tindakan golongan `kind` di repo ini.
 pub(super) fn blocked(status: &RepoStatus, kind: Kind) -> Option<&'static str> {
@@ -46,10 +47,10 @@ pub(super) fn blocked(status: &RepoStatus, kind: Kind) -> Option<&'static str> {
                 | Kind::Stash
         )
     {
-        return Some("Wait for the Git index lock to be released");
+        return Some(rules_text::WAIT_INDEX);
     }
     if matches!(kind, Kind::Rewrite | Kind::SmartSync) && status.branch.oid.is_none() {
-        return Some("No commits yet");
+        return Some(crate::i18n::navigation::NO_COMMITS_YET);
     }
     if !matches!(
         kind,
@@ -70,13 +71,13 @@ pub(super) fn blocked(status: &RepoStatus, kind: Kind) -> Option<&'static str> {
         .ongoing
         .filter(|ongoing| kind != Kind::Commit || !ongoing.allows_commit())?;
     Some(match ongoing {
-        Ongoing::Merge => "Commit to finish the merge first",
-        Ongoing::Rebase => "Finish the rebase in a terminal first",
-        Ongoing::Patches => "Finish applying the patches in a terminal first",
-        Ongoing::CherryPick { is_paused: false } => "Commit to finish the cherry-pick first",
-        Ongoing::CherryPick { is_paused: true } => "Finish the cherry-pick in a terminal first",
-        Ongoing::Revert { is_paused: false } => "Commit to finish the revert first",
-        Ongoing::Revert { is_paused: true } => "Finish the revert in a terminal first",
+        Ongoing::Merge => rules_text::FINISH_MERGE,
+        Ongoing::Rebase => rules_text::FINISH_REBASE,
+        Ongoing::Patches => rules_text::FINISH_PATCHES,
+        Ongoing::CherryPick { is_paused: false } => rules_text::FINISH_CHERRY_PICK,
+        Ongoing::CherryPick { is_paused: true } => rules_text::TERMINAL_CHERRY_PICK,
+        Ongoing::Revert { is_paused: false } => rules_text::FINISH_REVERT,
+        Ongoing::Revert { is_paused: true } => rules_text::TERMINAL_REVERT,
     })
 }
 
@@ -92,7 +93,7 @@ pub(super) fn incomplete(
         Action::Amend(revision, _) | Action::UndoCommit(revision)
             if status.branch.oid.as_deref() != Some(revision.oid()) =>
         {
-            Some("Review the new last commit first")
+            Some(rules_text::REVIEW_LAST_COMMIT)
         }
         Action::Amend(_, message) if message.trim().is_empty() => Some(NO_MESSAGE),
         Action::Commit { message, .. } => first([
@@ -104,27 +105,24 @@ pub(super) fn incomplete(
         ]),
         Action::Compose { .. } => Scope::of(status).err(),
         Action::CheckoutCommit { from, oid } => first([
-            (
-                status.lock.is_some(),
-                "Wait for the Git lock to be released",
-            ),
+            (status.lock.is_some(), rules_text::WAIT_LOCK),
             (
                 status.branch.head != from.head || status.branch.oid != from.oid,
-                "HEAD changed. Review the current branch and commit first",
+                rules_text::HEAD_CHANGED,
             ),
             (
                 from.is_detached() && from.oid.as_ref() == Some(oid),
-                "HEAD is already detached at this commit",
+                rules_text::ALREADY_DETACHED,
             ),
         ]),
         Action::Pull {
             then_push: Some(plan),
             ..
-        } if plan.problem().is_some() => Some("Review the push destination before syncing"),
+        } if plan.problem().is_some() => Some(rules_text::REVIEW_BEFORE_SYNC),
         Action::Push(target) => first([
             (
                 target.push_config.problem().is_some(),
-                "Review the push destination first",
+                rules_text::REVIEW_DESTINATION,
             ),
             (
                 !target.push_config.is_manual() && status.branch.outgoing == Some(0),
@@ -157,10 +155,7 @@ pub(super) fn incomplete(
             (branch.worktree.is_some(), WORKTREE_HAS_IT),
         ]),
         Action::Merge { source, .. } => first([
-            (
-                status.branch.is_detached(),
-                "Switch to a branch before merging",
-            ),
+            (status.branch.is_detached(), rules_text::SWITCH_BEFORE_MERGE),
             (source.is_current, CURRENT_BRANCH),
         ]),
         Action::AddWorktree { branch, .. } => first([
@@ -190,7 +185,7 @@ pub(super) fn incomplete(
             ])
         }
         Action::SetRemoteUrl { remote, .. } | Action::RemoveRemote(remote) if matches!(listing, Some(Listing::Remotes(all)) if !all.contains(remote)) => {
-            Some("The remote changed. Select it again")
+            Some(rules_text::REMOTE_CHANGED)
         }
         Action::SetRemoteUrl { remote, url } => first([
             (url.is_empty(), NO_REMOTE_URL),
@@ -209,11 +204,11 @@ fn first<const N: usize>(reasons: [(bool, &'static str); N]) -> Option<&'static 
 /// Alasan `worktree` tidak bisa dihapus.
 pub(super) fn kept(worktree: &Worktree) -> Option<&'static str> {
     if worktree.is_main {
-        Some("The main folder of a repository cannot be removed")
+        Some(rules_text::MAIN_WORKTREE)
     } else if worktree.is_current {
-        Some("This worktree is open now")
+        Some(rules_text::THIS_WORKTREE_IS_OPEN_NOW)
     } else if worktree.is_locked {
-        Some("This worktree is locked")
+        Some(rules_text::THIS_WORKTREE_IS_LOCKED)
     } else {
         None
     }

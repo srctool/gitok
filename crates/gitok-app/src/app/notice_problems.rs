@@ -123,7 +123,7 @@ impl Gitok {
             self.open_file(super::diff::Source::Area(area), change, cx);
         } else {
             self.close_file(cx);
-            self.notice = Some("This path is no longer listed in Changes. Check for ignored files and refresh before retrying.".to_owned().into());
+            self.notice = Some(crate::i18n::operations::PATH_GONE.to_owned().into());
         }
         cx.notify();
     }

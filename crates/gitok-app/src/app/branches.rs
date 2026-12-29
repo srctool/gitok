@@ -1,5 +1,7 @@
 //! Tab Branches: berpindah, membuat, menggabungkan, dan menghapus branch.
 
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use std::path::PathBuf;
 
 use super::context_menu::Target as MenuTarget;
@@ -44,7 +46,10 @@ enum Row {
 fn rows(all: &[BranchEntry], filter: &str) -> Vec<Row> {
     let filter = filter.to_lowercase();
     let mut rows = Vec::new();
-    for (title, is_remote) in [("Local", false), ("Only on the remote", true)] {
+    for (title, is_remote) in [
+        (review_text::LOCAL, false),
+        (review_text::ONLY_ON_THE_REMOTE, true),
+    ] {
         let found = all
             .iter()
             .filter(|branch| branch.is_remote == is_remote)
@@ -87,7 +92,7 @@ impl Gitok {
         let old = branch.name.clone();
         let view = cx.new(|cx: &mut Context<Rename>| {
             cx.observe(&owner, |_, _, cx| cx.notify()).detach();
-            let name = cx.new(|cx| InputState::new(window, cx).placeholder("New name"));
+            let name = cx.new(|cx| InputState::new(window, cx).placeholder(controls::NEW_NAME));
             name.update(cx, |input, cx| input.set_value(old, window, cx));
             cx.observe(&name, |_, _, cx| cx.notify()).detach();
             cx.subscribe_in(&name, window, |this, _, event, window, cx| {
@@ -109,7 +114,7 @@ impl Gitok {
             dialog
                 .width(px(420.))
                 .centered()
-                .title("Rename branch")
+                .title(controls::RENAME_BRANCH)
                 .child(content.clone())
         });
         self.rename = Some(view.downgrade());
@@ -130,7 +135,13 @@ impl Gitok {
         let blocked = self.refusal(&repo.path, Kind::Checkout);
         let refusal = self.refusal_of(&repo.path, &self.new_branch(cx));
         let enabled = refusal.is_none();
-        let create = primary_button("create", "Create branch", enabled, cx).when(enabled, |this| {
+        let create = primary_button(
+            "create",
+            crate::i18n::navigation::CREATE_BRANCH,
+            enabled,
+            cx,
+        )
+        .when(enabled, |this| {
             this.on_click(cx.listener(|this, _, window, cx| this.create_branch(window, cx)))
         });
         let rows = rows(&all, &name);
@@ -141,9 +152,9 @@ impl Gitok {
         let owner = cx.entity().downgrade();
         let list = if rows.is_empty() {
             let text = if name.is_empty() {
-                "No branches yet. The first commit creates one."
+                review_text::EMPTY_BRANCHES
             } else {
-                "No matching branches. Clear the filter or enter a new branch name."
+                review_text::NO_BRANCH_MATCH
             };
             blank(text, cx).into_any_element()
         } else {
@@ -159,11 +170,8 @@ impl Gitok {
             .child(
                 components::entry(
                     &self.branch_name,
-                    "Branch name",
-                    hint(
-                        create,
-                        refusal.unwrap_or("Starts at the current commit and keeps your changes"),
-                    ),
+                    review_text::BRANCH_NAME,
+                    hint(create, refusal.unwrap_or(review_text::NEW_BRANCH_HINT)),
                 )
                 .pb_1(),
             )
@@ -213,13 +221,16 @@ fn render_row(
         let merge = into.map(|into| {
             let (merger, source) = (owner.clone(), branch.clone());
             let target = into.to_owned();
-            let merge = button("merge", "Merge", enabled, cx).when(enabled, |this| {
-                this.on_click(move |_, window, cx| {
-                    let _ = merger.update(cx, |this, cx| {
-                        this.preview_merge(source.clone(), target.clone(), window, cx);
-                    });
-                })
-            });
+            let merge = button("merge", crate::i18n::preferences::MERGE, enabled, cx).when(
+                enabled,
+                |this| {
+                    this.on_click(move |_, window, cx| {
+                        let _ = merger.update(cx, |this, cx| {
+                            this.preview_merge(source.clone(), target.clone(), window, cx);
+                        });
+                    })
+                },
+            );
             let tip = format!("Merge {} into {into}", branch.name);
             hint(merge, blocked.unwrap_or(&tip))
         });
@@ -227,7 +238,7 @@ fn render_row(
             hint(note(text), tip)
         } else {
             let (switcher, target) = (owner.clone(), branch.clone());
-            let switch = button("switch", "Switch", enabled, cx).when(enabled, |this| {
+            let switch = button("switch", controls::SWITCH, enabled, cx).when(enabled, |this| {
                 this.on_click(move |_, window, cx| {
                     let _ = switcher.update(cx, |this, cx| {
                         this.act_here(Some(Action::Switch(target.clone())), window, cx);
@@ -241,9 +252,9 @@ fn render_row(
                 switch
             };
             let tip = if branch.is_remote {
-                "Create a local branch that follows this one, and switch to it"
+                review_text::TRACK_BRANCH_HINT
             } else {
-                "Change your files to this branch"
+                review_text::SWITCH_HINT
             };
             hint(switch, blocked.unwrap_or(tip))
         };
@@ -255,39 +266,48 @@ fn render_row(
         // Nama dan penghapusan hanya milik branch lokal.
         if !branch.is_remote {
             let (renamer, target) = (owner.clone(), branch.clone());
-            let rename = icon_button("rename", IconName::Pencil, "Rename this branch", cx)
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    let _ = renamer.update(cx, |this, cx| {
-                        this.open_rename(&target, window, cx);
-                    });
+            let rename = icon_button(
+                "rename",
+                IconName::Pencil,
+                review_text::RENAME_THIS_BRANCH,
+                cx,
+            )
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let _ = renamer.update(cx, |this, cx| {
+                    this.open_rename(&target, window, cx);
                 });
+            });
             let (deleter, target) = (owner.clone(), branch.clone());
-            let delete = icon_button("delete", IconName::Trash, "Delete this branch", cx).on_click(
-                move |_, window, cx| {
-                    cx.stop_propagation();
-                    let _ = deleter.update(cx, |this, cx| {
-                        if let Some(repo) = this.selected_repo().map(|repo| repo.path.clone()) {
-                            let question = Question {
-                                title: format!("Delete branch {}", target.name),
-                                description: format!(
-                                    "The local branch {} will be deleted. Git refuses while its \
+            let delete = icon_button(
+                "delete",
+                IconName::Trash,
+                review_text::DELETE_THIS_BRANCH,
+                cx,
+            )
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let _ = deleter.update(cx, |this, cx| {
+                    if let Some(repo) = this.selected_repo().map(|repo| repo.path.clone()) {
+                        let question = Question {
+                            title: format!("Delete branch {}", target.name),
+                            description: format!(
+                                "The local branch {} will be deleted. Git refuses while its \
                                      commits are not merged anywhere yet.",
-                                    target.name
-                                ),
-                                button: "Delete branch",
-                            };
-                            this.confirm(
-                                question,
-                                repo,
-                                Action::DeleteBranch(target.clone()),
-                                window,
-                                cx,
-                            );
-                        }
-                    });
-                },
-            );
+                                target.name
+                            ),
+                            button: review_text::DELETE_BRANCH,
+                        };
+                        this.confirm(
+                            question,
+                            repo,
+                            Action::DeleteBranch(target.clone()),
+                            window,
+                            cx,
+                        );
+                    }
+                });
+            });
             end = end.child(rename).child(delete);
         }
         end.into_any_element()
@@ -297,8 +317,13 @@ fn render_row(
         false => (IconName::GitBranch, dim),
     };
     let name = branch.name.clone();
-    let copy = icon_button("copy-branch", IconName::Copy, "Copy branch name", cx)
-        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(name.clone())));
+    let copy = icon_button(
+        "copy-branch",
+        IconName::Copy,
+        review_text::COPY_BRANCH_NAME,
+        cx,
+    )
+    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(name.clone())));
     components::row(ix, cx)
         .tab_index(0)
         .focus_visible(move |s| s.border_color(color))
@@ -346,7 +371,7 @@ impl Rename {
     fn refusal(&self, cx: &App) -> Option<&'static str> {
         self.owner
             .read_with(cx, |app, _| app.refusal_of(&self.repo, &self.action(cx)))
-            .unwrap_or(Some("Repository unavailable"))
+            .unwrap_or(Some(review_text::REPOSITORY_UNAVAILABLE))
     }
 
     pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -368,7 +393,7 @@ impl Render for Rename {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let refusal = self.refusal(cx);
         let enabled = refusal.is_none();
-        let rename = primary_button("rename-branch", "Rename branch", enabled, cx)
+        let rename = primary_button("rename-branch", controls::RENAME_BRANCH, enabled, cx)
             .when(enabled, |this| {
                 this.on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
             });
@@ -380,11 +405,11 @@ impl Render for Rename {
                 Input::new(&self.name)
                     .cleanable(true)
                     .text_sm()
-                    .aria_label("New name"),
+                    .aria_label(controls::NEW_NAME),
             )
             .child(hint(
                 rename,
-                refusal.unwrap_or("Keeps the commits, moves the name"),
+                refusal.unwrap_or(review_text::RENAME_BRANCH_HINT),
             ))
             .child(
                 div()

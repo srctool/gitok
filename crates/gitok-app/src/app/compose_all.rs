@@ -1,6 +1,7 @@
 //! Dialog Auto Commit all di sidebar. Pratinjau repo dan pilihannya sebelum
 //! pesannya disusun satu per satu.
 
+use crate::i18n::controls;
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -92,7 +93,7 @@ impl Gitok {
             dialog
                 .width(px(560.))
                 .centered()
-                .title("Auto Commit all")
+                .title(crate::i18n::navigation::AUTO_COMMIT_ALL)
                 .overlay_closable(false)
                 .child(content.clone())
         });
@@ -148,9 +149,7 @@ impl Render for ComposeAll {
         v_flex()
             .gap_3()
             .text_sm()
-            .child(div().text_color(dim).child(
-                "Choose the repositories to fill. Nothing is committed until you choose Commit.",
-            ))
+            .child(div().text_color(dim).child(controls::FILL_MESSAGES_HELP))
             .when(count > 0, |form| {
                 let scroll = self.scroll.clone();
                 let list =
@@ -199,16 +198,20 @@ impl Render for ComposeAll {
                             .child(format!("{} selected", self.selected.len())),
                     )
                     .child(
-                        button("cancel-compose-all", "Cancel", true, cx).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                if let Some(id) = this.dialog.take() {
-                                    window.close_dialog_by_id(id, cx);
-                                }
-                            },
-                        )),
+                        button(
+                            "cancel-compose-all",
+                            crate::i18n::navigation::CANCEL,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(id) = this.dialog.take() {
+                                window.close_dialog_by_id(id, cx);
+                            }
+                        })),
                     )
                     .child(
-                        primary_button("fill-messages", "Fill messages", enabled, cx).when(
+                        primary_button("fill-messages", controls::FILL_MESSAGES, enabled, cx).when(
                             enabled,
                             |item| {
                                 item.on_click(

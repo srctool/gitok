@@ -1,6 +1,7 @@
 //! Auto Fetch: ambil commit baru secara berkala, tanpa menahan yang diminta
 //! pengguna.
 
+use crate::i18n::review as review_text;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -75,10 +76,10 @@ impl Fetching {
             .chain(disk.and_then(|time| time.elapsed().ok()))
             .min()
         else {
-            return "Last fetch unknown".into();
+            return review_text::LAST_FETCH_UNKNOWN.into();
         };
         match age.as_secs() {
-            0..60 => "Fetched less than a minute ago".into(),
+            0..60 => review_text::FETCHED_RECENTLY.into(),
             s if s < 3600 => format!("Fetched {} min ago", s / 60),
             s => format!("Fetched {} h ago", s / 3600),
         }
@@ -151,7 +152,7 @@ impl Gitok {
     /// Petunjuk tombol Fetch.
     pub(super) fn fetch_hint(&self, repo: &Path) -> SharedString {
         match self.project.fetching.problem(repo) {
-            None => "Check the remote for new commits without changing your files".into(),
+            None => review_text::CHECK_REMOTE_HINT.into(),
             Some(problem) => format!("Auto Fetch could not reach this remote. {problem}").into(),
         }
     }

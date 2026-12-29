@@ -3,6 +3,8 @@
 //! Hanya itu. Pengguna membaca pesannya, mengubahnya bila perlu, lalu menekan
 //! Commit sendiri.
 
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use std::path::{Path, PathBuf};
 
 use gitok_core::{Agent, Cancel, GitError, Proposal, RepoStatus, Scope};
@@ -23,11 +25,9 @@ use crate::{
     theme,
 };
 
-const CHANGED: &str = "This repository has changed since it was shown. Check the changes, then \
-                       try again.";
-const CANCELLED: &str = "Auto Commit was cancelled. The message box is as it was.";
-const KEPT: &str = "The message box was changed in the meantime, so your text was kept. Choose \
-                    Auto Commit again to replace it.";
+const CHANGED: &str = review_text::REPOSITORY_CHANGED;
+const CANCELLED: &str = review_text::COMPOSE_CANCELLED;
+const KEPT: &str = review_text::DRAFT_CHANGED;
 
 /// Susun pesan untuk perubahan di `repo`. `scope` adalah cakupan yang dilihat
 /// pengguna saat menekan tombolnya.
@@ -70,8 +70,8 @@ pub(super) fn compose(
 /// Yang disebut di pesannya, atau alasan belum bisa.
 pub(super) fn coverage(status: &RepoStatus) -> &'static str {
     match Scope::of(status) {
-        Ok(Scope::Staged) => "Auto Commit describes only what is staged",
-        Ok(Scope::Tracked) => "Auto Commit describes every change except new files",
+        Ok(Scope::Staged) => review_text::COMPOSE_STAGED,
+        Ok(Scope::Tracked) => review_text::COMPOSE_ALL,
         Err(reason) => reason,
     }
 }
@@ -113,7 +113,7 @@ impl Gitok {
             .workspace()
             .and_then(|all| all.find(repo))
             .and_then(|repo| repo.status());
-        let coverage = status.map_or("This repository is not ready", coverage);
+        let coverage = status.map_or(review_text::REPOSITORY_NOT_READY, coverage);
         format!("{coverage}. {}", self.writer())
     }
 
@@ -143,8 +143,8 @@ impl Gitok {
             return None;
         }
         let next = match scope {
-            Scope::Staged => "Check it, then commit",
-            Scope::Tracked => "Stage the changes, then commit",
+            Scope::Staged => review_text::REVIEW_THEN_COMMIT,
+            Scope::Tracked => review_text::STAGE_THEN_COMMIT,
         };
         let text = format!("The message is ready. {next}");
         let text = self.addressed(&job.repo, text);
@@ -162,7 +162,12 @@ impl Gitok {
         let blocked = self
             .new_auto_commit(repo, agent, cx)
             .and_then(|action| self.refusal_of(repo, &action));
-        let button = button("auto-commit", "Auto Commit", blocked.is_none(), cx);
+        let button = button(
+            "auto-commit",
+            crate::i18n::navigation::AUTO_COMMIT,
+            blocked.is_none(),
+            cx,
+        );
         if let Some(reason) = blocked {
             return hint(button, reason);
         }
@@ -181,7 +186,7 @@ impl Gitok {
     /// Siapa yang menulis pesannya, dan apa yang dikirim ke sana.
     fn writer(&self) -> String {
         match self.settings.agent() {
-            None => "The message is written without AI".into(),
+            None => review_text::LOCAL_MESSAGE.into(),
             Some(agent) => format!(
                 "The diff is sent to {}, which writes the message",
                 agent.name()
@@ -204,7 +209,7 @@ impl Gitok {
             .gap_2()
             .children(
                 (!status.staged.is_empty() || !status.unstaged.is_empty()).then(|| {
-                    link("changelists", "Changelists…", cx).on_click(cx.listener(
+                    link("changelists", controls::CHANGELISTS, cx).on_click(cx.listener(
                         |app, _, window, cx| {
                             app.open_lists(window, cx);
                         },
@@ -212,14 +217,14 @@ impl Gitok {
                 }),
             )
             .children((Scope::of(status) == Ok(Scope::Staged)).then(|| {
-                link("group-staged", "Group staged…", cx)
+                link("group-staged", controls::GROUP_STAGED, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.group_staged(window, cx)))
             }))
             .children(Scope::of(status).ok().map(|_| {
                 let label = if self.settings.agent().is_some() {
-                    "Code review…"
+                    review_text::CODE_REVIEW
                 } else {
-                    "Set up code review…"
+                    review_text::SET_UP_CODE_REVIEW
                 };
                 link("code-review", label, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.code_review(window, cx)))
@@ -228,7 +233,7 @@ impl Gitok {
             .text_color(cx.theme().muted_foreground)
             .child(div().min_w_0().truncate().child(text))
             .child(
-                link("change-agent", "Change", cx)
+                link("change-agent", controls::CHANGE, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
             )
             .into_any_element()

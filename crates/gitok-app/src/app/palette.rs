@@ -3,6 +3,7 @@
 
 mod search;
 
+use crate::i18n::navigation as text;
 use std::path::PathBuf;
 
 use gitok_core::{Area, Commit, RepoState};
@@ -207,64 +208,72 @@ impl Gitok {
         let mut entries = Vec::new();
         let selected = self.selected_repo().filter(|_| !self.is_covered());
         if let Some(status) = selected.and_then(|repo| repo.status()) {
-            entries.push(Entry::new("Find files", Choice::Find(Mode::Files)));
+            entries.push(Entry::new(text::FIND_FILES, Choice::Find(Mode::Files)));
             entries.push(
-                Entry::new("File history", Choice::Find(Mode::FileHistory))
-                    .blocked(status.branch.oid.is_none().then_some("No commits yet")),
+                Entry::new(text::FILE_HISTORY, Choice::Find(Mode::FileHistory))
+                    .blocked(status.branch.oid.is_none().then_some(text::NO_COMMITS_YET)),
             );
             entries.push(
-                Entry::new("Find commits", Choice::Find(Mode::Commits))
-                    .blocked(status.branch.oid.is_none().then_some("No commits yet")),
+                Entry::new(text::FIND_COMMITS, Choice::Find(Mode::Commits))
+                    .blocked(status.branch.oid.is_none().then_some(text::NO_COMMITS_YET)),
             );
         }
         if !self.is_covered() && self.navigation.repo().is_some() {
             entries.push(
-                Entry::new("Navigate back", Choice::Visit(false))
+                Entry::new(text::NAVIGATE_BACK, Choice::Visit(false))
                     .key(&shortcuts::PreviousVisit)
-                    .blocked((!self.navigation.can_visit(false)).then_some("No earlier location")),
+                    .blocked(
+                        (!self.navigation.can_visit(false)).then_some(text::NO_EARLIER_LOCATION),
+                    ),
             );
             entries.push(
-                Entry::new("Navigate forward", Choice::Visit(true))
+                Entry::new(text::NAVIGATE_FORWARD, Choice::Visit(true))
                     .key(&shortcuts::NextVisit)
-                    .blocked((!self.navigation.can_visit(true)).then_some("No later location")),
+                    .blocked((!self.navigation.can_visit(true)).then_some(text::NO_LATER_LOCATION)),
             );
         }
-        entries.push(Entry::new("Open folder", Choice::Open).key(&shortcuts::OpenFolder));
-        entries.push(Entry::new("Projects", Choice::Projects));
-        entries.push(Entry::new("Workspace Sessions", Choice::Sessions));
+        entries.push(Entry::new(text::OPEN_FOLDER, Choice::Open).key(&shortcuts::OpenFolder));
+        entries.push(Entry::new(text::PROJECTS, Choice::Projects));
+        entries.push(Entry::new(text::WORKSPACE_SESSIONS, Choice::Sessions));
         if self.project.workspace().is_some() {
-            entries.push(Entry::new("Repository Dashboard", Choice::Dashboard));
-            entries.push(Entry::new("Daily Summary", Choice::Daily));
+            entries.push(Entry::new(text::REPOSITORY_DASHBOARD, Choice::Dashboard));
+            entries.push(Entry::new(text::DAILY_SUMMARY, Choice::Daily));
             if self.project.workspace().is_some_and(|w| w.repos.len() > 1) {
-                entries.push(Entry::new("All Changes", Choice::AllChanges));
+                entries.push(Entry::new(text::ALL_CHANGES, Choice::AllChanges));
             }
-            entries.push(Entry::new("Activity and Recovery", Choice::Activity));
+            entries.push(Entry::new(text::ACTIVITY_AND_RECOVERY, Choice::Activity));
         }
-        entries.push(Entry::new("Settings", Choice::Settings).key(&shortcuts::OpenSettings));
+        entries.push(Entry::new(text::SETTINGS, Choice::Settings).key(&shortcuts::OpenSettings));
         if self.project.folder().is_some() {
-            entries.push(Entry::new("Refresh", Choice::Refresh).key(&shortcuts::Refresh));
+            entries.push(Entry::new(text::REFRESH, Choice::Refresh).key(&shortcuts::Refresh));
         }
         if let Some(all) = self.project.workspace()
             && all.repos.len() > 1
         {
-            entries.push(Entry::new("Smart Workspace Sync", Choice::WorkspaceSync));
+            entries.push(Entry::new(
+                text::SMART_WORKSPACE_SYNC,
+                Choice::WorkspaceSync,
+            ));
             if let Some(root) = self.sync_root() {
                 entries.push(
-                    Entry::new("Smart Submodule Sync", Choice::SmartSync(root.to_owned()))
-                        .detail(super::repositories::short_path(root)),
+                    Entry::new(
+                        text::SMART_SUBMODULE_SYNC,
+                        Choice::SmartSync(root.to_owned()),
+                    )
+                    .detail(super::repositories::short_path(root)),
                 );
             }
             let push = self.push_all_targets();
             entries.push(
-                Entry::new("Push all", Choice::Batch(notice::Batch::Push))
-                    .detail(format!("{} repositories", push.len()))
-                    .blocked(push.is_empty().then_some("No eligible repositories")),
+                Entry::new(text::PUSH_ALL, Choice::Batch(notice::Batch::Push))
+                    .detail(crate::i18n::Count::Repository.label(push.len()))
+                    .blocked(push.is_empty().then_some(text::NO_ELIGIBLE_REPOSITORIES)),
             );
             let fetch = self.fetch_all_targets();
             entries.push(
-                Entry::new("Fetch all", Choice::Batch(notice::Batch::Fetch))
-                    .detail(format!("{} repositories", fetch.len()))
-                    .blocked(fetch.is_empty().then_some("No eligible repositories")),
+                Entry::new(text::FETCH_ALL, Choice::Batch(notice::Batch::Fetch))
+                    .detail(crate::i18n::Count::Repository.label(fetch.len()))
+                    .blocked(fetch.is_empty().then_some(text::NO_ELIGIBLE_REPOSITORIES)),
             );
             let ready = all
                 .repos
@@ -273,8 +282,8 @@ impl Gitok {
                 .count();
             if ready > 0 {
                 entries.push(
-                    Entry::new("Auto Commit all", Choice::Batch(notice::Batch::Compose))
-                        .detail(format!("{ready} repositories")),
+                    Entry::new(text::AUTO_COMMIT_ALL, Choice::Batch(notice::Batch::Compose))
+                        .detail(crate::i18n::Count::Repository.label(ready)),
                 );
             }
         }
@@ -285,7 +294,7 @@ impl Gitok {
         };
         if repo.state == RepoState::Uninitialized {
             entries.push(git(
-                "Initialize submodule",
+                text::INITIALIZE_SUBMODULE,
                 Action::Initialize(repo.clone()),
             ));
         }
@@ -294,30 +303,31 @@ impl Gitok {
         };
         for page in Page::ALL {
             entries.push(Entry::new(
-                format!("Show {}", page.title()),
+                text::show_page(page.title()),
                 Choice::Page(page),
             ));
         }
         match self.navigation.page() {
             Page::Changes => {
                 if let Some(action) = self.new_commit(cx) {
-                    entries.push(git("Commit", action).key(&shortcuts::Commit));
+                    entries.push(git(text::COMMIT, action).key(&shortcuts::Commit));
                 }
                 let agent = self.settings.agent();
                 if let Some(action) = self.new_auto_commit(&repo.path, agent, cx) {
-                    let writer = agent.map_or_else(
-                        || "Without AI".into(),
-                        |a| format!("Send diff to {}", a.name()),
-                    );
-                    entries.push(git("Auto Commit", action).detail(writer));
+                    let writer = agent
+                        .map_or_else(|| text::WITHOUT_AI.into(), |a| text::send_diff(a.name()));
+                    entries.push(git(text::AUTO_COMMIT, action).detail(writer));
                 }
-                for (area, name) in [(Area::Unstaged, "Stage all"), (Area::Staged, "Unstage all")] {
+                for (area, name) in [
+                    (Area::Unstaged, text::STAGE_ALL),
+                    (Area::Staged, text::UNSTAGE_ALL),
+                ] {
                     let count = status.changes(area).len();
                     let blocked = self
                         .refusal(&repo.path, Kind::Edit)
                         .or(match (area, count) {
-                            (Area::Unstaged, 0) => Some("No changes to stage"),
-                            (Area::Staged, 0) => Some("Nothing is staged"),
+                            (Area::Unstaged, 0) => Some(text::NO_CHANGES_TO_STAGE),
+                            (Area::Staged, 0) => Some(text::NOTHING_IS_STAGED),
                             _ => None,
                         });
                     entries.push(
@@ -327,13 +337,13 @@ impl Gitok {
                     );
                 }
             }
-            Page::Branches => entries.push(git("Create branch", self.new_branch(cx))),
+            Page::Branches => entries.push(git(text::CREATE_BRANCH, self.new_branch(cx))),
             Page::Stashes if self.navigation.tab().commit.is_none() => {
-                entries.push(git("Stash changes", self.new_stash(cx)));
+                entries.push(git(text::STASH_CHANGES, self.new_stash(cx)));
             }
             Page::Worktrees => {
                 if let Some(action) = self.new_worktree(cx) {
-                    entries.push(git("Create worktree", action));
+                    entries.push(git(text::CREATE_WORKTREE, action));
                 }
             }
             _ => {}
@@ -466,38 +476,26 @@ impl Render for Palette {
         }
         let (title, placeholder, empty) = match self.mode {
             Mode::Actions => (
-                "Command Palette",
-                "Find a command…",
-                "No matching commands. Try a shorter name or press Esc to clear the search.",
+                text::COMMAND_PALETTE,
+                text::FIND_A_COMMAND,
+                text::NO_COMMANDS,
             ),
             Mode::FileHistory => (
-                "File history",
-                "Search committed files…",
-                "No matching committed files. Try another path or clear the search.",
+                text::FILE_HISTORY,
+                text::SEARCH_COMMITTED_FILES,
+                text::NO_COMMITTED_FILES,
             ),
-            Mode::Files => (
-                "Files",
-                "Search by file name or path…",
-                "No matching files. Try part of a path or clear the search.",
-            ),
-            Mode::Commits => (
-                "Commits",
-                "Search by message or commit hash…",
-                "No matching commits. Try a message or at least four characters of a commit ID.",
-            ),
+            Mode::Files => (text::FILES, text::SEARCH_PATH, text::NO_FILES),
+            Mode::Commits => (text::COMMITS, text::SEARCH_COMMIT, text::NO_COMMITS),
         };
         let empty = if self.loading.is_some() {
-            "Searching…".to_owned()
+            text::SEARCHING.to_owned()
         } else {
             self.problem
                 .clone()
                 .unwrap_or_else(|| match (self.mode, query.trim().is_empty()) {
-                    (Mode::Files, true) => {
-                        "No files yet. Add a file in the repository folder.".into()
-                    }
-                    (Mode::FileHistory, true) => {
-                        "No files at this commit. Select another commit in History.".into()
-                    }
+                    (Mode::Files, true) => text::EMPTY_FOLDER.into(),
+                    (Mode::FileHistory, true) => text::EMPTY_COMMIT.into(),
                     _ => empty.into(),
                 })
         };
@@ -511,7 +509,7 @@ impl Render for Palette {
             .flatten();
         let heading = owner.map_or_else(|| title.to_owned(), |repo| format!("{title}  ·  {repo}"));
         let heading = if more {
-            format!("{heading}  ·  First {} results", search::LIMIT)
+            text::limited_results(&heading, search::LIMIT)
         } else {
             heading
         };
@@ -540,7 +538,7 @@ impl Render for Palette {
                     .text_size(theme::SMALL)
                     .text_color(cx.theme().muted_foreground)
                     .child(div().flex_1().min_w_0().truncate().child(heading.clone()))
-                    .child("↑ ↓  Select     Enter  Open     Esc  Clear or close")
+                    .child(text::KEYBOARD_HELP)
             })
             .on_query(move |value, _, cx| {
                 let _ = typing.update(cx, |palette, cx| {

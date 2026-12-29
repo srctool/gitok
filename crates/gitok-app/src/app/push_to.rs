@@ -1,6 +1,8 @@
 //! Tujuan sekali kirim. Input dibekukan selama memeriksa dan meninjau target.
 use super::{Gitok, operations::typed, queue::Action};
 use crate::components::{button, primary_button};
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
 use gitok_core::{PushTarget, RemoteEntry};
 use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
@@ -45,7 +47,8 @@ impl Gitok {
             return None;
         }
         let source = self.selected_repo()?.status()?.branch.push_target()?;
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Destination branch"));
+        let name =
+            cx.new(|cx| InputState::new(window, cx).placeholder(controls::DESTINATION_BRANCH));
         name.update(cx, |input, cx| {
             input.set_value(source.branch.clone(), window, cx)
         });
@@ -65,7 +68,7 @@ impl Gitok {
         let view = content.clone();
         let id = window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title("Push to…")
+                .title(controls::PUSH_TO)
                 .centered()
                 .width(px(560.))
                 .child(view.clone())
@@ -122,22 +125,15 @@ impl PushTo {
             let _ = view.update(cx, |this, cx| {
                 this.pending = false;
                 this.checked = Some(match result {
-                    Ok(PushReceipt::BranchMissing) => {
-                        "New branch. Push once will create it.".into()
-                    }
+                    Ok(PushReceipt::BranchMissing) => operations_text::NEW_DESTINATION.into(),
                     Ok(PushReceipt::Found) => {
                         if let Some((_, count)) = &mut this.preview {
                             *count = Some(0)
                         }
-                        "The remote branch already contains this commit.".into()
+                        operations_text::REMOTE_CONTAINS_COMMIT.into()
                     }
-                    Ok(PushReceipt::Missing) => {
-                        "The remote branch exists and does not contain this commit.".into()
-                    }
-                    Ok(PushReceipt::Unknown) => {
-                        "Unable to verify the destination. Check access and fetch its history."
-                            .into()
-                    }
+                    Ok(PushReceipt::Missing) => operations_text::REMOTE_DIVERGED.into(),
+                    Ok(PushReceipt::Unknown) => operations_text::UNVERIFIED_DESTINATION.into(),
                     Err(error) => {
                         this.preview = None;
                         this.error = Some(gitok_core::redact_diagnostic(&error.to_string()));
@@ -200,7 +196,7 @@ impl Render for PushTo {
                 self.remote.name,
                 gitok_core::redact_diagnostic(&address)
             ))
-            .child("Push once leaves your settings unchanged. Remember saves this destination for future Gitok pushes from this branch in local Git config. It sends nothing and leaves Pull and terminal defaults unchanged.");
+            .child(controls::PUSH_DESTINATION_HELP);
         if self.source.push_config.remembered() {
             panel = panel
                 .child(format!(
@@ -208,22 +204,22 @@ impl Render for PushTo {
                     self.source.push_config.summary()
                 ))
                 .child(
-                    button("forget-push", "Restore Git default", true, cx).on_click(cx.listener(
-                        |view, _, window, cx| {
+                    button("forget-push", controls::RESTORE_GIT_DEFAULT, true, cx).on_click(
+                        cx.listener(|view, _, window, cx| {
                             view.submit(Action::PushChoice(view.source.clone(), false), window, cx)
-                        },
-                    )),
+                        }),
+                    ),
                 );
         }
         if self.pending {
-            return panel.child("Checking destination…");
+            return panel.child(controls::CHECKING_DESTINATION);
         }
         if let Some((target, count)) = &self.preview {
             let message = match count {
-                Some(0) => "Already up to date".into(),
+                Some(0) => operations_text::ALREADY_UP_TO_DATE.into(),
                 Some(1) => "1 outgoing commit".into(),
                 Some(n) => format!("{n} outgoing commits"),
-                None => "No reliable local count. The branch may be created on the remote.".into(),
+                None => operations_text::NO_RELIABLE_COUNT.into(),
             };
             let enabled = *count != Some(0);
             panel = panel
@@ -231,23 +227,31 @@ impl Render for PushTo {
                 .child(self.checked.clone().unwrap_or(message))
                 .when(count.is_none(), |panel| {
                     panel.child(
-                        button("check-branch", "Check remote branch", true, cx)
+                        button("check-branch", controls::CHECK_REMOTE_BRANCH, true, cx)
                             .on_click(cx.listener(|view, _, _, cx| view.check_branch(cx))),
                     )
                 })
                 .child(
                     h_flex()
                         .gap_2()
-                        .child(button("push-back", "Back", true, cx).on_click(cx.listener(
-                            |view, _, _, cx| {
-                                view.preview = None;
-                                view.checked = None;
-                                cx.notify();
-                            },
-                        )))
                         .child(
-                            button("remember-push", "Remember for this branch", true, cx).on_click(
-                                cx.listener(|view, _, window, cx| {
+                            button("push-back", controls::BACK, true, cx).on_click(cx.listener(
+                                |view, _, _, cx| {
+                                    view.preview = None;
+                                    view.checked = None;
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .child(
+                            button(
+                                "remember-push",
+                                controls::REMEMBER_FOR_THIS_BRANCH,
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                |view, _, window, cx| {
                                     if let Some((target, _)) = &view.preview {
                                         view.submit(
                                             Action::PushChoice(target.clone(), true),
@@ -255,22 +259,26 @@ impl Render for PushTo {
                                             cx,
                                         );
                                     }
-                                }),
-                            ),
+                                },
+                            )),
                         )
-                        .child(primary_button("push-once", "Push once", enabled, cx).when(
-                            enabled,
-                            |b| {
-                                b.on_click(cx.listener(|view, _, window, cx| view.send(window, cx)))
-                            },
-                        )),
+                        .child(
+                            primary_button("push-once", controls::PUSH_ONCE, enabled, cx).when(
+                                enabled,
+                                |b| {
+                                    b.on_click(
+                                        cx.listener(|view, _, window, cx| view.send(window, cx)),
+                                    )
+                                },
+                            ),
+                        ),
                 );
         } else {
             panel = panel
                 .child(Input::new(&self.name))
                 .children(self.error.clone())
                 .child(
-                    button("review-push", "Review push", true, cx)
+                    button("review-push", controls::REVIEW_PUSH, true, cx)
                         .on_click(cx.listener(|view, _, _, cx| view.review(cx))),
                 );
         }

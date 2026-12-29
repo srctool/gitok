@@ -1,4 +1,6 @@
 use crate::components::button;
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use gitok_core::{TreeEntry, TreeKind, browse_blob, browse_diff, browse_tree};
 use gpui_kit::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -108,9 +110,9 @@ impl Browser {
                         let text = if !text.is_empty() {
                             text
                         } else if diff {
-                            "No tracked changes.".into()
+                            review_text::NO_TRACKED_CHANGES.into()
                         } else {
-                            "Empty file.".into()
+                            review_text::EMPTY_FILE.into()
                         };
                         (vec![], Some(text))
                     })
@@ -137,8 +139,8 @@ impl Render for Browser {
         let idle = self.task.is_none();
         let mut bar = h_flex().gap_2();
         if self.file.is_some() || !self.folders.is_empty() {
-            bar = bar.child(button("up-tree", "Back", idle, cx).on_click(cx.listener(
-                |v, _, w, cx| {
+            bar = bar.child(
+                button("up-tree", controls::BACK, idle, cx).on_click(cx.listener(|v, _, w, cx| {
                     if v.task.is_some() {
                         return;
                     }
@@ -147,17 +149,17 @@ impl Render for Browser {
                     }
                     v.diff = false;
                     v.load(w, cx);
-                },
-            )));
+                })),
+            );
         }
         if self.file.is_some() {
             bar = bar.child(
                 button(
                     "tree-diff",
                     if self.diff {
-                        "Show file"
+                        review_text::SHOW_FILE
                     } else {
-                        "Diff with working tree"
+                        review_text::DIFF_WITH_WORKING_TREE
                     },
                     idle,
                     cx,
@@ -173,7 +175,7 @@ impl Render for Browser {
             .h(px(380.))
             .overflow_y_scroll();
         if !idle {
-            body = body.child("Loading…");
+            body = body.child(controls::LOADING);
         } else if let Some(text) = &self.text {
             body = body.child(
                 div()
@@ -182,7 +184,7 @@ impl Render for Browser {
                     .child(text.clone()),
             );
         } else if self.entries.is_empty() {
-            body = body.child("Empty folder.");
+            body = body.child(controls::EMPTY_FOLDER);
         } else {
             for (i, entry) in self.entries.iter().enumerate() {
                 let name = entry.name.display();

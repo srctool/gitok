@@ -1,5 +1,7 @@
 //! Urutan sidebar sepenuhnya lokal. Operasi Git tetap memakai urutan Workspace.
 use super::*;
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
 use crate::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -103,9 +105,10 @@ impl Layout {
     }
 
     fn save(&self, previous: &Self) -> Result<(), String> {
-        let dir = crate::platform::folders::settings().ok_or("Settings folder unavailable.")?;
+        let dir = crate::platform::folders::settings()
+            .ok_or(operations_text::SETTINGS_FOLDER_UNAVAILABLE)?;
         if Self::load()? != *previous {
-            return Err("Sidebar changed in another window. Reopen Gitok to use its order.".into());
+            return Err(operations_text::SIDEBAR_CHANGED.into());
         }
         storage::write(&dir, FILE, self).map_err(|e| format!("Cannot save sidebar settings. {e}"))
     }
@@ -230,7 +233,7 @@ impl Gitok {
             .filter_map(|(i, p)| self.is_pinned(p).then_some(i))
             .collect::<Vec<_>>();
         if !pins.is_empty() {
-            groups.push(("Favorites".into(), pins));
+            groups.push((crate::i18n::review::FAVORITES.into(), pins));
         }
         for g in &self.sidebar.groups {
             let members = targets
@@ -375,12 +378,14 @@ impl Gitok {
                 grid = grid.child(row);
             }
             dialog
-                .title("Repository Label")
+                .title(controls::REPOSITORY_LABEL)
                 .centered()
                 .width(px(330.))
                 .child(div().truncate().child(project_name(&path)))
                 .child(grid)
-                .child(button("clear-label", "Remove label", true, cx).on_click(choose(None)))
+                .child(
+                    button("clear-label", controls::REMOVE_LABEL, true, cx).on_click(choose(None)),
+                )
         });
     }
 
@@ -405,7 +410,7 @@ impl Gitok {
         if window.has_active_dialog(cx) {
             return;
         }
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Group name"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(controls::GROUP_NAME));
         let owner = cx.entity().downgrade();
         window.focus(&name.focus_handle(cx), cx);
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -413,7 +418,7 @@ impl Gitok {
             let owner = owner.clone();
             let target = root.clone();
             dialog
-                .title("New Group")
+                .title(controls::NEW_GROUP)
                 .centered()
                 .width(px(430.))
                 .child(format!(
@@ -421,18 +426,20 @@ impl Gitok {
                     project_name(&root)
                 ))
                 .child(Input::new(&name))
-                .child(button("save-group", "Save group", true, cx).on_click(
-                    move |_, window, cx| {
-                        let text = field.read(cx).value();
-                        if !text.trim().is_empty() {
-                            let _ = owner.update(cx, |app, cx| {
-                                app.group_repo(&target, &text, cx);
-                                app.clear_repo_filters(window, cx);
-                            });
-                            window.close_dialog(cx);
-                        }
-                    },
-                ))
+                .child(
+                    button("save-group", controls::SAVE_GROUP, true, cx).on_click(
+                        move |_, window, cx| {
+                            let text = field.read(cx).value();
+                            if !text.trim().is_empty() {
+                                let _ = owner.update(cx, |app, cx| {
+                                    app.group_repo(&target, &text, cx);
+                                    app.clear_repo_filters(window, cx);
+                                });
+                                window.close_dialog(cx);
+                            }
+                        },
+                    ),
+                )
         });
     }
 }

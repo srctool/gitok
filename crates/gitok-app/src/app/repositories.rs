@@ -2,6 +2,8 @@
 
 mod dashboard;
 mod layout;
+use crate::i18n::controls;
+use crate::i18n::workspace as workspace_text;
 pub(super) use layout::Layout;
 #[cfg(not(feature = "production"))]
 pub(super) use layout::{Color, Label, Symbol};
@@ -98,11 +100,7 @@ impl Counts {
                 .text_size(theme::SMALL)
                 .text_color(cx.theme().danger)
                 .child(Icon::new(IconName::TriangleAlert).xsmall())
-                .child(format!(
-                    "{} conflict{}",
-                    self.conflicts,
-                    if self.conflicts == 1 { "" } else { "s" }
-                ))
+                .child(crate::i18n::Count::Conflict.label(self.conflicts))
         })
     }
 
@@ -177,10 +175,9 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                         behind: branch.behind,
                     };
                     let mut description = format!(
-                        "{}, {} changed {}",
+                        "{}, {}",
                         branch_label(branch),
-                        changes,
-                        if changes == 1 { "path" } else { "paths" }
+                        crate::i18n::Count::ChangedPath.label(changes)
                     );
                     if conflicts > 0 {
                         description.push_str(&format!(", {conflicts} unresolved"));
@@ -298,11 +295,11 @@ impl Gitok {
 
     fn repo_filters(&self, cx: &Context<Self>) -> impl IntoElement {
         let filters = [
-            ("All", Filter::All),
-            ("Changed", Filter::Changed),
-            ("Conflicts", Filter::Conflicts),
-            ("Unpushed", Filter::Unpushed),
-            ("Behind", Filter::Behind),
+            (crate::i18n::controls::ALL, Filter::All),
+            (workspace_text::CHANGED, Filter::Changed),
+            (crate::i18n::navigation::CONFLICTS, Filter::Conflicts),
+            (workspace_text::UNPUSHED, Filter::Unpushed),
+            (workspace_text::BEHIND, Filter::Behind),
         ];
         v_flex()
             .flex_none()
@@ -311,7 +308,7 @@ impl Gitok {
             .child(
                 Input::new(&self.repo_query)
                     .small()
-                    .aria_label("Find repository"),
+                    .aria_label(controls::FIND_REPOSITORY),
             )
             .child(
                 h_flex()
@@ -332,18 +329,18 @@ impl Gitok {
                     .flex_wrap()
                     .gap_1()
                     .child(
-                        button("add-to-sidebar", "Add Repository…", true, cx).on_click(
+                        button("add-to-sidebar", controls::ADD_REPOSITORY, true, cx).on_click(
                             cx.listener(|app, _, window, cx| app.add_repository(window, cx)),
                         ),
                     )
                     .child(
-                        button("new-group", "New Group…", true, cx).on_click(cx.listener(
-                            |app, _, window, cx| {
+                        button("new-group", controls::NEW_GROUP_MENU, true, cx).on_click(
+                            cx.listener(|app, _, window, cx| {
                                 if let Some(repo) = app.navigation.repo().cloned() {
                                     app.new_group(&repo, window, cx);
                                 }
-                            },
-                        )),
+                            }),
+                        ),
                     ),
             )
     }
@@ -374,7 +371,7 @@ impl Gitok {
                             icon_button(
                                 "dashboard",
                                 IconName::LayoutDashboard,
-                                "Repository Dashboard",
+                                crate::i18n::navigation::REPOSITORY_DASHBOARD,
                                 cx,
                             )
                             .on_click(cx.listener(
@@ -393,9 +390,9 @@ impl Gitok {
                                 IconName::Search
                             },
                             if self.show_filters {
-                                "Clear repository filters"
+                                workspace_text::CLEAR_REPOSITORY_FILTERS
                             } else {
-                                "Find and filter repositories"
+                                workspace_text::FIND_AND_FILTER_REPOSITORIES
                             },
                             cx,
                         )
@@ -557,19 +554,19 @@ impl Gitok {
         };
         let (verb, stop_id, stop_hint) = match lane {
             Batch::Push => (
-                "Pushing",
+                workspace_text::PUSHING,
                 "stop-push-all",
-                "Stop pushing. What has already been sent stays on the remote",
+                workspace_text::STOP_PUSH_HINT,
             ),
             Batch::Fetch => (
-                "Fetching",
+                workspace_text::FETCHING,
                 "stop-fetch-all",
-                "Stop fetching. What has already been fetched stays local",
+                workspace_text::STOP_FETCH_HINT,
             ),
             Batch::Compose => (
-                "Filling the message of",
+                workspace_text::FILLING_THE_MESSAGE_OF,
                 "stop-compose-all",
-                "Stop filling. Messages already filled stay",
+                workspace_text::STOP_FILL_HINT,
             ),
         };
         let content = if let Some((repo, turn)) = running {
@@ -584,7 +581,7 @@ impl Gitok {
                 .map(|repo| self.repo_name(repo))
                 .collect::<Vec<_>>();
             let rest = if next.is_empty() {
-                "This is the last one".to_owned()
+                workspace_text::THIS_IS_THE_LAST_ONE.to_owned()
             } else {
                 format!("Next: {}", next.join(", then "))
             };
@@ -598,7 +595,7 @@ impl Gitok {
                 .text_size(theme::COMPACT)
                 .text_color(cx.theme().muted_foreground)
                 .child(if stopping {
-                    "Stopping...".to_owned()
+                    workspace_text::STOPPING.to_owned()
                 } else {
                     format!("{turn}: {shown}")
                 });
@@ -611,16 +608,23 @@ impl Gitok {
                 .gap(px(6.))
                 .child(hint(progress, stopping_hint))
                 .child(hint(
-                    outlined(button(stop_id, "Stop".to_owned(), !stopping, cx), cx).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            match stop {
-                                Batch::Push => this.operations.stop_push_all(),
-                                Batch::Fetch => this.operations.stop_fetch_all(),
-                                Batch::Compose => this.operations.stop_compose_all(),
-                            };
-                            cx.notify();
-                        }),
-                    ),
+                    outlined(
+                        button(
+                            stop_id,
+                            crate::i18n::controls::STOP.to_owned(),
+                            !stopping,
+                            cx,
+                        ),
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        match stop {
+                            Batch::Push => this.operations.stop_push_all(),
+                            Batch::Fetch => this.operations.stop_fetch_all(),
+                            Batch::Compose => this.operations.stop_compose_all(),
+                        };
+                        cx.notify();
+                    })),
                     stop_hint,
                 ))
                 .into_any_element()
@@ -657,14 +661,14 @@ impl Gitok {
                 Batch::Push,
                 "push-all",
                 IconName::ArrowUp,
-                "Review push targets (submodules first)",
+                workspace_text::REVIEW_PUSH_TARGETS,
                 self.operations.pushing_all().is_none() && !self.push_all_targets().is_empty(),
             ),
             (
                 Batch::Fetch,
                 "fetch-all",
                 IconName::ArrowDown,
-                "Review fetch targets",
+                workspace_text::REVIEW_FETCH_TARGETS,
                 self.operations.fetching_all().is_none() && !self.fetch_all_targets().is_empty(),
             ),
         ] {
@@ -686,7 +690,7 @@ impl Gitok {
             .filter(|repo| repo.status().is_some())
             .count();
         if ready > 0 && self.operations.composing_all().is_none() {
-            let tip = "Auto Commit all. Fill the message of each repository. Nothing is committed until you choose Commit";
+            let tip = workspace_text::COMPOSE_ALL_HINT;
             let button = icon_button("compose-all", IconName::Sparkles, tip, cx)
                 .on_click(cx.listener(|this, _, window, cx| this.edit_compose_all(window, cx)));
             buttons.push(button.into_any_element());
@@ -696,7 +700,7 @@ impl Gitok {
                 icon_button(
                     "workspace-sync",
                     IconName::FolderSync,
-                    "Smart Workspace Sync",
+                    crate::i18n::navigation::SMART_WORKSPACE_SYNC,
                     cx,
                 )
                 .on_click(cx.listener(|app, _, window, cx| app.workspace_sync(window, cx)))
@@ -748,7 +752,7 @@ impl Gitok {
             return div()
                 .p_2()
                 .text_sm()
-                .child("No matching repositories")
+                .child(controls::NO_MATCHING_REPOSITORIES)
                 .into_any_element();
         }
         let folds = self.sidebar.folded.clone();
@@ -974,16 +978,20 @@ impl Gitok {
                             .min_w_0()
                             .truncate()
                             .child(if self.project.is_slow() {
-                                "Refreshing..."
+                                workspace_text::REFRESHING
                             } else {
-                                concat!("Version ", env!("CARGO_PKG_VERSION"))
+                                workspace_text::VERSION
                             }),
                     )
                     .child(
                         icon_button(
                             "palette",
                             IconName::Search,
-                            shortcuts::with_key("Command Palette", &shortcuts::OpenPalette, cx),
+                            shortcuts::with_key(
+                                crate::i18n::navigation::COMMAND_PALETTE,
+                                &shortcuts::OpenPalette,
+                                cx,
+                            ),
                             cx,
                         )
                         .on_click(cx.listener(|this, _, window, cx| this.open_palette(window, cx))),
@@ -992,7 +1000,11 @@ impl Gitok {
                         icon_button(
                             "settings",
                             IconName::Settings,
-                            shortcuts::with_key("Settings", &shortcuts::OpenSettings, cx),
+                            shortcuts::with_key(
+                                crate::i18n::navigation::SETTINGS,
+                                &shortcuts::OpenSettings,
+                                cx,
+                            ),
                             cx,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
@@ -1053,9 +1065,9 @@ fn brand(cx: &App) -> impl IntoElement {
                         .text_color(theme.muted_foreground)
                         .truncate()
                         .child(if channel::PRODUCTION {
-                            "Git with submodules"
+                            workspace_text::GIT_WITH_SUBMODULES
                         } else {
-                            "Local build"
+                            workspace_text::LOCAL_BUILD
                         }),
                 ),
         )
@@ -1165,9 +1177,9 @@ fn repo_item(
                     IconName::ChevronDown
                 },
                 if closed {
-                    "Expand repository group"
+                    workspace_text::EXPAND_REPOSITORY_GROUP
                 } else {
-                    "Collapse repository group"
+                    workspace_text::COLLAPSE_REPOSITORY_GROUP
                 },
                 cx,
             )

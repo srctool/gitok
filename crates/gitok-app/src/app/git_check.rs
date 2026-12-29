@@ -2,6 +2,7 @@
 //! proyek yang masih aktif. Pekerjaan yang gagal tidak diantrekan lagi.
 use super::Gitok;
 use crate::components::button;
+use crate::i18n::navigation as text;
 use gitok_core::{GitError, GitProgram};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _,
@@ -11,7 +12,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
 };
 
-pub(super) const NOT_INSTALLED: &str = "Git not found. Install Git or choose its location.";
+pub(super) const NOT_INSTALLED: &str = text::GIT_NOT_FOUND;
 
 #[derive(Default)]
 pub(super) struct GitCheck {
@@ -35,7 +36,7 @@ impl Gitok {
             return;
         }
         self.git_check.verified = None;
-        let reason = "Git became unavailable. Check the repository after reconnecting. Gitok will not repeat the operation.";
+        let reason = text::GIT_LOST;
         self.git_check.problem = Some(reason.into());
         self.follow_auto_fetch(window, cx);
         cx.notify();
@@ -99,7 +100,7 @@ impl Gitok {
         } else {
             problem.clone()
         };
-        let settings = button("git-settings", "Git settings", true, cx)
+        let settings = button("git-settings", text::GIT_SETTINGS, true, cx)
             .on_click(cx.listener(|app, _, _, cx| app.open_settings(cx)));
         #[cfg(not(feature = "production"))]
         let settings = super::flows::measure(settings, super::flows::GIT_SETTINGS);
@@ -115,27 +116,29 @@ impl Gitok {
                     h_flex()
                         .flex_wrap()
                         .gap_1()
-                        .child(
-                            button("git-pick", "Choose Git…", enabled, cx).when(enabled, |b| {
+                        .child(button("git-pick", text::CHOOSE_GIT, enabled, cx).when(
+                            enabled,
+                            |b| {
                                 b.on_click(cx.listener(|app, _, window, cx| {
                                     app.open_settings(cx);
                                     app.choose_git_program(window, cx);
                                 }))
-                            }),
-                        )
-                        .child(
-                            button("git-reset", "Use PATH", enabled, cx).when(enabled, |b| {
+                            },
+                        ))
+                        .child(button("git-reset", text::USE_PATH, enabled, cx).when(
+                            enabled,
+                            |b| {
                                 b.on_click(cx.listener(|app, _, window, cx| {
                                     app.reset_git_program(window, cx)
                                 }))
-                            }),
-                        )
+                            },
+                        ))
                         .when(self.preferences.is_none(), |row| row.child(settings))
                         .child(
-                            button("git-install", "Installation guide", true, cx)
+                            button("git-install", text::INSTALLATION_GUIDE, true, cx)
                                 .on_click(move |_, _, cx| cx.open_url(url)),
                         )
-                        .child(button("git-retry", "Check again", enabled, cx).when(
+                        .child(button("git-retry", text::CHECK_AGAIN, enabled, cx).when(
                             enabled,
                             |b| {
                                 b.on_click(

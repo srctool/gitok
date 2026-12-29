@@ -1,6 +1,8 @@
 //! Kabar untuk pengguna. Yang gagal tampil di bawah judul halaman. Yang berhasil
 //! menggantikan keterangan prosesnya, di tempat yang sama.
 
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
 use std::{path::PathBuf, time::Duration};
 
 use gpui_kit::{
@@ -148,9 +150,9 @@ impl Gitok {
         }
         let repo = path.to_owned();
         let label = if first.is_submodule {
-            "Review conflict"
+            operations_text::REVIEW_CONFLICT
         } else {
-            "Resolve…"
+            crate::i18n::controls::RESOLVE
         };
         let action = button("first-conflict", label, self.git_ready(), cx).on_click(cx.listener(
             move |app, _, window, cx| {
@@ -221,9 +223,9 @@ impl Gitok {
                     )
                 };
                 let toggle = if expanded {
-                    "Hide details"
+                    operations_text::HIDE_DETAILS
                 } else {
-                    "Show details"
+                    operations_text::SHOW_DETAILS
                 };
                 let mut actions = gpui_kit::component::v_flex().flex_none().gap_1().child(
                     outlined(button("toggle-error", toggle, true, cx), cx).on_click(cx.listener(
@@ -244,43 +246,47 @@ impl Gitok {
                     && self.project.contains(&repo)
                 {
                     let source = repo.clone();
-                    let review = button("review-local", "Review changes", true, cx).on_click(
-                        cx.listener(move |app, _, window, cx| {
+                    let review = button("review-local", controls::REVIEW_CHANGES, true, cx)
+                        .on_click(cx.listener(move |app, _, window, cx| {
                             app.review_local_changes(&source, &path, window, cx);
-                        }),
-                    );
+                        }));
                     #[cfg(not(feature = "production"))]
                     let review = super::flows::measure(review, super::flows::REVIEW_LOCAL);
                     actions = actions.child(review);
                 }
                 if self.project.problems.for_repo(&repo).next().is_some() {
-                    let minimize = outlined(button("minimize-error", "Minimize", true, cx), cx)
-                        .on_click(cx.listener(|app, _, window, cx| {
-                            app.notice = None;
-                            if let Some(trigger) = app.project.problem_trigger.take() {
-                                trigger.focus(window, cx);
-                            }
-                            cx.notify();
-                        }));
+                    let minimize =
+                        outlined(button("minimize-error", controls::MINIMIZE, true, cx), cx)
+                            .on_click(cx.listener(|app, _, window, cx| {
+                                app.notice = None;
+                                if let Some(trigger) = app.project.problem_trigger.take() {
+                                    trigger.focus(window, cx);
+                                }
+                                cx.notify();
+                            }));
                     #[cfg(not(feature = "production"))]
                     let minimize = super::flows::measure(minimize, 6);
                     actions = actions.child(minimize);
                 }
                 if expanded {
                     actions = actions.child(
-                        outlined(button("copy-error", "Copy details", true, cx), cx).on_click(
-                            move |_, _, cx| {
+                        outlined(button("copy-error", controls::COPY_DETAILS, true, cx), cx)
+                            .on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                                     details.clone(),
                                 ))
-                            },
-                        ),
+                            }),
                     );
                 }
                 if self.git_ready() && self.project.contains(&repo) {
                     if let Some(check) = push {
                         let mut button = outlined(
-                            button("check-remote", "Check remote", !check.checking(), cx),
+                            button(
+                                "check-remote",
+                                controls::CHECK_REMOTE,
+                                !check.checking(),
+                                cx,
+                            ),
                             cx,
                         );
                         if !check.checking() {
@@ -295,7 +301,7 @@ impl Gitok {
                             let compare = outlined(
                                 crate::components::button(
                                     "compare-push",
-                                    "Compare last fetch",
+                                    controls::COMPARE_LAST_FETCH,
                                     true,
                                     cx,
                                 ),
@@ -322,7 +328,7 @@ impl Gitok {
                             let choose = outlined(
                                 crate::components::button(
                                     "choose-remote",
-                                    "Choose another remote",
+                                    controls::CHOOSE_ANOTHER_REMOTE,
                                     true,
                                     cx,
                                 ),
@@ -338,7 +344,7 @@ impl Gitok {
                                     outlined(
                                         crate::components::button(
                                             "fork-repo",
-                                            "Create fork on GitHub…",
+                                            controls::CREATE_FORK_ON_GITHUB,
                                             true,
                                             cx,
                                         ),
@@ -350,9 +356,16 @@ impl Gitok {
                         }
                     } else {
                         actions = actions.child(
-                            outlined(button("check-error", "Check again", true, cx), cx).on_click(
-                                cx.listener(|app, _, window, cx| app.refresh(window, cx)),
-                            ),
+                            outlined(
+                                button(
+                                    "check-error",
+                                    crate::i18n::navigation::CHECK_AGAIN,
+                                    true,
+                                    cx,
+                                ),
+                                cx,
+                            )
+                            .on_click(cx.listener(|app, _, window, cx| app.refresh(window, cx))),
                         );
                     }
                 }
@@ -391,7 +404,12 @@ impl Gitok {
                 let targets = self.fetch_all_targets();
                 (!targets.is_empty()).then(|| {
                     let blocked = self.fetch_all_refusal(&targets);
-                    let again = button("fetch-again", "Fetch all again", blocked.is_none(), cx);
+                    let again = button(
+                        "fetch-again",
+                        controls::FETCH_ALL_AGAIN,
+                        blocked.is_none(),
+                        cx,
+                    );
                     let again = outlined(again, cx);
                     let project = failure.project.clone();
                     match blocked {
@@ -408,7 +426,12 @@ impl Gitok {
                 let targets = self.push_all_targets();
                 (!targets.is_empty()).then(|| {
                     let blocked = self.push_all_refusal(&targets);
-                    let again = button("push-again", "Push all again", blocked.is_none(), cx);
+                    let again = button(
+                        "push-again",
+                        controls::PUSH_ALL_AGAIN,
+                        blocked.is_none(),
+                        cx,
+                    );
                     let again = outlined(again, cx);
                     let project = failure.project.clone();
                     match blocked {
@@ -426,20 +449,26 @@ impl Gitok {
                 .workspace()
                 .is_some_and(|all| all.repos.len() > 1))
             .then(|| {
-                outlined(button("compose-again", "Fill messages again", true, cx), cx).on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.batch_failure = None;
-                        this.edit_compose_all(window, cx);
-                    }),
+                outlined(
+                    button("compose-again", controls::FILL_MESSAGES_AGAIN, true, cx),
+                    cx,
                 )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.batch_failure = None;
+                    this.edit_compose_all(window, cx);
+                }))
             }),
         });
-        let close = icon_button("close-failure", IconName::X, "Close", cx).on_click(cx.listener(
-            |this, _, _, cx| {
-                this.batch_failure = None;
-                cx.notify();
-            },
-        ));
+        let close = icon_button(
+            "close-failure",
+            IconName::X,
+            crate::i18n::preferences::CLOSE,
+            cx,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.batch_failure = None;
+            cx.notify();
+        }));
         let mut choices = gpui_kit::component::v_flex().flex_none().gap_1().child(
             h_flex()
                 .gap(px(6.))
@@ -448,9 +477,9 @@ impl Gitok {
                 .child(close),
         );
         let toggle = if failure.expanded {
-            "Hide details"
+            operations_text::HIDE_DETAILS
         } else {
-            "Show details"
+            operations_text::SHOW_DETAILS
         };
         choices = choices.child(
             outlined(button("batch-details", toggle, true, cx), cx).on_click(cx.listener(
@@ -465,7 +494,7 @@ impl Gitok {
         let mut shown = if failure.expanded {
             let details = failure.text.clone();
             choices = choices.child(
-                outlined(button("copy-batch", "Copy details", true, cx), cx).on_click(
+                outlined(button("copy-batch", controls::COPY_DETAILS, true, cx), cx).on_click(
                     move |_, _, cx| {
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                             details.to_string(),
@@ -483,7 +512,12 @@ impl Gitok {
         if here && self.git_ready() && self.project.contains(repo) {
             if let Some(check) = &failure.push {
                 let mut remote = outlined(
-                    button("batch-remote", "Check remote", !check.checking(), cx),
+                    button(
+                        "batch-remote",
+                        controls::CHECK_REMOTE,
+                        !check.checking(),
+                        cx,
+                    ),
                     cx,
                 );
                 if !check.checking() {
@@ -494,8 +528,16 @@ impl Gitok {
                 choices = choices.child(remote);
             } else {
                 choices = choices.child(
-                    outlined(button("batch-check", "Check again", true, cx), cx)
-                        .on_click(cx.listener(|app, _, window, cx| app.refresh(window, cx))),
+                    outlined(
+                        button(
+                            "batch-check",
+                            crate::i18n::navigation::CHECK_AGAIN,
+                            true,
+                            cx,
+                        ),
+                        cx,
+                    )
+                    .on_click(cx.listener(|app, _, window, cx| app.refresh(window, cx))),
                 );
             }
         }
@@ -548,14 +590,14 @@ fn problem(
 fn render_choices(repo: PathBuf, cx: &mut Context<Gitok>) -> AnyElement {
     let again = repo.clone();
     // Bergaris tepi, karena latar kotak pesannya sewarna dengan tombol.
-    let again = outlined(button("try-again", "Try again", true, cx), cx).on_click(cx.listener(
-        move |this, _, window, cx| {
+    let again = outlined(button("try-again", controls::TRY_AGAIN, true, cx), cx).on_click(
+        cx.listener(move |this, _, window, cx| {
             let agent = this.settings.agent();
             this.auto_commit(again.clone(), agent, window, cx);
-        },
-    ));
+        }),
+    );
     let without = outlined(
-        button("without-ai", "Use a message without AI", true, cx),
+        button("without-ai", controls::MESSAGE_WITHOUT_AI, true, cx),
         cx,
     )
     .on_click(cx.listener(move |this, _, window, cx| {
@@ -568,8 +610,11 @@ fn render_choices(repo: PathBuf, cx: &mut Context<Gitok>) -> AnyElement {
         .child(again)
         .child(without)
         .child(
-            outlined(button("agent-settings", "Agent settings", true, cx), cx)
-                .on_click(cx.listener(|this, _, _, cx| this.agent_settings(cx))),
+            outlined(
+                button("agent-settings", controls::AGENT_SETTINGS, true, cx),
+                cx,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.agent_settings(cx))),
         )
         .into_any_element()
 }

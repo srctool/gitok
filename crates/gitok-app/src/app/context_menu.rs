@@ -1,6 +1,7 @@
 //! Klik kanan dan Shift+F10 membuka menu yang sama, terikat pada objek
 //! ketika menu dibuka. Jangan memakai indeks baris setelah refresh.
 use super::{Gitok, diff::Source, navigation::Page, queue::Action};
+use crate::i18n::review as review_text;
 use gitok_core::{Area, BranchEntry, Change, Commit};
 use gpui_kit::{
     App, ClipboardItem, Context, WeakEntity, Window,
@@ -60,18 +61,23 @@ impl Target {
                     menu = menu.item(item(
                         &owner,
                         cx,
-                        "Open in New Tab",
+                        review_text::OPEN_IN_NEW_TAB,
                         move |app, window, cx| {
                             app.open_repo_tab(&target, window, cx);
                         },
                     ));
                 }
                 let target = path.clone();
-                menu = menu.item(item(&owner, cx, "Open in New Window", move |app, _, cx| {
-                    if app.project.contains(&target) {
-                        app.open_repo_window(target.clone(), cx);
-                    }
-                }));
+                menu = menu.item(item(
+                    &owner,
+                    cx,
+                    review_text::OPEN_IN_NEW_WINDOW,
+                    move |app, _, cx| {
+                        if app.project.contains(&target) {
+                            app.open_repo_window(target.clone(), cx);
+                        }
+                    },
+                ));
                 for page in [Page::Changes, Page::History, Page::Branches] {
                     let path = path.clone();
                     menu = menu.item(item(&owner, cx, page.title(), move |app, window, cx| {
@@ -90,7 +96,10 @@ impl Target {
                     .read_with(cx, |app, _| app.settings.github_source(path).is_some())
                     .unwrap_or(false)
                 {
-                    for (label, changes) in [("Issues…", false), ("Pull Requests…", true)] {
+                    for (label, changes) in [
+                        (review_text::ISSUES, false),
+                        (review_text::PULL_REQUESTS, true),
+                    ] {
                         let repo = path.clone();
                         menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
                             if app.project.contains(&repo) {
@@ -101,9 +110,12 @@ impl Target {
                     }
                 }
                 let target = path.clone();
-                menu = menu.item(item(&owner, cx, "Watch Folder…", move |app, _, cx| {
-                    app.choose_watch(&target, cx)
-                }));
+                menu = menu.item(item(
+                    &owner,
+                    cx,
+                    review_text::WATCH_FOLDER,
+                    move |app, _, cx| app.choose_watch(&target, cx),
+                ));
                 let target = path.clone();
                 let pinned = owner
                     .read_with(cx, |app, _| app.is_pinned(path))
@@ -111,32 +123,50 @@ impl Target {
                 menu = menu.item(item(
                     &owner,
                     cx,
-                    if pinned { "Unpin" } else { "Pin to Favorites" },
+                    if pinned {
+                        review_text::UNPIN
+                    } else {
+                        review_text::PIN_TO_FAVORITES
+                    },
                     move |app, _, cx| app.pin_repo(&target, cx),
                 ));
                 let target = path.clone();
                 menu = menu.item(item(
                     &owner,
                     cx,
-                    "Repository Label…",
+                    review_text::REPOSITORY_LABEL,
                     move |app, window, cx| app.choose_label(&target, window, cx),
                 ));
                 let target = path.clone();
-                menu.item(item(&owner, cx, "New Group…", move |app, window, cx| {
-                    app.new_group(&target, window, cx)
-                }))
-                .item(item(&owner, cx, "Add Repository…", |app, window, cx| {
-                    app.add_repository(window, cx)
-                }))
-                .item(copy("Copy repository path", path.display().to_string()))
+                menu.item(item(
+                    &owner,
+                    cx,
+                    crate::i18n::controls::NEW_GROUP_MENU,
+                    move |app, window, cx| app.new_group(&target, window, cx),
+                ))
+                .item(item(
+                    &owner,
+                    cx,
+                    crate::i18n::controls::ADD_REPOSITORY,
+                    |app, window, cx| app.add_repository(window, cx),
+                ))
+                .item(copy(
+                    review_text::COPY_REPOSITORY_PATH,
+                    path.display().to_string(),
+                ))
             }
             Self::Branch(branch, into) => {
-                let mut menu = menu.item(copy("Copy branch name", branch.name.clone()));
+                let mut menu = menu.item(copy(review_text::COPY_BRANCH_NAME, branch.name.clone()));
                 if !branch.is_current && branch.worktree.is_none() {
                     let target = branch.clone();
-                    menu = menu.item(item(&owner, cx, "Switch", move |app, window, cx| {
-                        app.act_here(Some(Action::Switch(target.clone())), window, cx);
-                    }));
+                    menu = menu.item(item(
+                        &owner,
+                        cx,
+                        crate::i18n::controls::SWITCH,
+                        move |app, window, cx| {
+                            app.act_here(Some(Action::Switch(target.clone())), window, cx);
+                        },
+                    ));
                 }
                 if !branch.is_current
                     && let Some(into) = into.clone()
@@ -145,7 +175,7 @@ impl Target {
                     menu = menu.item(item(
                         &owner,
                         cx,
-                        "Merge into current branch",
+                        review_text::MERGE_INTO_CURRENT_BRANCH,
                         move |app, window, cx| {
                             app.preview_merge(source.clone(), into.clone(), window, cx);
                         },
@@ -156,10 +186,13 @@ impl Target {
             Self::Commit(commit) => {
                 let target = commit.clone();
                 let mut menu = menu
-                    .item(item(&owner, cx, "Open commit", move |app, _, cx| {
-                        app.open_details(target.clone(), None, cx)
-                    }))
-                    .item(copy("Copy commit ID", commit.oid.clone()));
+                    .item(item(
+                        &owner,
+                        cx,
+                        review_text::OPEN_COMMIT,
+                        move |app, _, cx| app.open_details(target.clone(), None, cx),
+                    ))
+                    .item(copy(review_text::COPY_COMMIT_ID, commit.oid.clone()));
                 for reference in &commit.refs {
                     for filter in [
                         gitok_core::GraphFilter::Solo(reference.clone()),
@@ -177,15 +210,18 @@ impl Target {
             }
             Self::File(source, change) => {
                 let (origin, target) = (source.clone(), change.clone());
-                let mut menu = menu.item(item(&owner, cx, "Open diff", move |app, _, cx| {
-                    app.open_file(origin.clone(), target.clone(), cx)
-                }));
+                let mut menu = menu.item(item(
+                    &owner,
+                    cx,
+                    review_text::OPEN_DIFF,
+                    move |app, _, cx| app.open_file(origin.clone(), target.clone(), cx),
+                ));
                 if let Source::Area(area) = source {
                     let (area, target) = (*area, change.clone());
                     let label = match area {
-                        Area::Staged => "Unstage",
-                        Area::Unstaged => "Stage",
-                        Area::Conflicts => "Mark as resolved",
+                        Area::Staged => crate::i18n::navigation::UNSTAGE,
+                        Area::Unstaged => crate::i18n::navigation::STAGE,
+                        Area::Conflicts => crate::i18n::navigation::MARK_AS_RESOLVED,
                     };
                     menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
                         if app
@@ -197,7 +233,10 @@ impl Target {
                         }
                     }));
                 }
-                menu.item(copy("Copy file path", change.path.display().to_string()))
+                menu.item(copy(
+                    review_text::COPY_FILE_PATH,
+                    change.path.display().to_string(),
+                ))
             }
         }
     }

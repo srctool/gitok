@@ -1,5 +1,6 @@
 //! Tab Stashes: perubahan yang disisihkan di repo terpilih.
 
+use crate::i18n::workspace as workspace_text;
 use gitok_core::{RepoNode, RepoStatus, Stash};
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, IntoElement, ParentElement as _,
@@ -24,7 +25,7 @@ use crate::components::{self, blank, button, counted_button, hint, icon_button};
 pub(super) fn title(stash: &Stash) -> String {
     match &stash.message {
         Some(message) => message.clone(),
-        None => "No message".into(),
+        None => crate::i18n::operations::NO_MESSAGE.into(),
     }
 }
 
@@ -54,11 +55,11 @@ impl Gitok {
             None => format!("The stash from {} {}", stash.commit.day, stash.commit.time),
         };
         let question = Question {
-            title: "Delete this stash?".into(),
+            title: workspace_text::CONFIRM_DELETE_STASH.into(),
             description: format!(
                 "{name} and the changes in it will be deleted and cannot be brought back."
             ),
-            button: "Delete",
+            button: workspace_text::DELETE,
         };
         let action = Action::DropStash(stash.clone());
         self.confirm(question, repo, action, window, cx);
@@ -82,19 +83,20 @@ impl Gitok {
         let refusal = self.refusal_of(&repo.path, &self.new_stash(cx));
         let enabled = refusal.is_none();
         let count = rules::stashable(status);
-        let create = counted_button("create", "Stash changes", count, enabled, cx)
-            .when(enabled, |this| {
-                this.on_click(cx.listener(|this, _, window, cx| this.create_stash(window, cx)))
-            });
+        let create = counted_button(
+            "create",
+            crate::i18n::navigation::STASH_CHANGES,
+            count,
+            enabled,
+            cx,
+        )
+        .when(enabled, |this| {
+            this.on_click(cx.listener(|this, _, window, cx| this.create_stash(window, cx)))
+        });
         let blocked = self.refusal(&repo.path, Kind::Stash);
         let owner = cx.entity().downgrade();
         let list = if all.is_empty() {
-            blank(
-                "No stashes. Stashing sets your changes aside, so you can work on something else \
-                 and bring them back later.",
-                cx,
-            )
-            .into_any_element()
+            blank(workspace_text::EMPTY_STASHES, cx).into_any_element()
         } else {
             components::list(
                 "stashes",
@@ -108,14 +110,8 @@ impl Gitok {
             .child(
                 components::entry(
                     &self.stash_message,
-                    "Message for the new stash",
-                    hint(
-                        create,
-                        refusal.unwrap_or(
-                            "Set every change aside, including new files, and go back to the last \
-                             commit",
-                        ),
-                    ),
+                    workspace_text::MESSAGE_FOR_THE_NEW_STASH,
+                    hint(create, refusal.unwrap_or(workspace_text::STASH_HINT)),
                 )
                 .pb_2(),
             )
@@ -158,23 +154,27 @@ fn stash_buttons(
         .gap(px(6.))
         .child(restore(
             "pop",
-            "Pop",
-            "Bring these changes back and remove the stash",
+            workspace_text::POP,
+            workspace_text::POP_HINT,
             Action::PopStash,
         ))
         .child(restore(
             "apply",
-            "Apply",
-            "Bring these changes back and keep the stash",
+            workspace_text::APPLY,
+            workspace_text::APPLY_HINT,
             Action::ApplyStash,
         ))
         .child(
-            icon_button("drop", IconName::Trash, "Delete this stash", cx).on_click(
-                move |_, window, cx| {
-                    cx.stop_propagation();
-                    let _ = remover.update(cx, |this, cx| this.confirm_drop(&target, window, cx));
-                },
-            ),
+            icon_button(
+                "drop",
+                IconName::Trash,
+                workspace_text::DELETE_THIS_STASH,
+                cx,
+            )
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let _ = remover.update(cx, |this, cx| this.confirm_drop(&target, window, cx));
+            }),
         )
 }
 

@@ -3,6 +3,8 @@
 #[cfg(not(feature = "production"))]
 pub(super) mod fixture;
 use super::{Gitok, listing::Listing};
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
 use crate::{
     components::{button, choice},
     theme,
@@ -109,8 +111,8 @@ impl Item {
                 p.author,
                 p.source,
                 p.target,
-                if p.draft { "Draft · " } else { "" },
-                p.review.as_deref().unwrap_or("No decision"),
+                if p.draft { operations_text::DRAFT } else { "" },
+                p.review.as_deref().unwrap_or(operations_text::NO_DECISION),
                 p.checks.as_deref().unwrap_or("unknown")
             ),
             Self::Queue(q) => format!(
@@ -198,11 +200,7 @@ impl Gitok {
                     .ok()
                     .and_then(|all| all.into_iter().find(|r| matches_source(r, &source)));
                 let Some(remote) = remote else {
-                    app.notice = Some(
-                        "GitHub source unavailable. Select a source in Remotes."
-                            .to_string()
-                            .into(),
-                    );
+                    app.notice = Some(operations_text::NO_GITHUB_SOURCE.to_string().into());
                     cx.notify();
                     return;
                 };
@@ -234,11 +232,10 @@ impl Gitok {
         let owner = cx.entity();
         let view = cx.new(|cx: &mut Context<Panel>| {
             let search = cx.new(|cx| {
-                InputState::new(window, cx).placeholder("Search loaded titles or #number")
+                InputState::new(window, cx).placeholder(controls::SEARCH_TITLE_OR_NUMBER)
             });
-            let branch = cx.new(|cx| {
-                InputState::new(window, cx).placeholder("Target branch (default if empty)")
-            });
+            let branch =
+                cx.new(|cx| InputState::new(window, cx).placeholder(controls::TARGET_BRANCH_HINT));
             cx.observe(&search, |_, _, cx| cx.notify()).detach();
             cx.subscribe(&branch, |view, _, event, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
@@ -420,7 +417,7 @@ impl Panel {
                     }
                 }
                 self.next = page.next;
-                self.updated = jiff::Timestamp::now().strftime("%H:%M:%S UTC").to_string();
+                self.updated = crate::i18n::utc_time(jiff::Timestamp::now());
             }
             Data::Thread(d) => {
                 if let Some(old) = &mut self.thread {
@@ -459,12 +456,12 @@ impl Render for Panel {
                 "pull"
             };
             let url = format!("https://github.com/{}/{kind}/{n}", self.slug);
-            body = body.child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        button("back-hosting", "Back", true, cx).on_click(cx.listener(
-                            |view, _, _, cx| {
+            body =
+                body.child(
+                    h_flex()
+                        .gap_2()
+                        .child(button("back-hosting", controls::BACK, true, cx).on_click(
+                            cx.listener(|view, _, _, cx| {
                                 view.generation += 1;
                                 view.task = None;
                                 view.detail = None;
@@ -472,21 +469,25 @@ impl Render for Panel {
                                 view.diff = None;
                                 view.error = None;
                                 cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(format!("#{n} {title}")),
-                    )
-                    .child(
-                        button("open-on-github", "Open on GitHub", true, cx)
+                            }),
+                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(format!("#{n} {title}")),
+                        )
+                        .child(
+                            button(
+                                "open-on-github",
+                                crate::i18n::navigation::OPEN_ON_GITHUB,
+                                true,
+                                cx,
+                            )
                             .on_click(move |_, _, cx| cx.open_url(&url)),
-                    ),
-            );
+                        ),
+                );
             if *is_diff {
                 if let Some(diff) = &self.diff {
                     list = list
@@ -497,7 +498,7 @@ impl Render for Panel {
             } else if let Some(d) = &self.thread {
                 list = list
                     .child(div().pb_2().child(if d.body.is_empty() {
-                        "No description.".to_owned()
+                        operations_text::NO_DESCRIPTION.to_owned()
                     } else {
                         d.body.clone()
                     }))
@@ -517,9 +518,9 @@ impl Render for Panel {
         } else {
             let features = self.provider.capabilities();
             let tabs = [
-                (Tab::Issues, "Issues"),
+                (Tab::Issues, operations_text::ISSUES),
                 (Tab::Changes, features.changes),
-                (Tab::Queue, "Merge Queue"),
+                (Tab::Queue, operations_text::MERGE_QUEUE),
             ];
             let mut header = h_flex().gap_1();
             for (tab, label) in tabs {
@@ -538,10 +539,15 @@ impl Render for Panel {
             }
             body = body.child(
                 header.child(
-                    button("refresh-hosting", "Refresh", !busy && !self.stale, cx)
-                        .when(!busy && !self.stale, |btn| {
-                            btn.on_click(cx.listener(|view, _, _, cx| view.refresh(cx)))
-                        }),
+                    button(
+                        "refresh-hosting",
+                        crate::i18n::navigation::REFRESH,
+                        !busy && !self.stale,
+                        cx,
+                    )
+                    .when(!busy && !self.stale, |btn| {
+                        btn.on_click(cx.listener(|view, _, _, cx| view.refresh(cx)))
+                    }),
                 ),
             );
             let mut filters = h_flex().flex_wrap().gap_1();
@@ -551,13 +557,16 @@ impl Render for Panel {
                         .gap_2()
                         .child(div().flex_1().child(Input::new(&self.branch)))
                         .child(
-                            button("queue-branch", "Show branch", true, cx)
+                            button("queue-branch", controls::SHOW_BRANCH, true, cx)
                                 .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
                         ),
                 );
             } else {
                 if self.tab == Tab::Issues {
-                    for (closed, label) in [(false, "Open"), (true, "Closed")] {
+                    for (closed, label) in [
+                        (false, crate::i18n::controls::OPEN),
+                        (true, operations_text::CLOSED),
+                    ] {
                         filters = filters.child(choice(label, self.closed == closed, cx).on_click(
                             cx.listener(move |view, _, _, cx| {
                                 view.closed = closed;
@@ -567,14 +576,17 @@ impl Render for Panel {
                     }
                 }
                 let options: &[(Filter, &str)] = if self.tab == Tab::Issues {
-                    &[(Filter::All, "All"), (Filter::Mine, "Assigned to me")]
+                    &[
+                        (Filter::All, crate::i18n::controls::ALL),
+                        (Filter::Mine, operations_text::ASSIGNED_TO_ME),
+                    ]
                 } else {
                     &[
-                        (Filter::All, "All"),
-                        (Filter::Awaiting, "Awaiting review"),
-                        (Filter::Requested, "Review requested from me"),
-                        (Filter::Changes, "Changes requested"),
-                        (Filter::Pending, "Checks pending"),
+                        (Filter::All, crate::i18n::controls::ALL),
+                        (Filter::Awaiting, operations_text::AWAITING_REVIEW),
+                        (Filter::Requested, operations_text::REVIEW_REQUESTED_FROM_ME),
+                        (Filter::Changes, operations_text::CHANGES_REQUESTED),
+                        (Filter::Pending, operations_text::CHECKS_PENDING),
                     ]
                 };
                 for &(filter, label) in options {
@@ -622,21 +634,25 @@ impl Render for Panel {
                                         .child(row.facts()),
                                 ),
                         )
-                        .child(button(("host-view", i), "Details", !busy, cx).on_click(open(false)))
+                        .child(
+                            button(("host-view", i), operations_text::DETAILS, !busy, cx)
+                                .on_click(open(false)),
+                        )
                         .when(self.tab != Tab::Issues, |line| {
                             line.child(
-                                button(("host-diff", i), "Diff", !busy, cx).on_click(open(true)),
+                                button(("host-diff", i), crate::i18n::review::DIFF, !busy, cx)
+                                    .on_click(open(true)),
                             )
                         }),
                 );
             }
             if count == 0 && !busy && self.error.is_none() {
                 list = list.child(if self.account.is_none() {
-                    "Choose a branch and select Show branch."
+                    operations_text::QUEUE_BRANCH_HINT
                 } else if self.tab == Tab::Queue {
-                    "This merge queue is empty."
+                    operations_text::EMPTY_MERGE_QUEUE
                 } else {
-                    "No matches in the loaded items."
+                    operations_text::NO_LOADED_MATCHES
                 });
             }
             more = self.next.is_some();
@@ -650,10 +666,10 @@ impl Render for Panel {
             ));
         }
         if busy {
-            footer = footer.child("Loading…");
+            footer = footer.child(controls::LOADING);
         } else if more {
             footer = footer.child(
-                button("host-more", "Load more", true, cx)
+                button("host-more", controls::LOAD_MORE, true, cx)
                     .on_click(cx.listener(|view, _, _, cx| view.load(true, cx))),
             );
         }

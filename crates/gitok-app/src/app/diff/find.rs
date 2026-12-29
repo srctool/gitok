@@ -1,6 +1,7 @@
 //! Pencarian di baris yang benar-benar dimuat dari patch. Peta mini
 //! mengelompokkan baris agar jumlah elemen tetap kecil untuk patch besar.
 use super::*;
+use crate::i18n::controls;
 use gpui_kit::{
     Focusable as _, Subscription,
     component::{
@@ -80,7 +81,8 @@ impl Gitok {
             return;
         }
         let find = file.find.get_or_insert_with(|| {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in diff"));
+            let input =
+                cx.new(|cx| InputState::new(window, cx).placeholder(controls::FIND_IN_DIFF));
             let events = cx.subscribe_in(&input, window, |app, field, event, _, cx| {
                 let Some(file) = app.navigation.file_mut() else {
                     return;
@@ -156,19 +158,23 @@ impl Gitok {
                 if find.more { "+" } else { "" }
             ))
             .child(
-                components::button("prev-match", "Previous", count > 0, cx)
+                components::button("prev-match", controls::PREVIOUS, count > 0, cx)
                     .on_click(cx.listener(|app, _, _, cx| app.step_match(false, cx))),
             )
             .child(
-                components::button("next-match", "Next", count > 0, cx)
+                components::button("next-match", controls::NEXT, count > 0, cx)
                     .on_click(cx.listener(|app, _, _, cx| app.step_match(true, cx))),
             )
             .child(
-                icon_button("close-find", IconName::X, "Close search", cx).on_click(cx.listener(
-                    |app, _, window, cx| {
-                        app.close_find(window, cx);
-                    },
-                )),
+                icon_button(
+                    "close-find",
+                    IconName::X,
+                    crate::i18n::review::CLOSE_SEARCH,
+                    cx,
+                )
+                .on_click(cx.listener(|app, _, window, cx| {
+                    app.close_find(window, cx);
+                })),
             )
     }
 }

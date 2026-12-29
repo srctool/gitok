@@ -1,5 +1,6 @@
 //! Keluar dari aplikasi selagi masih ada yang dikerjakan.
 
+use crate::i18n::controls;
 use std::collections::BTreeMap;
 
 use gpui_kit::{
@@ -36,14 +37,14 @@ impl Gitok {
             let (opener, closer) = (owner.clone(), owner.clone());
             let running = owner.read_with(cx, |this, _| this.running());
             alert
-                .title("Gitok is still working")
+                .title(controls::STILL_WORKING)
                 .description(format!(
                     "{}\nGitok will quit when this is done.",
                     running.unwrap_or_default()
                 ))
                 .confirm()
-                .ok_text("Wait and quit")
-                .cancel_text("Keep Gitok open")
+                .ok_text(controls::WAIT_AND_QUIT)
+                .cancel_text(controls::KEEP_GITOK_OPEN)
                 .centered()
                 .on_cancel(move |_, _, cx| {
                     let _ = opener.update(cx, |this, cx| this.keep_open(cx));
@@ -104,7 +105,7 @@ impl Gitok {
         if !self.operations.is_closing() || self.closing_dialog.is_some() {
             return None;
         }
-        let stay = button("keep-open", "Keep Gitok open", true, cx)
+        let stay = button("keep-open", controls::KEEP_GITOK_OPEN, true, cx)
             .on_click(cx.listener(|this, _, _, cx| this.keep_open(cx)));
         Some(message_with(
             "closing",

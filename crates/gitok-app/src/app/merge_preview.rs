@@ -1,6 +1,8 @@
 //! Persetujuan berlaku untuk dua commit yang terlihat saat dialog dibuka.
 use super::{Gitok, queue::Action};
 use crate::components::{button, primary_button};
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
 use gitok_core::{BranchEntry, MergePreview};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -48,7 +50,7 @@ impl Gitok {
         });
         let content = view.clone();
         let id = window.open_dialog(cx, move |d, _, _| {
-            d.title("Merge preview")
+            d.title(controls::MERGE_PREVIEW)
                 .width(px(620.))
                 .centered()
                 .overlay_closable(false)
@@ -105,8 +107,7 @@ impl Review {
                     }
                     Ok(next) => {
                         if approve {
-                            let reason =
-                                "The merge changed. Review the new preview before merging.";
+                            let reason = operations_text::MERGE_STALE;
                             v.note = Some(reason.into());
                         }
                         v.preview = Some(next);
@@ -126,13 +127,11 @@ impl Render for Review {
             .gap_2()
             .text_sm()
             .child(format!("Merge {} into {}", self.source.name, self.into))
-            .child(
-                "Prediction uses committed versions only. Local edits may still prevent the merge.",
-            );
+            .child(controls::MERGE_PREVIEW_SCOPE);
         if let Some(note) = &self.note {
             body = body.child(note.clone());
         }
-        let mut label = "Merge";
+        let mut label = crate::i18n::preferences::MERGE;
         if let Some(p) = &self.preview {
             body = body.child(format!(
                 "{} at {}  →  {} at {}",
@@ -142,7 +141,7 @@ impl Render for Review {
                 &p.tips[0][..8]
             ));
             let summary = match (p.incoming, p.local) {
-                (0, _) => "Already merged. No incoming commits.".to_owned(),
+                (0, _) => operations_text::ALREADY_MERGED.to_owned(),
                 (incoming, 0) => format!("Fast-forward possible · {incoming} incoming"),
                 (incoming, local) => {
                     format!("Diverged histories · {incoming} incoming · {local} local")
@@ -155,8 +154,8 @@ impl Render for Review {
                 .overflow_y_scroll()
                 .gap_1();
             if p.has_conflicts {
-                label = "Merge and resolve";
-                body = body.child("Conflicts predicted. Use Resolve… in Changes after merging.");
+                label = operations_text::MERGE_AND_RESOLVE;
+                body = body.child(controls::MERGE_CONFLICTS);
                 list = list
                     .child(format!("Conflicting paths ({})", p.conflicts.len()))
                     .children(
@@ -165,7 +164,7 @@ impl Render for Review {
                             .map(|path| div().flex_none().child(path.display().to_string())),
                     );
             } else {
-                body = body.child("No conflicts predicted.");
+                body = body.child(controls::MERGE_CLEAN);
             }
             list = list
                 .child(format!(
@@ -181,7 +180,7 @@ impl Render for Review {
             body = body.child(list);
         }
         if !idle {
-            body = body.child("Checking both branches…");
+            body = body.child(controls::CHECKING_BOTH_BRANCHES);
         }
         let ready = idle && self.preview.is_some();
         body.child(
@@ -189,13 +188,14 @@ impl Render for Review {
                 .justify_end()
                 .gap_2()
                 .child(
-                    button("cancel-merge", "Cancel", true, cx)
+                    button("cancel-merge", crate::i18n::navigation::CANCEL, true, cx)
                         .on_click(cx.listener(|v, _, w, cx| v.close(w, cx))),
                 )
                 .child(
-                    button("refresh-merge", "Refresh", idle, cx).when(idle, |b| {
-                        b.on_click(cx.listener(|v, _, w, cx| v.check(false, w, cx)))
-                    }),
+                    button("refresh-merge", crate::i18n::navigation::REFRESH, idle, cx)
+                        .when(idle, |b| {
+                            b.on_click(cx.listener(|v, _, w, cx| v.check(false, w, cx)))
+                        }),
                 )
                 .child(
                     primary_button("approve-merge", label, ready, cx).when(ready, |b| {

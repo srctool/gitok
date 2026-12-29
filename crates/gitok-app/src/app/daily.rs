@@ -1,6 +1,8 @@
 //! Hanya teks yang terlihat dan disetujui yang dikirim ke agent.
 use super::{Gitok, repositories::short_path};
 use crate::components::{button, primary_button};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use gitok_core::{Agent, Cancel};
 use gpui_kit::{
     AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement,
@@ -69,7 +71,7 @@ impl Gitok {
         });
         let content = view.clone();
         let id = window.open_dialog(cx, move |d, _, _| {
-            d.title("Daily Summary")
+            d.title(crate::i18n::navigation::DAILY_SUMMARY)
                 .width(px(620.))
                 .centered()
                 .overlay_closable(false)
@@ -104,9 +106,9 @@ impl Daily {
         let cancel = self.cancel.clone();
         self.notice = Some(
             if rewrite {
-                "Waiting for agent…"
+                review_text::WAITING_FOR_AGENT
             } else {
-                "Reading local history…"
+                review_text::READING_LOCAL_HISTORY
             }
             .into(),
         );
@@ -153,7 +155,11 @@ impl Render for Daily {
         let mut actions = h_flex().gap_2().justify_end().child(
             button(
                 "close-daily",
-                if idle { "Close" } else { "Cancel" },
+                if idle {
+                    crate::i18n::preferences::CLOSE
+                } else {
+                    crate::i18n::navigation::CANCEL
+                },
                 true,
                 cx,
             )
@@ -162,7 +168,7 @@ impl Render for Daily {
         if self.ready {
             body = body.child(
                 Textarea::new(&self.draft)
-                    .aria_label("Standup Markdown")
+                    .aria_label(controls::STANDUP_MARKDOWN)
                     .disabled(!idle),
             );
             if let Some((agent, _)) = &self.agent {
@@ -174,22 +180,24 @@ impl Render for Daily {
                         }),
                 );
             } else {
-                body = body.child(
-                    "Local draft. Choose an agent in Settings to enable optional rewriting.",
-                );
+                body = body.child(controls::DAILY_DRAFT_HELP);
             }
             actions = actions.child(
-                primary_button("copy-daily", "Copy Markdown", idle, cx).when(idle, |b| {
+                primary_button("copy-daily", controls::COPY_MARKDOWN, idle, cx).when(idle, |b| {
                     b.on_click(cx.listener(|v, _, _, cx| {
                         cx.write_to_clipboard(v.markdown(cx));
-                        v.notice = Some("Markdown copied".into());
+                        v.notice = Some(review_text::MARKDOWN_COPIED.into());
                         cx.notify();
                     }))
                 }),
             );
         } else {
             let rows = self.repos.iter().enumerate().map(|(ix, (path, selected))| {
-                let label = if *selected { "Selected" } else { "Select" };
+                let label = if *selected {
+                    review_text::SELECTED
+                } else {
+                    review_text::SELECT
+                };
                 h_flex()
                     .flex_none()
                     .gap_2()
@@ -205,11 +213,17 @@ impl Render for Daily {
                     )
                     .child(div().flex_1().child(short_path(path)))
             });
-            body=body.child("Read today's commits on the current branch matching your Git author email, plus counts of local changes. No file contents, diffs or agent calls.")
-                .child(v_flex().id("daily-repos").gap_2().max_h(px(280.)).overflow_y_scroll().children(rows));
+            body = body.child(controls::DAILY_SUMMARY_SCOPE).child(
+                v_flex()
+                    .id("daily-repos")
+                    .gap_2()
+                    .max_h(px(280.))
+                    .overflow_y_scroll()
+                    .children(rows),
+            );
             let enabled = idle && self.repos.iter().any(|(_, yes)| *yes);
             actions = actions.child(
-                primary_button("daily-local", "Create local draft", enabled, cx)
+                primary_button("daily-local", controls::CREATE_LOCAL_DRAFT, enabled, cx)
                     .when(enabled, |b| {
                         b.on_click(cx.listener(|v, _, w, cx| v.start(w, cx)))
                     }),

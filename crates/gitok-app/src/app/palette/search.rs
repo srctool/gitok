@@ -110,12 +110,12 @@ impl Palette {
                         file.path.display().to_string(),
                         Choice::HistoryFile(file.path.clone()),
                     )
-                    .detail("File history");
+                    .detail(crate::i18n::navigation::FILE_HISTORY);
                 }
                 let detail = match file.area {
-                    Some(Area::Conflicts) => "Conflict",
-                    Some(Area::Staged) => "Staged",
-                    Some(Area::Unstaged) => "Changes",
+                    Some(Area::Conflicts) => crate::i18n::review::CONFLICT,
+                    Some(Area::Staged) => crate::i18n::navigation::STAGED,
+                    Some(Area::Unstaged) => crate::i18n::navigation::CHANGES,
                     None => programs::SHOW_FILES,
                 };
                 Entry::new(
@@ -177,7 +177,7 @@ impl Gitok {
             .find(|change| change.path == path)
         else {
             self.notice = Some(
-                "This file has changed. Search again to see its current version."
+                crate::i18n::operations::SEARCH_FILE_CHANGED
                     .to_owned()
                     .into(),
             );

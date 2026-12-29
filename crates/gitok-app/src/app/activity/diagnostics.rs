@@ -1,6 +1,7 @@
 //! Laporan hanya memuat bidang yang aman. Jangan serialisasi Event secara utuh:
 //! step, misalnya, dapat berisi nama branch milik pengguna.
 use super::{ActivityView, Event, button};
+use crate::i18n::activity as text;
 use gpui_kit::{
     AppContext as _, ClipboardItem, Context, Div, SharedString, Stateful,
     StatefulInteractiveElement as _,
@@ -21,7 +22,7 @@ impl Report {
             .iter()
             .map(|event| {
                 serde_json::json!({
-                    "time": event.time,
+                    "time": event.time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
                     "operation": event.operation,
                     "duration_ms": event.duration_ms,
                     "result": event.result,
@@ -49,16 +50,16 @@ impl Report {
 
 impl ActivityView {
     pub(super) fn export_buttons(&self, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {
-        let copy = button("copy-diagnostics", "Copy JSON", true, cx).on_click(cx.listener(
+        let copy = button("copy-diagnostics", text::COPY_JSON, true, cx).on_click(cx.listener(
             |view, _, _, cx| {
                 if let Some(report) = &view.report {
                     cx.write_to_clipboard(report.clipboard());
-                    view.feedback = Some("Copied the previewed JSON.".into());
+                    view.feedback = Some(text::COPIED.into());
                     cx.notify();
                 }
             },
         ));
-        let save = button("export-diagnostics", "Save JSON…", true, cx).on_click(cx.listener(
+        let save = button("export-diagnostics", text::SAVE_JSON, true, cx).on_click(cx.listener(
             |view, _, _, cx| {
                 let Some(report) = view.report.clone() else {
                     return;
@@ -69,15 +70,15 @@ impl ActivityView {
                     let message = match choice.await {
                         Ok(Ok(Some(path))) => {
                             match cx.background_spawn(async move { report.save(&path) }).await {
-                                Ok(()) => "Saved the previewed JSON.".to_owned(),
+                                Ok(()) => text::SAVED.to_owned(),
                                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                                    "File already exists. Choose a new name.".to_owned()
+                                    text::FILE_EXISTS.to_owned()
                                 }
-                                Err(e) => format!("Could not save diagnostics. {e}"),
+                                Err(e) => text::save_error(e),
                             }
                         }
                         Ok(Ok(None)) | Err(_) => return,
-                        Ok(Err(e)) => format!("Could not choose a file. {e}"),
+                        Ok(Err(e)) => text::choose_error(e),
                     };
                     let _ = this.update(cx, |view, cx| {
                         if view.report.is_some() {

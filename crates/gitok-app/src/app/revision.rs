@@ -1,5 +1,7 @@
 //! Konfirmasi amend dan undo. Pesan di sini terpisah dari draf commit baru.
 
+use crate::i18n::controls;
+use crate::i18n::workspace as workspace_text;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -44,15 +46,15 @@ impl Edit {
 
     pub(super) fn title(self) -> &'static str {
         match self {
-            Self::Amend => "Amend last commit",
-            Self::Undo => "Undo last commit",
+            Self::Amend => workspace_text::AMEND_LAST_COMMIT,
+            Self::Undo => workspace_text::UNDO_LAST_COMMIT,
         }
     }
 
     fn label(self) -> &'static str {
         match self {
-            Self::Amend => "Amend",
-            Self::Undo => "Undo last commit",
+            Self::Amend => workspace_text::AMEND,
+            Self::Undo => workspace_text::UNDO_LAST_COMMIT,
         }
     }
 }
@@ -92,20 +94,23 @@ impl Gitok {
         let blocked = self.refusal(&repo.path, Kind::Rewrite);
         Some(h_flex().gap_1().children(Edit::ALL.map(|edit| {
             let oid = oid.to_owned();
-            let item = button(edit.title(), edit.label(), blocked.is_none(), cx).when(
+            let item = button(
+                ("revision", edit as usize),
+                edit.label(),
                 blocked.is_none(),
-                |item| {
-                    item.on_click(cx.listener(move |this, _, window, cx| {
-                        if this
-                            .navigation
-                            .repo()
-                            .is_some_and(|repo| this.reviewing(repo, &oid))
-                        {
-                            this.review(edit, window, cx);
-                        }
-                    }))
-                },
-            );
+                cx,
+            )
+            .when(blocked.is_none(), |item| {
+                item.on_click(cx.listener(move |this, _, window, cx| {
+                    if this
+                        .navigation
+                        .repo()
+                        .is_some_and(|repo| this.reviewing(repo, &oid))
+                    {
+                        this.review(edit, window, cx);
+                    }
+                }))
+            });
             hint(item, blocked.unwrap_or(edit.title()))
         })))
     }
@@ -153,9 +158,7 @@ impl Gitok {
                 let _ = view.update_in(cx, |view, window, cx| {
                     match result {
                         Ok(revision) if local_only && revision.published() => {
-                            view.problem = Some(
-                                "This commit is already published. Activity cannot undo it.".into(),
-                            );
+                            view.problem = Some(workspace_text::PUBLISHED_COMMIT.into());
                         }
                         Ok(revision) => {
                             if edit == Edit::Amend {
@@ -240,13 +243,13 @@ impl Review {
 
     fn blocked(&self, revision: &Revision, cx: &App) -> Option<&'static str> {
         if self.submitted {
-            return Some("Updating the last commit…");
+            return Some(workspace_text::UPDATING_THE_LAST_COMMIT);
         }
         if self.edit == Edit::Undo && !revision.can_undo() {
-            return Some("Switch to a branch before undoing an initial commit.");
+            return Some(workspace_text::UNDO_INITIAL_DETACHED);
         }
         if self.edit == Edit::Amend && self.message.read(cx).value().trim().is_empty() {
-            return Some("Write a commit message first.");
+            return Some(workspace_text::MESSAGE_REQUIRED);
         }
         self.owner
             .read_with(cx, |app, _| {
@@ -255,11 +258,11 @@ impl Review {
                     .and_then(|repo| repo.status())
                     .and_then(|status| status.branch.oid.as_deref());
                 if current != Some(revision.oid()) || app.is_covered() {
-                    return Some("The selection changed. Open the last commit again.");
+                    return Some(workspace_text::REVISION_CHANGED);
                 }
                 app.refusal(&self.repo, Kind::Rewrite)
             })
-            .unwrap_or(Some("Repository unavailable"))
+            .unwrap_or(Some(crate::i18n::review::REPOSITORY_UNAVAILABLE))
     }
 
     pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -283,10 +286,10 @@ impl Review {
 
     fn explanation(&self, revision: &Revision) -> String {
         if self.edit == Edit::Amend {
-            return "Replace this commit with the message below and all staged changes. Unstaged edits stay out.".into();
+            return workspace_text::AMEND_DESCRIPTION.into();
         }
         let target = match revision.parents() {
-            [] => "This branch will have no commits.".to_owned(),
+            [] => workspace_text::EMPTY_BRANCH_WARNING.to_owned(),
             [parent] => format!("Move back to {}.", &parent[..7]),
             [parent, ..] => format!(
                 "Undo this merge back to its first parent {}. A new commit will not recreate the merge.",
@@ -306,8 +309,8 @@ impl Review {
         };
         let total = revision.changes().len();
         let label = match self.edit {
-            Edit::Amend => "Amended commit",
-            Edit::Undo => "Staged after undo",
+            Edit::Amend => workspace_text::AMENDED_COMMIT,
+            Edit::Undo => workspace_text::STAGED_AFTER_UNDO,
         };
         let offset = if staged == 0 { 0 } else { staged + 1 };
         let count = offset + 1 + total;
@@ -361,9 +364,9 @@ impl Render for Review {
             let title = format!("{} · {} · {subject}", &revision.oid()[..7], self.branch);
             let path = short_path(&self.repo);
             let remote = if revision.published() {
-                "Published commit. A remote branch contains it. Rewriting local history can disrupt collaborators. The remote will stay unchanged."
+                workspace_text::PUBLISHED_WARNING
             } else {
-                "Remote branches are checked locally. Fetch first if their status may be out of date."
+                workspace_text::REMOTE_CHECK_HINT
             };
             body = body
                 .child(hint(
@@ -383,7 +386,7 @@ impl Render for Review {
                 .when(self.edit == Edit::Amend, |body| {
                     body.child(
                         Textarea::new(&self.message)
-                            .aria_label("Amended commit message")
+                            .aria_label(controls::AMENDED_COMMIT_MESSAGE)
                             .text_sm()
                             .disabled(self.submitted),
                     )
@@ -401,7 +404,7 @@ impl Render for Review {
                 )
                 .children(blocked.map(|reason| div().text_size(theme::MEDIUM).child(reason)));
         } else if self.problem.is_none() {
-            body = body.child("Reading the last commit…");
+            body = body.child(controls::READING_THE_LAST_COMMIT);
         }
         body.children(self.problem.as_ref().map(|error| {
             div()
@@ -418,7 +421,11 @@ impl Render for Review {
                 .child(
                     button(
                         "cancel-review",
-                        if self.submitted { "Close" } else { "Cancel" },
+                        if self.submitted {
+                            crate::i18n::preferences::CLOSE
+                        } else {
+                            crate::i18n::navigation::CANCEL
+                        },
                         true,
                         cx,
                     )

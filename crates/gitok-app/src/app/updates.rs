@@ -1,5 +1,6 @@
 //! Cek berkala untuk tag `vX.Y.Z` yang lebih baru dari versi terpasang.
 
+use crate::i18n::controls;
 use std::time::Duration;
 
 use gitok_core::update::{self, Version};
@@ -93,7 +94,7 @@ pub(super) fn marker(version: Version, cx: &mut Context<Gitok>) -> impl IntoElem
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child("Update available"),
+                    .child(controls::UPDATE_AVAILABLE),
             )
             .child(
                 div()
@@ -102,6 +103,6 @@ pub(super) fn marker(version: Version, cx: &mut Context<Gitok>) -> impl IntoElem
                     .child(format!("v{version}")),
             )
             .on_click(move |_, _, cx| cx.open_url(&version.release_url())),
-        "Open the release page",
+        crate::i18n::workspace::OPEN_THE_RELEASE_PAGE,
     )
 }

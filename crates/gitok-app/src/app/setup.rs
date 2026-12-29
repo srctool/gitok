@@ -1,6 +1,8 @@
 //! Clone dan init dari Projects. Sebelum Git berhasil, tujuan belum menjadi
 //! proyek aktif dan belum boleh masuk daftar proyek terakhir.
 
+use crate::i18n::controls;
+use crate::i18n::workspace as workspace_text;
 use std::path::{Path, PathBuf};
 
 use gitok_core::GitError;
@@ -39,8 +41,8 @@ pub(super) enum Mode {
 impl Mode {
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Clone => "Clone",
-            Self::Init => "Initialize",
+            Self::Clone => workspace_text::CLONE,
+            Self::Init => crate::i18n::navigation::INITIALIZE,
         }
     }
 }
@@ -66,8 +68,8 @@ impl Gitok {
             cx.observe(&owner, |_, _, cx| cx.notify()).detach();
             let url =
                 cx.new(|cx| InputState::new(window, cx).placeholder("https://host/owner/repo.git"));
-            let name = cx
-                .new(|cx| InputState::new(window, cx).placeholder("New subfolder name (optional)"));
+            let name =
+                cx.new(|cx| InputState::new(window, cx).placeholder(controls::OPTIONAL_SUBFOLDER));
             for input in [&url, &name] {
                 cx.subscribe_in(input, window, |this, _, event, window, cx| match event {
                     InputEvent::PressEnter { .. } => this.submit(window, cx),
@@ -165,14 +167,17 @@ fn destination(folder: &Path, name: &str) -> Result<PathBuf, &'static str> {
         || matches!(name, "." | "..")
         || name.eq_ignore_ascii_case(".git")
     {
-        return Err("Enter a single subfolder name");
+        return Err(workspace_text::SUBFOLDER_HINT);
     }
     Ok(folder.join(name))
 }
 
 impl Setup {
     fn clone_destination(&self, cx: &App) -> Result<PathBuf, &'static str> {
-        let folder = self.folder.as_deref().ok_or("Choose a folder first")?;
+        let folder = self
+            .folder
+            .as_deref()
+            .ok_or(workspace_text::CHOOSE_A_FOLDER_FIRST)?;
         destination(folder, &typed(&self.name, cx))
     }
 
@@ -184,7 +189,7 @@ impl Setup {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Choose".into()),
+            prompt: Some(workspace_text::CHOOSE.into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(result) = choice.await else { return };
@@ -207,13 +212,16 @@ impl Setup {
     }
 
     fn request(&self, cx: &App) -> Result<(PathBuf, Action), &'static str> {
-        let folder = self.folder.as_ref().ok_or("Choose a folder first")?;
+        let folder = self
+            .folder
+            .as_ref()
+            .ok_or(workspace_text::CHOOSE_A_FOLDER_FIRST)?;
         let (path, action) = match self.mode {
             Mode::Init => (folder.clone(), Action::Init),
             Mode::Clone => {
                 let url = typed(&self.url, cx);
                 if url.is_empty() {
-                    return Err("Enter a repository URL first");
+                    return Err(workspace_text::URL_REQUIRED);
                 }
                 (self.clone_destination(cx)?, Action::Clone(url))
             }
@@ -221,7 +229,7 @@ impl Setup {
         let refusal = self
             .owner
             .read_with(cx, |app, _| app.operations.refusal(&path, Kind::Create))
-            .map_err(|_| "Window closed")?;
+            .map_err(|_| workspace_text::WINDOW_CLOSED)?;
         if let Some(reason) = refusal {
             return Err(reason);
         }
@@ -246,7 +254,7 @@ impl Setup {
             .read_with(cx, |app, _| app.git_ready())
             .unwrap_or(false)
         {
-            self.problem = Some("Check Git before continuing.".into());
+            self.problem = Some(workspace_text::CHECK_GIT_FIRST.into());
             cx.notify();
             return;
         }
@@ -268,29 +276,28 @@ impl Render for Setup {
             .folder
             .as_ref()
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "No folder selected".to_owned());
-        let choose = button("destination", "Choose folder…", !busy, cx).when(!busy, |item| {
-            item.on_click(cx.listener(|this, _, window, cx| this.choose(window, cx)))
-        });
+            .unwrap_or_else(|| workspace_text::NO_FOLDER_SELECTED.to_owned());
+        let choose = button("destination", controls::CHOOSE_FOLDER, !busy, cx)
+            .when(!busy, |item| {
+                item.on_click(cx.listener(|this, _, window, cx| this.choose(window, cx)))
+            });
         let help = match self.mode {
             Mode::Clone => match self.clone_destination(cx) {
                 Ok(path) => format!("Clone into {}", path.display()),
-                Err(_) => "Choose an empty folder or name a new subfolder inside it.".to_owned(),
+                Err(_) => workspace_text::EMPTY_FOLDER_HINT.to_owned(),
             },
-            Mode::Init => {
-                "Create a Git repository in the selected folder. Existing files stay in place. Nothing will be staged or committed.".to_owned()
-            }
+            Mode::Init => workspace_text::CREATE_REPOSITORY_HINT.to_owned(),
         };
         let mut form = v_flex()
             .gap_3()
             .text_sm()
             .when(self.mode == Mode::Clone, |form| {
                 form.child(
-                    v_flex().gap_1().child("Repository URL").child(
+                    v_flex().gap_1().child(controls::REPOSITORY_URL).child(
                         Input::new(&self.url)
                             .disabled(busy)
                             .text_sm()
-                            .aria_label("Repository URL"),
+                            .aria_label(controls::REPOSITORY_URL),
                     ),
                 )
             })
@@ -308,9 +315,8 @@ impl Render for Setup {
                 let url = typed(&self.url, cx);
                 let suggestion = suggested_name(&url).map(str::to_owned);
                 let enabled = !busy && suggestion.is_some();
-                let use_name = button("use-repo-name", "Use repo name", enabled, cx).when_some(
-                    suggestion.filter(|_| !busy),
-                    |item, name| {
+                let use_name = button("use-repo-name", controls::USE_REPO_NAME, enabled, cx)
+                    .when_some(suggestion.filter(|_| !busy), |item, name| {
                         hint(item, name.clone()).on_click(cx.listener(
                             move |this, _, window, cx| {
                                 this.name.update(cx, |input, cx| {
@@ -318,8 +324,7 @@ impl Render for Setup {
                                 });
                             },
                         ))
-                    },
-                );
+                    });
                 form.child(
                     h_flex()
                         .gap_2()
@@ -328,7 +333,7 @@ impl Render for Setup {
                                 Input::new(&self.name)
                                     .disabled(busy)
                                     .text_sm()
-                                    .aria_label("New subfolder name"),
+                                    .aria_label(controls::NEW_SUBFOLDER_NAME),
                             ),
                         )
                         .child(use_name),
@@ -361,17 +366,18 @@ impl Render for Setup {
                 .ok()
                 .flatten();
             let (progress, can_cancel) = job.unwrap_or_default();
-            form =
-                form.child(h_flex().gap_2().child(progress).when(can_cancel, |row| {
-                    row.child(button("cancel-clone", "Cancel clone", true, cx).on_click(
-                        cx.listener(move |this, _, _, cx| {
+            form = form.child(h_flex().gap_2().child(progress).when(can_cancel, |row| {
+                row.child(
+                    button("cancel-clone", controls::CANCEL_CLONE, true, cx).on_click(cx.listener(
+                        move |this, _, _, cx| {
                             let _ = this.owner.update(cx, |app, cx| {
                                 app.operations.cancel(&path);
                                 cx.notify();
                             });
-                        }),
-                    ))
-                }));
+                        },
+                    )),
+                )
+            }));
         } else {
             let refusal = self.request(cx).err();
             let submit = primary_button("create-project", self.mode.label(), refusal.is_none(), cx)
@@ -380,7 +386,7 @@ impl Render for Setup {
                 });
             form = form.child(h_flex().justify_end().child(hint(
                 submit,
-                refusal.unwrap_or("Open the repository when ready"),
+                refusal.unwrap_or(workspace_text::OPEN_THE_REPOSITORY_WHEN_READY),
             )));
         }
         form

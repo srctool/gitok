@@ -6,6 +6,8 @@ use super::{
     queue::{Job, Kind},
     repositories::short_path,
 };
+use crate::i18n::controls;
+use crate::i18n::workspace as workspace_text;
 use crate::{
     components::{button, choice, primary_button},
     theme,
@@ -35,6 +37,27 @@ enum Phase {
     Finished,
 }
 
+#[derive(Clone)]
+enum TargetResult {
+    NotSelected,
+    Waiting,
+    Skipped,
+    Done,
+    Stopped(String),
+}
+
+impl TargetResult {
+    fn label(&self) -> String {
+        match self {
+            Self::NotSelected => workspace_text::NOT_SELECTED.into(),
+            Self::Waiting => workspace_text::WAITING.into(),
+            Self::Skipped => workspace_text::SKIPPED.into(),
+            Self::Done => workspace_text::DONE.into(),
+            Self::Stopped(error) => workspace_text::stopped(error),
+        }
+    }
+}
+
 pub(super) struct Targets {
     owner: WeakEntity<Gitok>,
     dialog: Option<DialogId>,
@@ -43,7 +66,7 @@ pub(super) struct Targets {
     targets: Vec<Target>,
     selected: Vec<bool>,
     groups: Vec<(String, Vec<usize>)>,
-    results: Vec<String>,
+    results: Vec<TargetResult>,
     phase: Phase,
     error: Option<String>,
 }
@@ -88,7 +111,7 @@ impl Gitok {
             || self.operations.is_closing()
             || self.batch_targets(batch) != reviewed
         {
-            return Err("Targets changed. Close this window and review again.".into());
+            return Err(workspace_text::TARGETS_CHANGED.into());
         }
         let targets = reviewed
             .iter()
@@ -112,9 +135,9 @@ impl Gitok {
                 }
                 self.operations.start_fetch_all(list)
             }
-            Batch::Compose => return Err("Choose Fetch or Push.".into()),
+            Batch::Compose => return Err(workspace_text::BATCH_ACTION_REQUIRED.into()),
         };
-        let (repo, action) = next.ok_or("Another batch is running.")?;
+        let (repo, action) = next.ok_or(workspace_text::BATCH_BUSY)?;
         self.clear_news();
         self.forget_batch_failure(project, batch);
         let lane = self.operations.enqueue(Job::batch(project, repo, action));
@@ -181,7 +204,7 @@ impl Gitok {
                 .iter()
                 .map(|t| selected.is_none_or(|paths| paths.contains(&t.repo)))
                 .collect(),
-            results: vec![String::new(); targets.len()],
+            results: vec![TargetResult::NotSelected; targets.len()],
             phase: Phase::Review,
             error: None,
             groups,
@@ -193,9 +216,9 @@ impl Gitok {
             let idle = content.read(cx).phase != Phase::Running;
             dialog
                 .title(if batch == Batch::Push {
-                    "Review Push"
+                    workspace_text::REVIEW_PUSH
                 } else {
-                    "Review Fetch"
+                    workspace_text::REVIEW_FETCH
                 })
                 .centered()
                 .width(px(600.))
@@ -230,15 +253,13 @@ impl Gitok {
                 return;
             }
             if let Some(ix) = view.targets.iter().position(|t| t.repo == job.repo) {
-                view.results[ix] = error
-                    .map(|e| format!("Stopped · {e}"))
-                    .unwrap_or_else(|| "Done".into());
+                view.results[ix] = error.map_or(TargetResult::Done, TargetResult::Stopped);
             }
             if !more {
                 view.phase = Phase::Finished;
                 for result in &mut view.results {
-                    if result == "Waiting" {
-                        *result = "Skipped".into();
+                    if matches!(result, TargetResult::Waiting) {
+                        *result = TargetResult::Skipped;
                     }
                 }
             }
@@ -281,7 +302,11 @@ impl Targets {
                 self.phase = Phase::Running;
                 self.error = None;
                 for (selected, result) in self.selected.iter().zip(&mut self.results) {
-                    *result = if *selected { "Waiting" } else { "Not selected" }.into();
+                    *result = if *selected {
+                        TargetResult::Waiting
+                    } else {
+                        TargetResult::NotSelected
+                    };
                 }
             }
             Ok(Err(reason)) => self.error = Some(reason),
@@ -300,7 +325,7 @@ impl Targets {
 
     #[cfg(not(feature = "production"))]
     pub(super) fn report(&self) -> Vec<String> {
-        self.results.clone()
+        self.results.iter().map(TargetResult::label).collect()
     }
 }
 
@@ -310,24 +335,23 @@ impl Render for Targets {
         let count = self.selected.iter().filter(|&&yes| yes).count();
         let mut body = v_flex().gap_2().text_sm();
         if review {
-            body = body
-                .child("Select repositories. The batch stops on the first failure.")
-                .child(
+            body =
+                body.child(controls::BATCH_STOP_HINT).child(
                     h_flex()
                         .gap_1()
                         .flex_wrap()
-                        .child(button("all-targets", "All", true, cx).on_click(cx.listener(
-                            |this, _, _, cx| {
+                        .child(button("all-targets", controls::ALL, true, cx).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.selected.fill(true);
                                 cx.notify();
-                            },
-                        )))
-                        .child(button("no-targets", "None", true, cx).on_click(cx.listener(
-                            |this, _, _, cx| {
+                            }),
+                        ))
+                        .child(button("no-targets", controls::NONE, true, cx).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.selected.fill(false);
                                 cx.notify();
-                            },
-                        )))
+                            }),
+                        ))
                         .children(self.groups.iter().enumerate().map(|(i, (name, _))| {
                             button(("target-group", i), name.clone(), true, cx).on_click(
                                 cx.listener(move |this, _, _, cx| this.select_group(i, cx)),
@@ -379,7 +403,7 @@ impl Render for Targets {
                             .children(target.warning.clone())
                             .when(!review, |row| {
                                 row.child(
-                                    div().text_size(theme::SMALL).child(self.results[i].clone()),
+                                    div().text_size(theme::SMALL).child(self.results[i].label()),
                                 )
                             }),
                     )
@@ -387,30 +411,28 @@ impl Render for Targets {
         );
         let mut footer = h_flex().gap_2().justify_end();
         if self.phase == Phase::Running {
-            footer = footer.child(
-                button("stop-selected", "Stop", true, cx).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        let _ = this.owner.update(cx, |app, cx| {
-                            if this.batch == Batch::Push {
-                                app.operations.stop_push_all()
-                            } else {
-                                app.operations.stop_fetch_all()
-                            }
-                            cx.notify();
-                        });
-                    },
-                )),
-            );
+            footer = footer.child(button("stop-selected", controls::STOP, true, cx).on_click(
+                cx.listener(|this, _, _, cx| {
+                    let _ = this.owner.update(cx, |app, cx| {
+                        if this.batch == Batch::Push {
+                            app.operations.stop_push_all()
+                        } else {
+                            app.operations.stop_fetch_all()
+                        }
+                        cx.notify();
+                    });
+                }),
+            ));
         } else {
             footer = footer.child(
-                button("close-selected", "Close", true, cx)
+                button("close-selected", crate::i18n::preferences::CLOSE, true, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
             );
             if review {
                 let action = if self.batch == Batch::Push {
-                    "Push"
+                    crate::i18n::navigation::PUSH
                 } else {
-                    "Fetch"
+                    crate::i18n::navigation::FETCH
                 };
                 footer = footer.child(
                     primary_button(

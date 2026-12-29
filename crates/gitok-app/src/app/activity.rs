@@ -5,6 +5,7 @@ use super::{
     navigation::Page,
     queue::{Action, Job, Outcome},
 };
+use crate::i18n::activity as text;
 use crate::{
     components::{button, choice},
     theme,
@@ -40,7 +41,7 @@ pub(super) struct Activity(VecDeque<Event>);
 #[derive(Clone)]
 struct Event {
     repo: PathBuf,
-    time: String,
+    time: jiff::Timestamp,
     expires: Instant,
     operation: &'static str,
     duration_ms: u128,
@@ -101,9 +102,7 @@ impl Activity {
             operation: job.action.name(),
             duration_ms: job.elapsed().as_millis(),
             expires: Instant::now() + RETENTION,
-            time: jiff::Timestamp::now()
-                .strftime("%Y-%m-%d %H:%M:%S UTC")
-                .to_string(),
+            time: jiff::Timestamp::now(),
             branch: branch.unwrap_or_else(|| "Unknown branch".into()),
             step,
             result: state,
@@ -256,7 +255,7 @@ impl Gitok {
         let content = view.clone();
         let id = window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title("Activity and Recovery")
+                .title(crate::i18n::navigation::ACTIVITY_AND_RECOVERY)
                 .centered()
                 .width(px(665.))
                 .child(content.clone())
@@ -303,7 +302,7 @@ impl Gitok {
         let opened = self.navigation.tab().commit.as_ref()?;
         let oid = opened.commit.oid.clone();
         let default = format!("recovered-{}", opened.commit.short_oid());
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("New branch name"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(text::NEW_BRANCH_NAME));
         name.update(cx, |state, cx| state.set_value(default, window, cx));
         let field = name.clone();
         let owner = cx.entity().downgrade();
@@ -313,20 +312,26 @@ impl Gitok {
             let path = repo.clone();
             let hash = oid.clone();
             let input = field.clone();
-            let description = format!(
-                "Create a new branch at {oid}. Your current branch, staged changes and working files will stay in place."
-            );
+            let description = text::recovery_description(&oid);
             dialog
-                .title("Create recovery branch")
+                .title(text::CREATE_RECOVERY_BRANCH)
                 .centered()
                 .width(px(490.))
                 .child(description)
                 .child(Input::new(&field))
-                .child(button("make-recovery", "Create branch", true, cx).on_click(move |_, window, cx| {
-                    let _ = owner.update(cx, |app, cx| {
-                        app.recover(&path,&hash,&input,window,cx);
-                    });
-                }))
+                .child(
+                    button(
+                        "make-recovery",
+                        crate::i18n::navigation::CREATE_BRANCH,
+                        true,
+                        cx,
+                    )
+                    .on_click(move |_, window, cx| {
+                        let _ = owner.update(cx, |app, cx| {
+                            app.recover(&path, &hash, &input, window, cx);
+                        });
+                    }),
+                )
         });
         Some(name)
     }
@@ -382,7 +387,7 @@ impl Render for ActivityView {
             let target = commit.clone();
             button(
                 ("preview-reflog", i),
-                format!("View {}", commit.short_oid()),
+                text::view_commit(commit.short_oid()),
                 true,
                 cx,
             )
@@ -394,9 +399,9 @@ impl Render for ActivityView {
             list = list.child(report.text.clone());
         } else if self.history {
             list = match &self.log {
-                None => list.child("Reading local reflog…"),
+                None => list.child(text::READING_REFLOG),
                 Some(Err(e)) => list.child(e.to_string()),
-                Some(Ok(entries)) if entries.is_empty() => list.child("No local reflog entries."),
+                Some(Ok(entries)) if entries.is_empty() => list.child(text::EMPTY_REFLOG),
                 Some(Ok(entries)) => {
                     list.children(entries.iter().enumerate().map(|(i, entry)| {
                         h_flex()
@@ -417,7 +422,7 @@ impl Render for ActivityView {
                 }
             };
         } else if self.events.is_empty() {
-            list = list.child("No Gitok operations for this repository in this window yet.");
+            list = list.child(text::EMPTY_WINDOW);
         } else {
             list = list.children(self.events.iter().enumerate().map(|(i, event)| {
                 h_flex()
@@ -434,23 +439,21 @@ impl Render for ActivityView {
                             )
                             .child(div().truncate().text_size(theme::TINY).child(format!(
                                 "{} · {} ms · {}",
-                                event.time, event.duration_ms, event.branch
+                                crate::i18n::utc_date_time(event.time),
+                                event.duration_ms,
+                                event.branch
                             ))),
                     )
                     .children(event.deleted.as_ref().map(|commit| preview(i, commit)))
                     .children(self.undo.as_ref().filter(|_| i == 0).map(|oid| {
-                        button(
-                            "review-undo",
-                            format!("Review undo {}", &oid[..7]),
-                            true,
-                            cx,
+                        button("review-undo", text::review_undo(&oid[..7]), true, cx).on_click(
+                            cx.listener(|view, _, window, cx| view.review_undo(window, cx)),
                         )
-                        .on_click(cx.listener(|view, _, window, cx| view.review_undo(window, cx)))
                     }))
             }));
         }
         let mut tabs = h_flex().gap_2().children(
-            [(false, "This window"), (true, "Local reflog")]
+            [(false, text::THIS_WINDOW), (true, text::LOCAL_REFLOG)]
                 .into_iter()
                 .map(|(history, label)| {
                     choice(label, self.report.is_none() && self.history == history, cx).on_click(
@@ -465,10 +468,10 @@ impl Render for ActivityView {
         );
         let help = if self.report.is_some() {
             tabs = tabs.children(self.export_buttons(cx));
-            "Only time, operation, duration and result are included. Review the JSON before sharing."
+            text::PREVIEW_HELP
         } else {
             if !self.events.is_empty() {
-                let preview = button("diagnostics", "Preview diagnostics", true, cx).on_click(
+                let preview = button("diagnostics", text::PREVIEW_DIAGNOSTICS, true, cx).on_click(
                     cx.listener(|view, _, _, cx| {
                         view.report = Some(Report::new(&view.events));
                         view.feedback = None;
@@ -479,7 +482,7 @@ impl Render for ActivityView {
                 let preview = super::flows::measure(preview, super::flows::DIAGNOSTICS);
                 tabs = tabs.child(preview);
             }
-            "View a commit to inspect its files and choose Recover. Reflogs expire and cannot guarantee recovery of uncommitted changes."
+            text::RECOVERY_HELP
         };
         v_flex()
             .gap_2()
@@ -531,7 +534,7 @@ mod tests {
             ..
         } = &history.0[0];
         assert_eq!(recorded, &repo);
-        assert!(!time.contains("dummy"));
+        assert!(crate::i18n::utc_date_time(*time).ends_with(" UTC"));
         assert_eq!(branch, "main");
         assert_eq!(step, "commit");
         assert_eq!(*result, "Failed");
@@ -543,7 +546,7 @@ mod tests {
         assert_eq!(
             rows,
             serde_json::json!([{
-                "time": history.0[0].time, "operation": "commit", "duration_ms": 0, "result": "Failed"
+                "time": history.0[0].time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(), "operation": "commit", "duration_ms": 0, "result": "Failed"
             }])
         );
         let dir = tempfile::tempdir().unwrap();

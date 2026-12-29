@@ -1,5 +1,7 @@
 //! Tab Worktrees: folder kerja tambahan milik repo terpilih.
 
+use crate::i18n::controls;
+use crate::i18n::workspace as workspace_text;
 use std::path::PathBuf;
 
 use gitok_core::{RepoNode, Worktree};
@@ -85,9 +87,9 @@ impl Gitok {
             )
         };
         let question = Question {
-            title: "Remove this worktree?".into(),
+            title: workspace_text::CONFIRM_REMOVE_WORKTREE.into(),
             description,
-            button: "Remove",
+            button: crate::i18n::review::REMOVE,
         };
         let action = Action::RemoveWorktree(worktree.path.clone());
         self.confirm(question, repo, action, window, cx);
@@ -106,12 +108,17 @@ impl Gitok {
             .new_worktree(cx)
             .and_then(|action| self.refusal_of(&repo.path, &action));
         let enabled = refusal.is_none();
-        let create =
-            primary_button("create", "Create worktree", enabled, cx).when(enabled, |this| {
-                this.on_click(cx.listener(|this, _, window, cx| this.create_worktree(window, cx)))
-            });
+        let create = primary_button(
+            "create",
+            crate::i18n::navigation::CREATE_WORKTREE,
+            enabled,
+            cx,
+        )
+        .when(enabled, |this| {
+            this.on_click(cx.listener(|this, _, window, cx| this.create_worktree(window, cx)))
+        });
         let explanation = if branch.is_empty() {
-            "A worktree is another folder of this repository, with its own branch and files.".into()
+            workspace_text::WORKTREE_HINT.into()
         } else {
             format!("Creates {}", short_path(&all.path_for(&branch)))
         };
@@ -127,10 +134,10 @@ impl Gitok {
             .size_full()
             .child(components::entry(
                 &self.worktree_name,
-                "Branch for the new worktree",
+                workspace_text::BRANCH_FOR_THE_NEW_WORKTREE,
                 hint(
                     create,
-                    refusal.unwrap_or("Uses the branch if it exists, or creates it here"),
+                    refusal.unwrap_or(workspace_text::WORKTREE_BRANCH_HINT),
                 ),
             ))
             .child(
@@ -203,17 +210,20 @@ fn render_row(
             let (owner, path) = (owner.clone(), worktree.path.clone());
             let target = path.clone();
             let app = owner.clone();
-            this.child(button("worktree-window", "New Window", true, cx).on_click(
-                move |_, _, cx| {
-                    let _ = app.update(cx, |this, cx| this.open_repo_window(target.clone(), cx));
-                },
-            ))
-            .child(
-                button("open-worktree", "Open", true, cx).on_click(move |_, window, cx| {
+            this.child(
+                button("worktree-window", controls::NEW_WINDOW, true, cx).on_click(
+                    move |_, _, cx| {
+                        let _ =
+                            app.update(cx, |this, cx| this.open_repo_window(target.clone(), cx));
+                    },
+                ),
+            )
+            .child(button("open-worktree", controls::OPEN, true, cx).on_click(
+                move |_, window, cx| {
                     let _ =
                         owner.update(cx, |this, cx| this.open_worktree(path.clone(), window, cx));
-                }),
-            )
+                },
+            ))
         })
         .when(
             !busy
@@ -224,23 +234,30 @@ fn render_row(
                 && worktree.branch.is_some(),
             |this| {
                 let (owner, target) = (owner.clone(), worktree.clone());
-                this.child(button("agent-worktree", "Agent task…", true, cx).on_click(
-                    move |_, window, cx| {
-                        let _ = owner.update(cx, |app, cx| app.assign(target.clone(), window, cx));
-                    },
-                ))
+                this.child(
+                    button("agent-worktree", controls::AGENT_TASK, true, cx).on_click(
+                        move |_, window, cx| {
+                            let _ =
+                                owner.update(cx, |app, cx| app.assign(target.clone(), window, cx));
+                        },
+                    ),
+                )
             },
         )
         .when(rules::kept(worktree).is_none() && !busy, |this| {
             let (owner, target) = (owner.clone(), worktree.clone());
             this.child(
-                icon_button("remove", IconName::Trash, "Remove this worktree", cx).on_click(
-                    move |_, window, cx| {
-                        let _ = owner.update(cx, |this, cx| {
-                            this.confirm_removal(&target, window, cx);
-                        });
-                    },
-                ),
+                icon_button(
+                    "remove",
+                    IconName::Trash,
+                    workspace_text::REMOVE_THIS_WORKTREE,
+                    cx,
+                )
+                .on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        this.confirm_removal(&target, window, cx);
+                    });
+                }),
             )
         })
         .into_any_element()

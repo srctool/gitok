@@ -5,6 +5,8 @@ use super::{
     queue::{Action, Kind},
 };
 use crate::components::{button, hint, primary_button};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use gitok_core::{CommitGroup, CommitPlan};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -204,11 +206,11 @@ impl Groups {
         self.owner
             .read_with(cx, |app, _| {
                 if app.navigation.repo() != Some(&self.repo) {
-                    return Some("Open this repository again");
+                    return Some(review_text::REOPEN_REPOSITORY);
                 }
                 app.refusal(&self.repo, Kind::Commit)
             })
-            .unwrap_or(Some("Repository unavailable"))
+            .unwrap_or(Some(review_text::REPOSITORY_UNAVAILABLE))
     }
 
     pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -257,15 +259,18 @@ impl Groups {
                 row.when(ix > 0, |row| {
                     row.child(
                         move_to("earlier", "↑", ix.checked_sub(1))
-                            .aria_label("Move to previous group"),
+                            .aria_label(controls::MOVE_TO_PREVIOUS_GROUP),
                     )
                 })
                 .when(ix + 1 < self.groups.len(), |row| {
-                    row.child(move_to("later", "↓", Some(ix + 1)).aria_label("Move to next group"))
+                    row.child(
+                        move_to("later", "↓", Some(ix + 1))
+                            .aria_label(controls::MOVE_TO_NEXT_GROUP),
+                    )
                 })
-                .child(move_to("skip", "Skip", None))
+                .child(move_to("skip", review_text::SKIP, None))
                 .child(
-                    button(("split", file), "Split", true, cx).on_click(cx.listener(
+                    button(("split", file), review_text::SPLIT, true, cx).on_click(cx.listener(
                         move |this, _, window, cx| {
                             let Some(plan) = this.plan.as_ref() else {
                                 return;
@@ -285,7 +290,11 @@ impl Groups {
                 )
             })
             .when(group.is_none(), |row| {
-                row.child(move_to("include", "Include in first group", Some(0)))
+                row.child(move_to(
+                    "include",
+                    review_text::INCLUDE_IN_FIRST_GROUP,
+                    Some(0),
+                ))
             })
     }
 }
@@ -306,12 +315,7 @@ impl Render for Groups {
                         .rounded_md()
                         .border_1()
                         .border_color(cx.theme().border)
-                        .child(format!(
-                            "Group {} · {} {}",
-                            ix + 1,
-                            g.files.len(),
-                            if g.files.len() == 1 { "file" } else { "files" }
-                        ))
+                        .child(crate::i18n::group_title(ix + 1, g.files.len()))
                         .when(!g.files.is_empty(), |item| {
                             item.child(
                                 Textarea::new(&g.message)
@@ -324,33 +328,44 @@ impl Render for Groups {
             }
             if !self.skipped.is_empty() {
                 body = body
-                    .child("Keep staged")
+                    .child(controls::KEEP_STAGED)
                     .children(self.skipped.iter().map(|&f| self.row(plan, f, None, cx)));
             }
         } else {
             body = body.child(
                 self.problem
                     .clone()
-                    .unwrap_or_else(|| "Reading staged changes…".into()),
+                    .unwrap_or_else(|| review_text::READING_STAGED_CHANGES.into()),
             );
         }
         let groups = self.selected(cx);
         let reason = self.blocked(cx);
         let enabled =
             !groups.is_empty() && groups.iter().all(|g| !g.message.is_empty()) && reason.is_none();
-        let label = if groups.len() == 1 {
-            "Commit 1 group".to_owned()
-        } else {
-            format!("Commit {} groups", groups.len())
-        };
-        v_flex().text_sm().gap_2()
-            .child("Review the local suggestions. Use the arrows to move files between groups. Skipped files stay staged. Unstaged edits stay out.")
+        let label = crate::i18n::commit_groups(groups.len());
+        v_flex()
+            .text_sm()
+            .gap_2()
+            .child(controls::GROUPING_HELP)
             .child(body)
             .children(reason)
-            .child(h_flex().gap_2().justify_end()
-                .child(button("cancel-groups","Cancel",true,cx).on_click(cx.listener(|this,_,window,cx|{
-                    if let Some(id)=this.dialog.take(){window.close_dialog_by_id(id,cx);}
-                })))
-                .child(primary_button("commit-groups",label,enabled,cx).when(enabled,|b|b.on_click(cx.listener(|this,_,window,cx|this.submit(window,cx))))))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        button("cancel-groups", crate::i18n::navigation::CANCEL, true, cx)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if let Some(id) = this.dialog.take() {
+                                    window.close_dialog_by_id(id, cx);
+                                }
+                            })),
+                    )
+                    .child(
+                        primary_button("commit-groups", label, enabled, cx).when(enabled, |b| {
+                            b.on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                        }),
+                    ),
+            )
     }
 }

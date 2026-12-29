@@ -1,5 +1,6 @@
 //! Kerangka halaman: judul, tab, pesan, dan footer yang sama untuk semua isi.
 
+use crate::i18n::navigation as text;
 use gitok_core::{RepoKind, RepoNode, RepoState, RepoStatus};
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -49,7 +50,7 @@ impl Gitok {
         if branch.has_remote {
             add(
                 "fetch",
-                "Fetch",
+                text::FETCH,
                 None,
                 self.fetch_hint(&repo.path),
                 Action::Fetch,
@@ -64,26 +65,32 @@ impl Gitok {
             if branch.upstream.is_some() {
                 add(
                     "pull",
-                    "Pull",
+                    text::PULL,
                     Some(branch.behind),
-                    "Integrate remote commits using the pull strategy in Settings".into(),
+                    text::PULL_HINT.into(),
                     pull(false),
                 );
                 add(
                     "push",
-                    "Push",
+                    text::PUSH,
                     branch.outgoing,
                     target.push_config.summary().into(),
                     Action::Push(target.clone()),
                 );
-                add("sync", "Sync", None, "Pull, then push".into(), pull(true));
+                add(
+                    "sync",
+                    text::SYNC,
+                    None,
+                    text::PULL_THEN_PUSH.into(),
+                    pull(true),
+                );
             } else if branch.has_remote {
                 add(
                     "publish",
                     if target.push_config.sets_upstream() {
-                        "Publish & track"
+                        text::PUBLISH_AND_TRACK
                     } else {
-                        "Publish"
+                        text::PUBLISH
                     },
                     branch.outgoing,
                     if target.push_config.sets_upstream() {
@@ -167,7 +174,7 @@ impl Gitok {
                         format!("Submodule not initialized. Choose Initialize to get its files from {url}.")
                     }
                     _ => {
-                        "Submodule not initialized. Set its URL in .gitmodules before choosing Initialize.".into()
+                        text::SUBMODULE_MISSING_URL.into()
                     }
                 },
                 cx,
@@ -205,7 +212,10 @@ impl Gitok {
                 let active = !all && self.navigation.page() == page;
                 let glow = Glow::new(theme.list_hover, theme.border)
                     .selected(active.then_some(theme.muted));
-                ringed(div().id(page.title()))
+                let title = page.title();
+                #[cfg(not(feature = "production"))]
+                let title = super::flows::tab_title(page, title);
+                let tab = ringed(div().id(("repo-page", page as usize)))
                     .px(px(6.))
                     .rounded_md()
                     .text_size(theme::MEDIUM)
@@ -213,17 +223,20 @@ impl Gitok {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if active { bright } else { dim })
                     .hover(move |style| style.text_color(bright))
-                    .pressable(page.title(), cx)
+                    .pressable(title, cx)
                     .aria_selected(active)
                     .child(glow)
-                    .child(page.title())
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_page(page, cx)))
+                    .child(title)
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_page(page, cx)));
+                #[cfg(not(feature = "production"))]
+                let tab = super::flows::measure(tab, super::flows::FIRST_TAB + page as usize);
+                tab
             }))
             .when(
                 self.project.workspace().is_some_and(|w| w.repos.len() > 1),
                 |bar| {
                     bar.child(
-                        crate::components::choice("All Changes", all, cx)
+                        crate::components::choice(text::ALL_CHANGES, all, cx)
                             .on_click(cx.listener(|this, _, _, cx| this.open_all_changes(cx))),
                     )
                 },
@@ -235,9 +248,9 @@ impl Gitok {
         if let Some(status) = repo.status() {
             notes.push(branch_label(&status.branch));
             if !status.branch.has_remote {
-                notes.push("no remote".into());
+                notes.push(text::NO_REMOTE.into());
             } else if status.branch.upstream.is_none() && !status.branch.is_detached() {
-                notes.push("not on the remote yet".into());
+                notes.push(text::NOT_ON_THE_REMOTE_YET.into());
             }
         }
         if repo.drift.is_some() {
@@ -285,7 +298,7 @@ impl Gitok {
                 && self.navigation.page() != Page::Remotes
             {
                 let path = repo.path.clone();
-                let review = button("review-push", "Review push target", true, cx).on_click(
+                let review = button("review-push", text::REVIEW_PUSH_TARGET, true, cx).on_click(
                     cx.listener(move |app, _, window, cx| {
                         if app.project.contains(&path) {
                             app.select(path.clone(), window, cx);
@@ -306,14 +319,14 @@ impl Gitok {
                         "incoming",
                         '↓',
                         gitok_core::GraphFilter::Incoming,
-                        "Preview incoming commits",
+                        text::PREVIEW_INCOMING,
                     )
                 } else {
                     (
                         "outgoing",
                         '↑',
                         gitok_core::GraphFilter::Outgoing,
-                        "Preview outgoing commits",
+                        text::PREVIEW_OUTGOING,
                     )
                 };
                 let count = remote.count.map_or_else(|| "?".into(), |n| n.to_string());
@@ -382,19 +395,19 @@ impl Gitok {
             && let Some(link) = target.push_config.pull_request().cloned()
         {
             use gpui_kit::component::WindowExt as _;
-            buttons.push(button("open-pr", "Open pull request…", true, cx).on_click(
+            buttons.push(button("open-pr", text::OPEN_PR, true, cx).on_click(
                 move |_, window, cx| {
                     let link = link.clone();
                     window.open_alert_dialog(cx, move |alert, _, _| {
                         let url = link.url.clone();
                         alert
-                            .title("Open pull request on GitHub?")
+                            .title(text::OPEN_PR_CONFIRM)
                             .description(format!(
                                 "From {}\nInto {}\n\nReview the comparison and submit on GitHub.",
                                 link.from, link.to
                             ))
                             .confirm()
-                            .ok_text("Open on GitHub")
+                            .ok_text(text::OPEN_ON_GITHUB)
                             .centered()
                             .on_ok(move |_, _, cx| {
                                 cx.open_url(&url);
@@ -414,7 +427,7 @@ impl Gitok {
 
     fn refresh_button(&self, cx: &Context<Self>) -> impl IntoElement {
         hint(
-            button("refresh", "Refresh", true, cx),
+            button("refresh", text::REFRESH, true, cx),
             self.refresh_hint(cx),
         )
         .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx)))
@@ -439,14 +452,14 @@ impl Gitok {
         let text = text.unwrap_or_else(|| {
             let summary = match &repo.state {
                 RepoState::Ready(status) => self.summary(status),
-                RepoState::Uninitialized => "Not initialized".into(),
-                RepoState::Failed(_) => "Could not be read".into(),
+                RepoState::Uninitialized => text::NOT_INITIALIZED.into(),
+                RepoState::Failed(_) => text::COULD_NOT_BE_READ.into(),
             };
             div().truncate().child(summary).into_any_element()
         });
         // Yang sudah berjalan dan yang masih mengantre dibatalkan terpisah.
         let cancel = current.and_then(|(job, waiting)| match waiting {
-            _ if job.can_cancel() => Some("Cancel".to_owned()),
+            _ if job.can_cancel() => Some(text::CANCEL.to_owned()),
             0 => None,
             _ => Some(format!("Cancel {waiting} waiting")),
         });
@@ -476,8 +489,8 @@ impl Gitok {
             })
             .child(
                 hint(
-                    button("open", "Open folder", true, cx),
-                    shortcuts::with_key("Choose another project", &shortcuts::OpenFolder, cx),
+                    button("open", text::OPEN_FOLDER, true, cx),
+                    shortcuts::with_key(text::CHOOSE_ANOTHER_PROJECT, &shortcuts::OpenFolder, cx),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.choose_folder(None, window, cx))),
             )
@@ -493,14 +506,15 @@ impl Gitok {
                         .new_commit(cx)
                         .and_then(|action| self.refusal_of(&repo.path, &action));
                     let count = status.staged.len();
-                    let commit = counted_button("commit", "Commit", count, blocked.is_none(), cx);
+                    let commit =
+                        counted_button("commit", text::COMMIT, count, blocked.is_none(), cx);
                     #[cfg(not(feature = "production"))]
                     let commit = super::flows::measure(commit, super::flows::COMMIT_BUTTON);
                     let commit = commit.when(blocked.is_none(), |this| {
                         this.on_click(cx.listener(|this, _, window, cx| this.commit(window, cx)))
                     });
                     let tip = shortcuts::with_key(
-                        blocked.unwrap_or("Commit what is staged"),
+                        blocked.unwrap_or(text::COMMIT_HINT),
                         &shortcuts::Commit,
                         cx,
                     );
@@ -515,7 +529,8 @@ impl Gitok {
             .when(repo.state == RepoState::Uninitialized, |this| {
                 let blocked = self.refusal(&repo.path, Kind::Initialize);
                 let (path, action) = (repo.path.clone(), Action::Initialize(repo.clone()));
-                let initialize = primary_button("initialize", "Initialize", blocked.is_none(), cx);
+                let initialize =
+                    primary_button("initialize", text::INITIALIZE, blocked.is_none(), cx);
                 this.child(match blocked {
                     None => initialize.on_click(cx.listener(move |this, _, window, cx| {
                         this.act(path.clone(), action.clone(), window, cx);

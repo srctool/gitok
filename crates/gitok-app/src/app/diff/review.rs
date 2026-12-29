@@ -1,5 +1,7 @@
 //! Penanda terikat pada repo, path dan pasangan revisi, terpisah dari staging.
 use super::*;
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use crate::settings::{Review, ReviewState};
 
 impl Gitok {
@@ -57,9 +59,9 @@ impl Gitok {
     ) -> Option<&'static str> {
         let key = self.review_key(source, change)?;
         match self.settings.review(&key) {
-            ReviewState::Reviewed(_) => Some("Reviewed"),
-            ReviewState::Changed => Some("Changed since review"),
-            ReviewState::DifferentScope => Some("Review scope changed"),
+            ReviewState::Reviewed(_) => Some(review_text::REVIEWED),
+            ReviewState::Changed => Some(review_text::CHANGED_SINCE_REVIEW),
+            ReviewState::DifferentScope => Some(review_text::REVIEW_SCOPE_CHANGED),
             ReviewState::New => None,
         }
     }
@@ -111,11 +113,7 @@ impl Gitok {
 
     fn open_review_line(&mut self, cx: &mut Context<Self>) {
         let Some(program) = self.chosen_program(crate::platform::programs::Kind::Editor) else {
-            self.notice = Some(
-                "No supported editor was found. Check Settings."
-                    .to_string()
-                    .into(),
-            );
+            self.notice = Some(review_text::NO_EDITOR.to_string().into());
             cx.notify();
             return;
         };
@@ -137,18 +135,14 @@ impl Gitok {
             })
             .map(|(position, line)| (position, line.clone()));
         let Some((position, text)) = candidate else {
-            self.notice = Some(
-                "No modified line is visible in the working tree."
-                    .to_string()
-                    .into(),
-            );
+            self.notice = Some(review_text::NO_MODIFIED_LINE.to_string().into());
             cx.notify();
             return;
         };
         let path = file.change.path.clone();
         let opening = cx.background_spawn(async move {
             let line = gitok_core::reviewed_line(&repo, &path, position.line(), &text)
-                .ok_or("The reviewed line is missing or ambiguous in the working tree.")?;
+                .ok_or(review_text::REVIEW_LINE_MISSING)?;
             program.open_line(&repo.join(path), line)
         });
         self.report_opening(opening, cx);
@@ -164,8 +158,8 @@ impl Gitok {
             return None;
         }
         let label = match self.settings.review(&key) {
-            ReviewState::Reviewed(_) => "Unmark Reviewed",
-            _ => "Mark as Reviewed",
+            ReviewState::Reviewed(_) => review_text::UNMARK_REVIEWED,
+            _ => review_text::MARK_AS_REVIEWED,
         };
         Some(
             h_flex()
@@ -178,7 +172,7 @@ impl Gitok {
                     file.full_screen && !file.view.read(cx).files().is_empty(),
                     |bar| {
                         bar.child(
-                            components::button("review-editor", "Open in Editor", true, cx)
+                            components::button("review-editor", controls::OPEN_IN_EDITOR, true, cx)
                                 .on_click(cx.listener(|app, _, _, cx| app.open_review_line(cx))),
                         )
                     },

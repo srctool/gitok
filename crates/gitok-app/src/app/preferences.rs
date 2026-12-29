@@ -1,5 +1,6 @@
 //! Halaman Settings. Isinya disimpan oleh [`crate::settings`].
 
+use crate::i18n::preferences as text;
 use std::{path::PathBuf, time::Duration};
 
 use gitok_core::Agent;
@@ -117,7 +118,7 @@ impl Gitok {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(format!("Choose the {} program", agent.name()).into()),
+            prompt: Some(text::choose_agent_program(agent.name()).into()),
         });
         let Some(prefs) = &mut self.preferences else {
             return;
@@ -177,9 +178,7 @@ impl Gitok {
                         let mut style = this.settings.messages().clone();
                         let text = match &path {
                             None => "",
-                            Some(path) => {
-                                path.to_str().ok_or("Choose a path with valid Unicode.")?
-                            }
+                            Some(path) => path.to_str().ok_or(text::INVALID_PATH)?,
                         };
                         style.set_program(agent, text)?;
                         this.settings.set_messages(style)
@@ -241,7 +240,7 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) {
         if !self.can_change_git() {
-            self.notice = Some("Wait for Git to finish and try again.".to_string().into());
+            self.notice = Some(text::GIT_BUSY.to_string().into());
         } else if let Err(error) = self.settings.set_git_program(Some(&program.path)) {
             self.notice = Some(error.into());
         } else {
@@ -272,7 +271,7 @@ impl Gitok {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose the git program".into()),
+            prompt: Some(text::CHOOSE_GIT_PROGRAM.into()),
         });
         self.check_git_program(
             async move {
@@ -346,15 +345,17 @@ impl Gitok {
             .size_full()
             .min_w_0()
             .child(
-                heading("Settings").child(div().flex_1()).child(
-                    hint(
-                        button("close-settings", "Close", true, cx),
-                        shortcuts::with_key("Back to the repository", &shortcuts::Back, cx),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.close_settings(cx);
-                    })),
-                ),
+                heading(crate::i18n::navigation::SETTINGS)
+                    .child(div().flex_1())
+                    .child(
+                        hint(
+                            button("close-settings", text::CLOSE, true, cx),
+                            shortcuts::with_key(text::BACK_TO_THE_REPOSITORY, &shortcuts::Back, cx),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_settings(cx);
+                        })),
+                    ),
             )
             .children(self.render_notices(cx));
         let choices = v_flex()
@@ -363,35 +364,35 @@ impl Gitok {
             .min_h_0()
             .overflow_y_scroll()
             .when(!self.git_ready(), |page| {
-                page.child(section("Git", cx))
+                page.child(section(text::GIT, cx))
                     .child(self.render_git(preferences, cx))
             })
-            .child(section("General", cx))
+            .child(section(text::GENERAL, cx))
             .child(self.render_start(cx))
             .child(self.render_auto_fetch(cx))
             .when(self.git_ready(), |page| {
-                page.child(section("Git", cx))
+                page.child(section(text::GIT, cx))
                     .child(self.render_git(preferences, cx))
             })
             .child(self.render_pull(cx))
-            .child(section("Appearance", cx))
+            .child(section(text::APPEARANCE, cx))
             .child(self.render_theme(cx))
             .child(self.render_font(cx))
             .child(self.render_motion(cx))
-            .child(section("Open repositories in", cx))
+            .child(section(text::OPEN_REPOSITORIES_IN, cx))
             .children(Kind::ALL.map(|kind| self.render_programs(kind, cx)))
             .child(
                 div()
                     .id("external-diff-settings")
                     .child(self.render_diff_tool(cx)),
             )
-            .child(section("Auto Commit and code review", cx))
+            .child(section(text::AGENT_SECTION, cx))
             .child(self.render_agents(preferences, cx))
             .child(
                 h_flex().child(
                     button(
                         "message-options",
-                        "Commit message preferences…",
+                        text::MESSAGE_PREFERENCES,
                         preferences.checking_agent.is_none(),
                         cx,
                     )
@@ -415,13 +416,13 @@ impl Gitok {
         let dim = cx.theme().muted_foreground;
         let choices = [None].into_iter().chain(Agent::ALL.map(Some));
         let choices = choices.map(|agent| {
-            let label = agent.map_or("No AI", Agent::name);
+            let label = agent.map_or(text::NO_AI, Agent::name);
             let is_missing = agent.is_some_and(missing);
             let is_chosen = agent == chosen;
             let choice = choice(label, is_chosen, cx)
                 .when(is_missing && !is_chosen, |this| this.text_color(dim));
             let choice = if is_missing {
-                hint(choice, "Not found on this computer")
+                hint(choice, text::NOT_INSTALLED)
             } else {
                 choice
             };
@@ -429,55 +430,56 @@ impl Gitok {
         });
         let choices = choices.collect::<Vec<_>>();
         let effect = match chosen {
-            None => "Gitok lists the files that changed. Nothing is sent anywhere, and no other \
-                     program is started."
-                .to_owned(),
-            Some(agent) => format!(
-                "Auto Commit and code review send file names and diffs to {name} when requested, \
-                 with the account and model you set up there. {name} only answers with text: it runs in \
-                 an empty folder, without tools. Large diffs are shortened.",
-                name = agent.name()
-            ),
+            None => text::LOCAL_ONLY.to_owned(),
+            Some(agent) => text::agent_disclosure(agent.name()),
         };
         let absent = chosen
             .filter(|agent| missing(*agent))
-            .map(|agent| (agent, "No executable found on PATH.".to_owned()));
+            .map(|agent| (agent, text::NO_EXECUTABLE.to_owned()));
         let problem = preferences.agent_problem.as_ref().or(absent.as_ref());
         let recovery = if let Some((agent, _)) = &preferences.checking_agent {
-            Some(div().child(format!("Checking {}…", agent.name())))
+            Some(div().child(text::checking_agent(agent.name())))
         } else {
             problem.map(|&(agent, ref error)| {
-                let guide = format!(
-                    "Could not use {}. {error} Install the CLI from its official source and add its folder to PATH. \
-                     Run `{} --help` in a terminal, then check again. You can also choose the program directly or select No AI.",
-                    agent.name(), agent.id()
-                );
-                let actions = h_flex().flex_wrap().gap_1()
-                    .child(button("retry-agent", "Check again", true, cx).on_click(
-                        cx.listener(move |this, _, _, cx| this.choose_agent(Some(agent), cx))))
-                    .child(button("choose-agent", "Choose program…", true, cx).on_click(
-                        cx.listener(move |this, _, _, cx| this.choose_agent_program(agent, cx))))
+                let guide = text::agent_recovery(agent.name(), agent.id(), error);
+                let actions = h_flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(
+                        button(
+                            "retry-agent",
+                            crate::i18n::navigation::CHECK_AGAIN,
+                            true,
+                            cx,
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.choose_agent(Some(agent), cx)),
+                        ),
+                    )
+                    .child(
+                        button("choose-agent", text::CHOOSE_PROGRAM, true, cx).on_click(
+                            cx.listener(move |this, _, _, cx| this.choose_agent_program(agent, cx)),
+                        ),
+                    )
                     .when(self.settings.messages().program(agent).is_some(), |row| {
-                        row.child(button("agent-path", "Use PATH", true, cx).on_click(
-                            cx.listener(move |this, _, _, cx| this.check_agent(agent, AgentChoice::Repair(None), cx))))
+                        row.child(
+                            button("agent-path", crate::i18n::navigation::USE_PATH, true, cx)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.check_agent(agent, AgentChoice::Repair(None), cx)
+                                })),
+                        )
                     });
                 v_flex().gap_1().child(warning(guide, cx)).child(actions)
             })
         };
-        setting(
-            "Agent",
-            "Writes commit messages and reviews changes on request.",
-            choices,
-            effect,
-            cx,
-        )
-        .children(recovery)
-        .into_any_element()
+        setting(text::AGENT, text::AGENT_HELP, choices, effect, cx)
+            .children(recovery)
+            .into_any_element()
     }
 
     fn render_start(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let chosen = self.settings.reopens_last();
-        let choices = [("Last project", true), ("Project list", false)];
+        let choices = [(text::LAST_PROJECT, true), (text::PROJECT_LIST, false)];
         let choices = choices.map(|(label, reopens_last)| {
             choice(label, reopens_last == chosen, cx).on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -486,23 +488,17 @@ impl Gitok {
             ))
         });
         let effect = match chosen {
-            true => "Gitok opens the last project or workspace you used.",
-            false => "Gitok shows your workspaces, favorites and recent projects.",
+            true => text::START_LAST_DESCRIPTION,
+            false => text::START_LIST_DESCRIPTION,
         };
-        setting(
-            "Start with",
-            "What you see when Gitok starts.",
-            choices,
-            effect,
-            cx,
-        )
+        setting(text::START_WITH, text::START_HELP, choices, effect, cx)
     }
 
     /// Hanya yang terpasang yang ditawarkan.
     fn render_programs(&self, kind: Kind, cx: &mut Context<Self>) -> AnyElement {
         let (title, description) = match kind {
-            Kind::Terminal => ("Terminal", "For commands that Gitok does not have."),
-            Kind::Editor => ("Editor", "For changing the files."),
+            Kind::Terminal => (text::TERMINAL, text::TERMINAL_HELP),
+            Kind::Editor => (text::EDITOR, text::EDITOR_HELP),
         };
         let chosen = self.chosen_program(kind);
         let installed = self.outside.installed(kind).iter().copied();
@@ -514,8 +510,8 @@ impl Gitok {
         });
         let choices = choices.collect::<Vec<_>>();
         let effect = match chosen {
-            Some(program) => format!("The button next to the name opens {}.", program.name),
-            None => "None of the programs that Gitok knows was found on this computer.".into(),
+            Some(program) => text::opens_program(program.name),
+            None => text::NO_PROGRAM.into(),
         };
         setting(title, description, choices, effect, cx).into_any_element()
     }
@@ -530,7 +526,7 @@ impl Gitok {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose a diff executable".into()),
+            prompt: Some(text::CHOOSE_DIFF_PROGRAM.into()),
         });
         cx.spawn(async move |this, cx| {
             let result = choice.await;
@@ -558,7 +554,7 @@ impl Gitok {
     fn render_diff_tool(&self, cx: &mut Context<Self>) -> Div {
         let selected = self.settings.diff_tool();
         let mut choices = [
-            ("Off", None),
+            (text::OFF, None),
             ("Meld", Some(DiffTool::Meld)),
             ("KDiff3", Some(DiffTool::KDiff3)),
             ("VS Code", Some(DiffTool::VsCode)),
@@ -571,26 +567,20 @@ impl Gitok {
         .collect::<Vec<_>>();
         choices.push(
             choice(
-                "Choose executable…",
+                text::CHOOSE_EXECUTABLE,
                 matches!(selected, Some(DiffTool::Custom(_))),
                 cx,
             )
             .on_click(cx.listener(|app, _, _, cx| app.pick_diff_tool(cx))),
         );
         let effect = match selected {
-            Some(DiffTool::Custom(path)) => format!(
-                "{} receives two temporary files, before then after.",
-                path.display()
-            ),
-            Some(_) => {
-                "Use External Diff in Full Screen to open temporary copies, before then after."
-                    .into()
-            }
-            None => "Select a tool to compare temporary copies from Full Screen.".into(),
+            Some(DiffTool::Custom(path)) => text::custom_diff(path),
+            Some(_) => text::DIFF_ENABLED.into(),
+            None => text::DIFF_DISABLED.into(),
         };
         setting(
-            "External Diff Tool",
-            "Edits in the tool do not change your project.",
+            text::EXTERNAL_DIFF_TOOL,
+            text::DIFF_HELP,
             choices,
             effect,
             cx,
@@ -602,34 +592,23 @@ impl Gitok {
         let choices = [None].into_iter().chain(AUTO_FETCH.map(Some));
         let choices = choices.map(|minutes| {
             let is_chosen = minutes.map(|minutes| Duration::from_secs(minutes * 60)) == chosen;
-            let label = minutes.map_or("Off".into(), |minutes| format!("{minutes} min"));
+            let label = minutes.map_or(text::OFF.into(), text::minutes);
             choice(label, is_chosen, cx).on_click(cx.listener(move |this, _, window, cx| {
                 this.choose_auto_fetch(minutes, window, cx);
             }))
         });
         let choices = choices.collect::<Vec<_>>();
         let effect = match chosen {
-            None => "Remotes are only contacted when you ask for it.",
-            Some(_) => {
-                "Gitok contacts the remote of every repository in the open project. Your branches \
-                 and files stay as they are. It never asks for a password: a remote that needs one \
-                 is skipped."
-            }
+            None => text::FETCH_DISABLED,
+            Some(_) => text::FETCH_ENABLED,
         };
         let problems = self.project.fetching.problems();
         let problem = problems.first().map(|(_, reason)| {
             let names = problems.iter().map(|(repo, _)| self.repo_name(repo));
             let names = names.collect::<Vec<_>>().join(", ");
-            warning(format!("Not reached last time: {names}. {reason}"), cx)
+            warning(text::fetch_failed(&names, reason), cx)
         });
-        setting(
-            "Auto Fetch",
-            "Checks for new commits while Gitok is open.",
-            choices,
-            effect,
-            cx,
-        )
-        .children(problem)
+        setting(text::AUTO_FETCH, text::FETCH_HELP, choices, effect, cx).children(problem)
     }
 
     pub(super) fn choose_appearance(
@@ -646,11 +625,11 @@ impl Gitok {
     fn render_theme(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.settings.appearance();
         let choices = [
-            ("System", Scheme::System),
-            ("Light", Scheme::Light),
-            ("Dark", Scheme::Dark),
-            ("Paper", Scheme::Paper),
-            ("Midnight", Scheme::Midnight),
+            (text::SYSTEM, Scheme::System),
+            (text::LIGHT, Scheme::Light),
+            (text::DARK, Scheme::Dark),
+            (text::PAPER, Scheme::Paper),
+            (text::MIDNIGHT, Scheme::Midnight),
         ]
         .map(|(label, theme)| {
             choice(label, theme == chosen.theme, cx).on_click(cx.listener(
@@ -660,10 +639,10 @@ impl Gitok {
             ))
         });
         setting(
-            "Theme",
-            "Choose the colors for Gitok.",
+            text::THEME,
+            text::THEME_HELP,
             choices,
-            "System follows changes to your computer’s appearance.",
+            text::SYSTEM_THEME_HELP,
             cx,
         )
     }
@@ -671,9 +650,9 @@ impl Gitok {
     fn render_font(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.settings.appearance();
         let choices = [
-            ("Small", FontSize::Small),
-            ("Default", FontSize::Default),
-            ("Large", FontSize::Large),
+            (text::SMALL, FontSize::Small),
+            (text::DEFAULT, FontSize::Default),
+            (text::LARGE, FontSize::Large),
         ]
         .map(|(label, font)| {
             choice(label, font == chosen.font, cx).on_click(cx.listener(
@@ -683,10 +662,10 @@ impl Gitok {
             ))
         });
         setting(
-            "Font size",
-            "Adjust the text throughout Gitok.",
+            text::FONT_SIZE,
+            text::FONT_HELP,
             choices,
-            "The new size also applies to code in diffs.",
+            text::FONT_EFFECT,
             cx,
         )
     }
@@ -694,7 +673,7 @@ impl Gitok {
     fn render_git(&self, preferences: &Preferences, cx: &mut Context<Self>) -> Div {
         let checking = preferences.checking_git.is_some();
         let enabled = self.can_change_git();
-        let choose = button("choose-git", "Choose…", enabled && !checking, cx).when(
+        let choose = button("choose-git", text::CHOOSE, enabled && !checking, cx).when(
             enabled && !checking,
             |button| {
                 button.on_click(
@@ -702,20 +681,22 @@ impl Gitok {
                 )
             },
         );
-        let reset = button("reset-git", "Use PATH", enabled, cx).when(enabled, |button| {
-            button.on_click(cx.listener(|this, _, window, cx| this.reset_git_program(window, cx)))
-        });
+        let reset = button("reset-git", crate::i18n::navigation::USE_PATH, enabled, cx).when(
+            enabled,
+            |button| {
+                button
+                    .on_click(cx.listener(|this, _, window, cx| this.reset_git_program(window, cx)))
+            },
+        );
         let effect = match &self.git_check.verified {
-            _ if checking || self.git_check.pending.is_some() => {
-                "Checking the selected program…".into()
-            }
-            _ if !enabled => "Wait for Git to finish before changing the program.".into(),
+            _ if checking || self.git_check.pending.is_some() => text::CHECKING_GIT.into(),
+            _ if !enabled => text::WAIT_FOR_GIT.into(),
             Some(git) => format!("{} · {}", git.version, git.path.display()),
-            None => "Choose Git or check PATH again.".into(),
+            None => text::NO_GIT_SELECTED.into(),
         };
         setting(
-            "Git program",
-            "Choose a trusted Git executable for all repositories. Gitok runs it with --version.",
+            text::GIT_PROGRAM,
+            text::GIT_HELP,
             [h_flex().gap_1().child(choose).child(reset)],
             effect,
             cx,
@@ -725,51 +706,39 @@ impl Gitok {
     fn render_pull(&self, cx: &mut Context<Self>) -> Div {
         let chosen = self.settings.pull();
         let choices = [
-            ("Follow git", Pull::Git),
-            ("Merge", Pull::Merge),
-            ("Rebase", Pull::Rebase),
-            ("Fast-forward only", Pull::FastForward),
+            (text::FOLLOW_GIT, Pull::Git),
+            (text::MERGE, Pull::Merge),
+            (text::REBASE, Pull::Rebase),
+            (text::FAST_FORWARD_ONLY, Pull::FastForward),
         ]
         .map(|(label, pull)| {
             choice(label, pull == chosen, cx)
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_pull(pull, cx)))
         });
         let effect = match chosen {
-            Pull::Git => "Follow Git settings. If no strategy is configured, use merge.",
-            Pull::Merge => "Fast-forward when possible and merge when histories diverge.",
-            Pull::Rebase => "Your local commits are placed on top of the new ones.",
-            Pull::FastForward => "Stops when both sides have new commits.",
+            Pull::Git => text::PULL_DEFAULT,
+            Pull::Merge => text::PULL_MERGE,
+            Pull::Rebase => text::PULL_REBASE,
+            Pull::FastForward => text::PULL_FF_ONLY,
         };
-        setting(
-            "When pulling",
-            "How Pull and Sync integrate commits from the remote.",
-            choices,
-            effect,
-            cx,
-        )
+        setting(text::WHEN_PULLING, text::PULL_HELP, choices, effect, cx)
     }
 
     fn render_motion(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let chosen = self.settings.reduces_motion();
-        let choices = [("Follow system", false), ("Reduced", true)].map(|(label, always)| {
-            choice(label, always == chosen, cx)
-                .on_click(cx.listener(move |this, _, _, cx| this.reduce_motion(always, cx)))
-        });
+        let choices =
+            [(text::FOLLOW_SYSTEM, false), (text::REDUCED, true)].map(|(label, always)| {
+                choice(label, always == chosen, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| this.reduce_motion(always, cx)))
+            });
         let effect = if chosen {
-            "Every change shows at once. Spinners stand still; the text next to them still says \
-             what is running."
+            text::MOTION_REDUCED
         } else if cx.reduce_motion() {
-            "Your system asks for less motion, so every change shows at once."
+            text::MOTION_SYSTEM
         } else {
-            "Changes fade in briefly. Gitok uses less motion when your system asks for it."
+            text::MOTION_ANIMATED
         };
-        setting(
-            "Motion",
-            "How changes appear on the screen.",
-            choices,
-            effect,
-            cx,
-        )
+        setting(text::MOTION, text::MOTION_HELP, choices, effect, cx)
     }
 }
 

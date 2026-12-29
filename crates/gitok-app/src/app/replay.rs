@@ -4,6 +4,8 @@ use super::{
     queue::{Action, Kind},
 };
 use crate::components::{button, choice, primary_button};
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
 use gitok_core::{Ongoing, Operation, Replay};
 use gpui_kit::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -124,23 +126,23 @@ impl Preview {
         let plan = self.plan.as_ref()?;
         if self.op == Operation::Rebase {
             if self.order.is_empty() {
-                return Some("Keep at least one commit.");
+                return Some(operations_text::KEEP_ONE_COMMIT);
             }
             if self.order.iter().copied().eq(0..plan.commits().len()) {
-                return Some("Reorder or drop a commit to continue.");
+                return Some(operations_text::REORDER_HINT);
             }
             if plan.published() && !self.accepted {
-                return Some("Acknowledge the published history warning first.");
+                return Some(operations_text::ACKNOWLEDGE_HISTORY);
             }
         }
         self.owner
             .read_with(cx, |app, _| {
                 if app.navigation.repo() != Some(&self.repo) {
-                    return Some("The selected repository changed.");
+                    return Some(crate::i18n::review::SELECTED_REPOSITORY_CHANGED);
                 }
                 app.refusal(&self.repo, Kind::Replay)
             })
-            .unwrap_or(Some("Repository unavailable."))
+            .unwrap_or(Some(operations_text::REPOSITORY_MISSING))
     }
 
     pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -239,13 +241,15 @@ impl Render for Preview {
                             },
                         ));
                     }
-                    row = row.child(button(("drop", ix), "Drop", true, cx).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.order.retain(|&item| item != ix);
-                            this.accepted = false;
-                            cx.notify();
-                        },
-                    )));
+                    row = row.child(
+                        button(("drop", ix), operations_text::DROP, true, cx).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.order.retain(|&item| item != ix);
+                                this.accepted = false;
+                                cx.notify();
+                            }),
+                        ),
+                    );
                 }
                 rows = rows.child(row);
             }
@@ -255,20 +259,20 @@ impl Render for Preview {
                 .enumerate()
                 .filter(|(ix, _)| !self.order.contains(ix))
             {
-                rows =
-                    rows.child(
-                        h_flex()
-                            .gap_2()
-                            .child(crate::components::short_hash(&commit.oid, cx))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(cx.theme().danger)
-                                    .child(format!("Drop {}", commit.subject)),
-                            )
-                            .child(button(("restore", ix), "Restore", true, cx).on_click(
+                rows = rows.child(
+                    h_flex()
+                        .gap_2()
+                        .child(crate::components::short_hash(&commit.oid, cx))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(cx.theme().danger)
+                                .child(format!("Drop {}", commit.subject)),
+                        )
+                        .child(
+                            button(("restore", ix), operations_text::RESTORE, true, cx).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     if !this.order.contains(&ix) {
                                         this.order.push(ix);
@@ -276,31 +280,32 @@ impl Render for Preview {
                                     this.accepted = false;
                                     cx.notify();
                                 }),
-                            )),
-                    );
+                            ),
+                        ),
+                );
             }
             for change in state.conflicts.iter().chain(&state.staged) {
                 rows = rows.child(super::changes::describe(change));
             }
             body = body.child(rows);
             if plan.published() {
-                let warning = "A remote branch contains this history. Rewriting it changes commit IDs and may disrupt collaborators.";
+                let warning = operations_text::PUBLISHED_HISTORY;
                 body = body
                     .child(div().text_color(cx.theme().warning).child(warning))
                     .child(h_flex().child(
-                        choice("I understand the risk", self.accepted, cx).on_click(cx.listener(
-                            |this, _, _, cx| {
+                        choice(controls::I_UNDERSTAND_THE_RISK, self.accepted, cx).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.accepted = !this.accepted;
                                 cx.notify();
-                            },
-                        )),
+                            }),
+                        ),
                     ));
             }
         } else {
             body = body.child(
                 self.problem
                     .clone()
-                    .unwrap_or_else(|| "Checking history…".into()),
+                    .unwrap_or_else(|| operations_text::CHECKING_HISTORY.into()),
             );
         }
         let reason = self.blocked(cx);
@@ -310,7 +315,7 @@ impl Render for Preview {
                 .justify_end()
                 .gap_2()
                 .child(
-                    button("cancel-history", "Cancel", true, cx)
+                    button("cancel-history", crate::i18n::navigation::CANCEL, true, cx)
                         .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                 )
                 .child(

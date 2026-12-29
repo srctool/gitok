@@ -7,6 +7,7 @@ mod app;
 mod channel;
 mod check;
 mod components;
+mod i18n;
 mod motion;
 mod platform;
 mod projects;

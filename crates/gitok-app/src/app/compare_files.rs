@@ -1,6 +1,8 @@
 //! Perbandingan lokal tanpa membuka proyek atau memanggil Git.
 use super::{Gitok, diff};
 use crate::components::{button, hint};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _, Task, Window,
@@ -117,11 +119,11 @@ impl Gitok {
             paths: [None, None],
             view,
             loading: None,
-            message: "Choose a left and right text file to compare.".into(),
+            message: review_text::COMPARE_FILES_HINT.into(),
         });
         let content = files.clone();
         window.open_dialog(cx, move |d, w, _| {
-            d.title("Compare Files")
+            d.title(controls::COMPARE_FILES)
                 .centered()
                 .width(w.viewport_size().width * 0.94)
                 .child(content.clone())
@@ -136,7 +138,13 @@ impl LocalFiles {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(["Choose left file", "Choose right file"][index].into()),
+            prompt: Some(
+                [
+                    review_text::CHOOSE_LEFT_FILE,
+                    review_text::CHOOSE_RIGHT_FILE,
+                ][index]
+                    .into(),
+            ),
         });
         cx.spawn(async move |this, cx| {
             let result = picker.await;
@@ -173,7 +181,7 @@ impl LocalFiles {
         let [Some(left), Some(right)] = self.paths.clone() else {
             return;
         };
-        self.message = "Comparing files…".into();
+        self.message = review_text::COMPARING_FILES.into();
         self.loading = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { compare(&left, &right) })
@@ -183,8 +191,10 @@ impl LocalFiles {
                 match result {
                     Ok(files) => {
                         v.message = match files.first() {
-                            None => "Both files are empty.".into(),
-                            Some(f) if !f.has_changes() => "The files are identical.".into(),
+                            None => review_text::BOTH_FILES_ARE_EMPTY.into(),
+                            Some(f) if !f.has_changes() => {
+                                review_text::THE_FILES_ARE_IDENTICAL.into()
+                            }
                             Some(f) => format!("+{}  −{}", f.additions(), f.deletions()),
                         };
                         v.view.update(cx, |state, cx| state.set_files(files, cx));
@@ -199,40 +209,43 @@ impl LocalFiles {
 
 impl Render for LocalFiles {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let paths = ["Choose left file…", "Choose right file…"]
-            .into_iter()
-            .enumerate()
-            .map(|(i, label)| {
-                let path = self.paths[i].as_deref();
-                let name = path
-                    .map(|path| {
-                        let other = self.paths[1 - i].as_deref();
-                        for parent in path.ancestors().skip(1) {
-                            if let Ok(suffix) = path.strip_prefix(parent)
-                                && !other.is_some_and(|p| p.ends_with(suffix))
-                            {
-                                return suffix.display().to_string();
-                            }
+        let paths = [
+            review_text::CHOOSE_LEFT_MENU,
+            review_text::CHOOSE_RIGHT_MENU,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| {
+            let path = self.paths[i].as_deref();
+            let name = path
+                .map(|path| {
+                    let other = self.paths[1 - i].as_deref();
+                    for parent in path.ancestors().skip(1) {
+                        if let Ok(suffix) = path.strip_prefix(parent)
+                            && !other.is_some_and(|p| p.ends_with(suffix))
+                        {
+                            return suffix.display().to_string();
                         }
-                        path.display().to_string()
-                    })
-                    .unwrap_or_else(|| "No file selected".into());
-                let full = path
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| label.into());
-                v_flex()
-                    .gap_1()
-                    .min_w_0()
-                    .flex_1()
-                    .child(
-                        button(("pick-local", i), label, true, cx)
-                            .on_click(cx.listener(move |v, _, _, cx| v.pick(i, cx))),
-                    )
-                    .child(hint(
-                        div().id(("local-name", i)).truncate().child(name),
-                        &full,
-                    ))
-            });
+                    }
+                    path.display().to_string()
+                })
+                .unwrap_or_else(|| review_text::NO_FILE_SELECTED.into());
+            let full = path
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| label.into());
+            v_flex()
+                .gap_1()
+                .min_w_0()
+                .flex_1()
+                .child(
+                    button(("pick-local", i), label, true, cx)
+                        .on_click(cx.listener(move |v, _, _, cx| v.pick(i, cx))),
+                )
+                .child(hint(
+                    div().id(("local-name", i)).truncate().child(name),
+                    &full,
+                ))
+        });
         let ready = self.paths.iter().all(Option::is_some);
         let files = self.view.read(cx).files();
         let scheme = self
@@ -251,13 +264,13 @@ impl Render for LocalFiles {
                     .child(div().flex_1().child(self.message.clone()))
                     .child(super::diff_theme::picker(self.owner.clone(), scheme))
                     .when(ready, |bar| {
-                        bar.child(button("swap-files", "Swap", true, cx).on_click(cx.listener(
-                            |v, _, _, cx| {
+                        bar.child(button("swap-files", controls::SWAP, true, cx).on_click(
+                            cx.listener(|v, _, _, cx| {
                                 v.swap(cx);
-                            },
-                        )))
+                            }),
+                        ))
                         .child(
-                            button("reload-files", "Reload", true, cx)
+                            button("reload-files", controls::RELOAD, true, cx)
                                 .on_click(cx.listener(|v, _, _, cx| v.refresh(cx))),
                         )
                     })

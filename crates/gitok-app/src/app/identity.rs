@@ -1,5 +1,6 @@
 //! Acuan identitas lokal Gitok. Jangan menulis konfigurasi Git.
 use super::Gitok;
+use crate::i18n::operations as operations_text;
 use crate::{
     components::{button, hint},
     theme,
@@ -50,20 +51,22 @@ impl Gitok {
             format!(
                 "{} · {}",
                 status.branch.label(),
-                current.as_deref().unwrap_or("Git identity unavailable")
+                current
+                    .as_deref()
+                    .unwrap_or(operations_text::GIT_IDENTITY_UNAVAILABLE)
             )
         });
         let saved = expected.is_some();
         let action = if saved {
-            "Clear expectation"
+            operations_text::CLEAR_EXPECTATION
         } else {
-            "Expect this identity"
+            operations_text::EXPECT_THIS_IDENTITY
         };
         let enabled = scope.is_some() && (saved || current.is_some());
         let tip = if saved {
-            "Stop checking this workspace or project. Git settings stay unchanged."
+            operations_text::CLEAR_IDENTITY_HINT
         } else {
-            "Save this identity for this workspace or project in Gitok. Git settings stay unchanged."
+            operations_text::SAVE_IDENTITY_HINT
         };
         h_flex()
             .gap_2()

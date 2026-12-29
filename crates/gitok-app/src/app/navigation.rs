@@ -7,6 +7,7 @@
 
 mod snapshot;
 mod trail;
+use crate::i18n::navigation as text;
 use snapshot::{FilePlace, Revision};
 
 use std::{
@@ -50,12 +51,12 @@ impl Page {
 
     pub(super) fn title(self) -> &'static str {
         match self {
-            Self::Changes => "Changes",
-            Self::History => "History",
-            Self::Branches => "Branches",
-            Self::Stashes => "Stashes",
-            Self::Worktrees => "Worktrees",
-            Self::Remotes => "Remotes",
+            Self::Changes => text::CHANGES,
+            Self::History => text::HISTORY,
+            Self::Branches => text::BRANCHES,
+            Self::Stashes => text::STASHES,
+            Self::Worktrees => text::WORKTREES,
+            Self::Remotes => text::REMOTES,
         }
     }
 }

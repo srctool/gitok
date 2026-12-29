@@ -1,5 +1,7 @@
 //! Dialog workspace di Projects. Pilihan tetap lokal sampai disimpan.
 
+use crate::i18n::controls;
+use crate::i18n::workspace as workspace_text;
 use std::{collections::HashSet, path::PathBuf};
 
 use gitok_core::{Cancel, RepositoryScan, repository_root, scan_repositories};
@@ -30,11 +32,7 @@ use crate::{
 };
 
 pub(super) fn repository_count(count: usize) -> String {
-    if count == 1 {
-        "1 repository".to_owned()
-    } else {
-        format!("{count} repositories")
-    }
+    crate::i18n::Count::Repository.label(count)
 }
 
 pub(super) struct WorkspaceEditor {
@@ -106,14 +104,15 @@ impl Gitok {
         let owner = cx.entity().downgrade();
         let current = self.project.root().map(ToOwned::to_owned);
         let title = if adding {
-            "Add Repository"
+            workspace_text::ADD_REPOSITORY
         } else if previous.is_some() {
-            "Edit workspace"
+            workspace_text::EDIT_WORKSPACE
         } else {
-            "New workspace"
+            workspace_text::NEW_WORKSPACE
         };
         let view = cx.new(|cx: &mut Context<WorkspaceEditor>| {
-            let name = cx.new(|cx| InputState::new(window, cx).placeholder("Workspace name"));
+            let name =
+                cx.new(|cx| InputState::new(window, cx).placeholder(controls::WORKSPACE_NAME));
             let mut choices = Vec::new();
             if let Some(saved) = &previous {
                 name.update(cx, |input, cx| {
@@ -196,7 +195,14 @@ impl WorkspaceEditor {
             directories: true,
             files: false,
             multiple: !scan,
-            prompt: Some(if scan { "Scan" } else { "Add" }.into()),
+            prompt: Some(
+                if scan {
+                    workspace_text::SCAN
+                } else {
+                    crate::i18n::review::ADD
+                }
+                .into(),
+            ),
         });
         cx.spawn(async move |this, cx| {
             let Ok(result) = choice.await else { return };
@@ -258,8 +264,8 @@ impl WorkspaceEditor {
                         }
                         let added = this.choices.len() - before;
                         let mut message = match (added, scan) {
-                            (0, true) => "No new repositories found.".to_owned(),
-                            (0, false) => "Already listed. Selected for this workspace.".to_owned(),
+                            (0, true) => workspace_text::NO_NEW_REPOSITORIES_FOUND.to_owned(),
+                            (0, false) => workspace_text::ALREADY_LISTED.to_owned(),
                             (_, true) => format!(
                                 "Found {}. Select the repositories to include.",
                                 repository_count(added)
@@ -311,9 +317,7 @@ impl WorkspaceEditor {
                         .any(|r| r.depth == 0 && !roots.contains(&r.path))
                 })
             {
-                return Err(
-                    "Keep the current repositories selected when adding a repository.".into(),
-                );
+                return Err(workspace_text::KEEP_EXISTING.into());
             }
             let saved =
                 app.chooser
@@ -351,8 +355,8 @@ impl Render for WorkspaceEditor {
         let busy = self.is_reading();
         let enabled = !busy && !self.selected.is_empty() && !typed(&self.name, cx).is_empty();
         let actions = [
-            ("add-repos", "Add repositories…", false),
-            ("scan-repos", "Scan folder…", true),
+            ("add-repos", workspace_text::ADD_REPOSITORIES, false),
+            ("scan-repos", workspace_text::SCAN_FOLDER, true),
         ]
         .map(|(id, title, scan)| {
             button(id, title, !busy, cx).when(!busy, |item| {
@@ -366,11 +370,11 @@ impl Render for WorkspaceEditor {
         let count = choices.len();
         let dim = cx.theme().muted_foreground;
         let message = if busy {
-            "Looking for repositories…".to_owned()
+            workspace_text::LOOKING_FOR_REPOSITORIES.to_owned()
         } else {
-            self.message.clone().unwrap_or_else(|| {
-                "Select repositories to include. Deselecting one keeps its files.".into()
-            })
+            self.message
+                .clone()
+                .unwrap_or_else(|| workspace_text::WORKSPACE_SELECTION_HINT.into())
         };
         v_flex()
             .gap_3()
@@ -378,7 +382,7 @@ impl Render for WorkspaceEditor {
             .child(
                 Input::new(&self.name)
                     .text_sm()
-                    .aria_label("Workspace name"),
+                    .aria_label(controls::WORKSPACE_NAME),
             )
             .child(h_flex().gap_2().flex_wrap().children(actions))
             .child(div().text_size(theme::SMALL).text_color(dim).child(message))
@@ -397,7 +401,11 @@ impl Render for WorkspaceEditor {
                         };
                         let color = if checked { cx.theme().info } else { dim };
                         let owner = owner.clone();
-                        let label = if checked { "Exclude" } else { "Include" };
+                        let label = if checked {
+                            workspace_text::EXCLUDE
+                        } else {
+                            workspace_text::INCLUDE
+                        };
                         open_row(ix, checked, format!("{label} {}", path.display()), cx)
                             .track_focus(&place.rows.of(ix, cx))
                             .aria_selected(checked)
@@ -438,23 +446,25 @@ impl Render for WorkspaceEditor {
                             .child(format!("{} selected", self.selected.len())),
                     )
                     .child(
-                        button("cancel-workspace", "Cancel", true, cx).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                if let Some(id) = this.dialog.take() {
-                                    window.close_dialog_by_id(id, cx);
-                                }
-                            },
-                        )),
+                        button(
+                            "cancel-workspace",
+                            crate::i18n::navigation::CANCEL,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(id) = this.dialog.take() {
+                                window.close_dialog_by_id(id, cx);
+                            }
+                        })),
                     )
                     .child(
-                        primary_button("save-workspace", "Save and open", enabled, cx).when(
-                            enabled,
-                            |item| {
+                        primary_button("save-workspace", controls::SAVE_AND_OPEN, enabled, cx)
+                            .when(enabled, |item| {
                                 item.on_click(
                                     cx.listener(|this, _, window, cx| this.submit(window, cx)),
                                 )
-                            },
-                        ),
+                            }),
                     ),
             )
     }

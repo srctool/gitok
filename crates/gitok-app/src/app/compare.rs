@@ -2,6 +2,8 @@
 //! semula kecuali pengguna juga mengubah pilihan revisi.
 use super::Gitok;
 use crate::components::{button, choice, primary_button};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use gitok_core::{ChangeFilter, ChangeKind, CommitDetails, Comparison, GitError};
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -131,7 +133,7 @@ impl Gitok {
             dialog
                 .width(px(570.))
                 .centered()
-                .title("Compare revisions")
+                .title(controls::COMPARE_REVISIONS)
                 .child(content.clone())
         });
         picker.update(cx, |view, cx| {
@@ -193,7 +195,7 @@ impl Picker {
                             .read_with(cx, |app, _| app.navigation.repo() == Some(&view.repo))
                             .unwrap_or(false)
                         {
-                            view.problem = Some("The selected repository changed.".into());
+                            view.problem = Some(review_text::SELECTED_REPOSITORY_CHANGED.into());
                         } else {
                             view.close(window, cx);
                             let _ = view.owner.update(cx, |app, cx| {
@@ -222,12 +224,12 @@ impl Render for Picker {
         let mut body = v_flex()
             .gap_2()
             .text_sm()
-            .child("Enter commit IDs, branches or tags. Only local Git objects are read.");
+            .child(controls::COMPARE_REVISIONS_HELP);
         for (field, label) in self.fields.iter().zip([
-            "From",
-            "To",
-            "Path contains (optional)",
-            "Extension (optional)",
+            review_text::FROM,
+            review_text::TO,
+            review_text::PATH_CONTAINS_OPTIONAL,
+            review_text::EXTENSION_OPTIONAL,
         ]) {
             body = body
                 .child(label)
@@ -235,12 +237,12 @@ impl Render for Picker {
         }
         let mut kinds = h_flex().gap_1().flex_wrap();
         for (label, kind) in [
-            ("All", None),
-            ("Added", Some(ChangeKind::Added)),
-            ("Modified", Some(ChangeKind::Modified)),
-            ("Deleted", Some(ChangeKind::Deleted)),
-            ("Renamed", Some(ChangeKind::Renamed)),
-            ("Type", Some(ChangeKind::TypeChanged)),
+            (crate::i18n::controls::ALL, None),
+            (review_text::ADDED, Some(ChangeKind::Added)),
+            (review_text::MODIFIED, Some(ChangeKind::Modified)),
+            (review_text::DELETED, Some(ChangeKind::Deleted)),
+            (review_text::RENAMED, Some(ChangeKind::Renamed)),
+            (review_text::TYPE, Some(ChangeKind::TypeChanged)),
         ] {
             kinds = kinds.child(choice(label, self.kind == kind, cx).on_click(cx.listener(
                 move |v, _, _, cx| {
@@ -262,13 +264,17 @@ impl Render for Picker {
                     .justify_end()
                     .gap_2()
                     .child(
-                        button("cancel-compare", "Cancel", true, cx)
+                        button("cancel-compare", crate::i18n::navigation::CANCEL, true, cx)
                             .on_click(cx.listener(|v, _, window, cx| v.close(window, cx))),
                     )
                     .child(
                         primary_button(
                             "compare",
-                            if busy { "Checking…" } else { "Compare" },
+                            if busy {
+                                review_text::CHECKING
+                            } else {
+                                review_text::COMPARE
+                            },
                             !busy,
                             cx,
                         )

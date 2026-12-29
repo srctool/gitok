@@ -2,6 +2,8 @@
 
 use super::{Action, Gitok, Source};
 use crate::components::{Focuses, button, hint, open_row, primary_button};
+use crate::i18n::controls;
+use crate::i18n::review as review_text;
 use gitok_core::{Area, Change, Hunk};
 use gpui_kit::{
     AppContext as _, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -180,13 +182,21 @@ impl Render for Picker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let staged = self.area == Area::Staged;
         let count = self.selected.iter().filter(|v| **v).count();
-        let verb = if staged { "Unstage" } else { "Stage" };
+        let verb = if staged {
+            crate::i18n::navigation::UNSTAGE
+        } else {
+            crate::i18n::navigation::STAGE
+        };
         let end = (self.first + PAGE).min(self.rows.len());
         let rows = (self.first..end)
             .map(|ix| {
                 let picked = self.selected[ix];
                 let commit = picked != staged;
-                let target = if commit { "In commit" } else { "Unstaged" };
+                let target = if commit {
+                    review_text::IN_COMMIT
+                } else {
+                    review_text::UNSTAGED
+                };
                 let color = if commit {
                     cx.theme().success
                 } else {
@@ -217,11 +227,11 @@ impl Render for Picker {
         let mut footer = h_flex().gap_2();
         if self.rows.len() > PAGE {
             let start = self.first;
-            let previous = button("previous-lines", "Previous", start > 0, cx)
+            let previous = button("previous-lines", controls::PREVIOUS, start > 0, cx)
                 .when(start > 0, |b| {
                     Self::control(b, Control::Page(start - PAGE), cx)
                 });
-            let next = button("next-lines", "Next", end < self.rows.len(), cx)
+            let next = button("next-lines", controls::NEXT, end < self.rows.len(), cx)
                 .when(end < self.rows.len(), |b| {
                     Self::control(b, Control::Page(end), cx)
                 });
@@ -231,7 +241,7 @@ impl Render for Picker {
                 .child(next);
         }
         let cancel = Self::control(
-            button("cancel-lines", "Cancel", true, cx),
+            button("cancel-lines", crate::i18n::navigation::CANCEL, true, cx),
             Control::Cancel,
             cx,
         );
@@ -244,7 +254,7 @@ impl Render for Picker {
         .when(count > 0, |b| Self::control(b, Control::Apply, cx));
         #[cfg(not(feature = "production"))]
         let apply = super::super::flows::measure(apply, super::super::flows::APPLY_LINES);
-        let guide = "Choose changes with a click or ↑/↓ and Enter. For a replacement, select both − and +. The file on disk stays unchanged.";
+        let guide = review_text::SELECT_CHANGES_HINT;
         v_flex()
             .gap_2()
             .text_sm()

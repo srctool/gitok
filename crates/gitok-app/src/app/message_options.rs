@@ -1,5 +1,7 @@
 //! Preferensi pesan lokal dan agent. Simpan semua masukan sekaligus.
 use super::Gitok;
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
 use crate::{
     components::{button, choice, primary_button},
     settings::MessageStyle,
@@ -60,7 +62,7 @@ impl Gitok {
         let content = view.clone();
         let id = window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title("Commit message preferences")
+                .title(controls::MESSAGE_OPTIONS_TITLE)
                 .centered()
                 .width(px(520.))
                 .child(content.clone())
@@ -105,36 +107,44 @@ impl Render for Options {
         let mut body = v_flex()
             .text_sm()
             .gap_2()
-            .child("Language")
+            .child(controls::LANGUAGE)
             .child(
-                h_flex()
-                    .gap_1()
-                    .children(
-                        [("English", false), ("Indonesian", true)].map(|(name, on)| {
-                            choice(name, self.style.indonesian == on, cx).on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.style.indonesian = on;
-                                    cx.notify();
-                                },
-                            ))
-                        }),
-                    ),
+                h_flex().gap_1().children(
+                    [
+                        (operations_text::ENGLISH, false),
+                        (operations_text::INDONESIAN, true),
+                    ]
+                    .map(|(name, on)| {
+                        choice(name, self.style.indonesian == on, cx).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.style.indonesian = on;
+                                cx.notify();
+                            },
+                        ))
+                    }),
+                ),
             )
-            .child("Format")
-            .child(h_flex().gap_1().children(
-                [("Plain", false), ("Conventional Commits", true)].map(|(name, on)| {
-                    choice(name, self.style.conventional == on, cx).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.style.conventional = on;
-                            cx.notify();
-                        },
-                    ))
-                }),
-            ))
-            .child("Additional instructions sent to the Auto Commit agent")
+            .child(controls::FORMAT)
+            .child(
+                h_flex().gap_1().children(
+                    [
+                        (operations_text::PLAIN, false),
+                        (operations_text::CONVENTIONAL_COMMITS, true),
+                    ]
+                    .map(|(name, on)| {
+                        choice(name, self.style.conventional == on, cx).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.style.conventional = on;
+                                cx.notify();
+                            },
+                        ))
+                    }),
+                ),
+            )
+            .child(controls::INSTRUCTIONS_HINT)
             .child(
                 Textarea::new(&self.instructions)
-                    .aria_label("Agent instructions")
+                    .aria_label(controls::AGENT_INSTRUCTIONS)
                     .text_sm(),
             );
         if let Some(agent) = self.agent {
@@ -145,11 +155,11 @@ impl Render for Options {
                 ))
                 .child(
                     Textarea::new(&self.program)
-                        .aria_label("Agent executable")
+                        .aria_label(controls::AGENT_EXECUTABLE)
                         .text_sm(),
                 );
         } else {
-            body = body.child("Select an agent in Settings to customize its executable.");
+            body = body.child(controls::CHOOSE_AGENT_HINT);
         }
         body.children(
             self.problem
@@ -161,11 +171,11 @@ impl Render for Options {
                 .justify_end()
                 .gap_2()
                 .child(
-                    button("cancel-options", "Cancel", true, cx)
+                    button("cancel-options", crate::i18n::navigation::CANCEL, true, cx)
                         .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                 )
                 .child(
-                    primary_button("save-options", "Save", true, cx)
+                    primary_button("save-options", controls::SAVE, true, cx)
                         .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                 ),
         )

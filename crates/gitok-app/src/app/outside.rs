@@ -1,5 +1,6 @@
 //! Membuka repo di program lain, dan folder yang diseret dari program lain.
 
+use crate::i18n::controls;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
@@ -195,7 +196,7 @@ impl Gitok {
             .bg(theme.background.opacity(0.9))
             .border_2()
             .border_color(theme.info)
-            .child("Drop a folder to open it")
+            .child(controls::DROP_FOLDER_HINT)
             .drag_over::<ExternalPaths>(|style, _, _, _| style.visible())
     }
 }

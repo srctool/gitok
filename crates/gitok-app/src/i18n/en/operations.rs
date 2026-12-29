@@ -1,0 +1,115 @@
+pub(crate) const DRAFT: &str = "Draft · ";
+pub(crate) const NO_DECISION: &str = "No decision";
+pub(crate) const NO_GITHUB_SOURCE: &str = "GitHub source unavailable. Select a source in Remotes.";
+pub(crate) const NO_DESCRIPTION: &str = "No description.";
+pub(crate) const ISSUES: &str = "Issues";
+pub(crate) const MERGE_QUEUE: &str = "Merge Queue";
+pub(crate) const CLOSED: &str = "Closed";
+pub(crate) const ASSIGNED_TO_ME: &str = "Assigned to me";
+pub(crate) const AWAITING_REVIEW: &str = "Awaiting review";
+pub(crate) const REVIEW_REQUESTED_FROM_ME: &str = "Review requested from me";
+pub(crate) const CHANGES_REQUESTED: &str = "Changes requested";
+pub(crate) const CHECKS_PENDING: &str = "Checks pending";
+pub(crate) const DETAILS: &str = "Details";
+pub(crate) const QUEUE_BRANCH_HINT: &str = "Choose a branch and select Show branch.";
+pub(crate) const EMPTY_MERGE_QUEUE: &str = "This merge queue is empty.";
+pub(crate) const NO_LOADED_MATCHES: &str = "No matches in the loaded items.";
+pub(crate) const GIT_IDENTITY_UNAVAILABLE: &str = "Git identity unavailable";
+pub(crate) const CLEAR_EXPECTATION: &str = "Clear expectation";
+pub(crate) const EXPECT_THIS_IDENTITY: &str = "Expect this identity";
+pub(crate) const CLEAR_IDENTITY_HINT: &str =
+    "Stop checking this workspace or project. Git settings stay unchanged.";
+pub(crate) const SAVE_IDENTITY_HINT: &str =
+    "Save this identity for this workspace or project in Gitok. Git settings stay unchanged.";
+pub(crate) const MERGE_STALE: &str = "The merge changed. Review the new preview before merging.";
+pub(crate) const ALREADY_MERGED: &str = "Already merged. No incoming commits.";
+pub(crate) const MERGE_AND_RESOLVE: &str = "Merge and resolve";
+pub(crate) const ENGLISH: &str = "English";
+pub(crate) const INDONESIAN: &str = "Indonesian";
+pub(crate) const PLAIN: &str = "Plain";
+pub(crate) const CONVENTIONAL_COMMITS: &str = "Conventional Commits";
+pub(crate) const REVIEW_CONFLICT: &str = "Review conflict";
+pub(crate) const HIDE_DETAILS: &str = "Hide details";
+pub(crate) const SHOW_DETAILS: &str = "Show details";
+pub(crate) const PATH_GONE: &str = "This path is no longer listed in Changes. Check for ignored files and refresh before retrying.";
+pub(crate) const PULL_CONFLICT: &str =
+    "Pull stopped with conflicts. Resolve the files, then commit to finish the pull.";
+pub(crate) const BOTH_CHANGED: &str =
+    "Some files changed on both branches. Resolve the conflicts, then commit to finish the merge.";
+pub(crate) const RESOLVE_CONFLICTS_HINT: &str =
+    "Resolve the conflicting files in Changes. The stash is still available.";
+pub(crate) const CHECK_GIT: &str = "Check Git before continuing";
+pub(crate) const INITIALIZE_FIRST: &str = "Initialize this submodule first";
+pub(crate) const REFRESH_FIRST: &str = "Refresh this repository before trying again";
+pub(crate) const PUSH_CONFIRMED: &str = "Commit already confirmed on the remote";
+pub(crate) const RESTORE_DIFF_FIRST: &str =
+    "Restore the original diff before staging or discarding this file";
+pub(crate) const CANCELLED_WHILE_WAITING: &str = "Not done, because it was waiting for this";
+pub(crate) const NOT_PUSHED_YET: &str = "Not pushed yet";
+pub(crate) const NOT_FETCHED_YET: &str = "Not fetched yet";
+pub(crate) const NOT_FILLED_YET: &str = "Not filled yet";
+pub(crate) const NO_MESSAGE: &str = "No message";
+pub(crate) const ONE_MESSAGE_READY: &str = "The message is ready for 1 repository";
+pub(crate) const FETCHED_ONE: &str = "Fetched 1 repo";
+pub(crate) const PUSHED_ONE: &str = "Pushed 1 repo";
+pub(crate) const SEARCH_FILE_CHANGED: &str =
+    "This file has changed. Search again to see its current version.";
+pub(crate) const ADD_REPOSITORY_HINT: &str = "Edit this workspace to add a repository.";
+pub(crate) const CHECKING_REMOTE: &str = "Checking remote";
+pub(crate) const PUSH_NOT_CONFIRMED: &str = "Push not confirmed";
+pub(crate) const COMMIT_FOUND_ON_REMOTE: &str = "Commit found on remote";
+pub(crate) const REMOTE_BRANCH_NOT_FOUND: &str = "Branch not found on the remote";
+pub(crate) const COMMIT_NOT_FOUND: &str =
+    "Commit not found. Compare the destination before pushing again";
+pub(crate) const PUSH_UNKNOWN: &str =
+    "Push status unknown. Check the connection and try checking again";
+pub(crate) const NEW_DESTINATION: &str = "New branch. Push once will create it.";
+pub(crate) const REMOTE_CONTAINS_COMMIT: &str = "The remote branch already contains this commit.";
+pub(crate) const REMOTE_DIVERGED: &str =
+    "The remote branch exists and does not contain this commit.";
+pub(crate) const UNVERIFIED_DESTINATION: &str =
+    "Unable to verify the destination. Check access and fetch its history.";
+pub(crate) const ALREADY_UP_TO_DATE: &str = "Already up to date";
+pub(crate) const NO_RELIABLE_COUNT: &str =
+    "No reliable local count. The branch may be created on the remote.";
+pub(crate) const WAIT_CREATE: &str = "Wait for the repository to be created";
+pub(crate) const WAIT_EDIT: &str = "Wait for your last change to finish";
+pub(crate) const WAIT_COMPOSE: &str = "Wait for Auto Commit to finish";
+pub(crate) const WAIT_SYNC: &str = "Wait for Smart Submodule Sync to finish";
+pub(crate) const WAIT_REMOTE: &str = "Wait for the remote change to finish";
+pub(crate) const WAIT_HISTORY: &str = "Wait for the history operation to finish";
+pub(crate) const WAIT_REWRITE: &str = "Wait for the last commit to be updated";
+pub(crate) const WAIT_COMMIT: &str = "Wait for the commit to finish";
+pub(crate) const WAIT_CHECKOUT: &str = "Wait for the checkout to finish";
+pub(crate) const WAIT_SUBMODULE: &str = "Wait for the submodule to finish initializing";
+pub(crate) const WAIT_STASH: &str = "Wait for the other stash to finish";
+pub(crate) const WAIT_PULL: &str = "Wait for the pull to finish";
+pub(crate) const WAIT_FETCH: &str = "Wait for the fetch to finish";
+pub(crate) const WAIT_PUSH: &str = "Wait for the push to finish";
+pub(crate) const WAIT_WORKTREE: &str = "Wait for the other worktree to finish";
+pub(crate) const QUITTING: &str = "Gitok is about to quit";
+pub(crate) const WAIT_PUSH_ALL: &str = "Wait for Push all to finish";
+pub(crate) const WAIT_FETCH_ALL: &str = "Wait for Fetch all to finish";
+pub(crate) const READING_WHAT_HAS_CHANGED: &str = "Reading what has changed";
+pub(crate) const PUSH_AFTER_PULL_FAILED: &str =
+    "Pull finished, but the push destination changed. Review the remote before pushing.";
+pub(crate) const ADDRESS_HIDDEN: &str = "Address hidden";
+pub(crate) const CHANGE_ADDRESS: &str = "Change address";
+pub(crate) const CONFIRM_REMOVE_REMOTE: &str = "Remove this remote?";
+pub(crate) const CHANGE_ADDRESS_MENU: &str = "Change address…";
+pub(crate) const ADD_REMOTE: &str = "Add remote";
+pub(crate) const SAVE_REMOTE_HINT: &str = "Save this address in the local repository";
+pub(crate) const USE_FOR_ISSUES_PRS: &str = "Use for Issues & PRs";
+pub(crate) const REMOVE_THIS_REMOTE: &str = "Remove this remote";
+pub(crate) const KEEP_ONE_COMMIT: &str = "Keep at least one commit.";
+pub(crate) const REORDER_HINT: &str = "Reorder or drop a commit to continue.";
+pub(crate) const ACKNOWLEDGE_HISTORY: &str = "Acknowledge the published history warning first.";
+pub(crate) const REPOSITORY_MISSING: &str = "Repository unavailable.";
+pub(crate) const DROP: &str = "Drop";
+pub(crate) const RESTORE: &str = "Restore";
+pub(crate) const PUBLISHED_HISTORY: &str = "A remote branch contains this history. Rewriting it changes commit IDs and may disrupt collaborators.";
+pub(crate) const CHECKING_HISTORY: &str = "Checking history…";
+pub(crate) const UNAVAILABLE: &str = "Unavailable";
+pub(crate) const SETTINGS_FOLDER_UNAVAILABLE: &str = "Settings folder unavailable.";
+pub(crate) const SIDEBAR_CHANGED: &str =
+    "Sidebar changed in another window. Reopen Gitok to use its order.";

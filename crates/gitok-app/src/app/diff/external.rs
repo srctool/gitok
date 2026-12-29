@@ -1,5 +1,6 @@
 //! Berikan salinan kedua sisi diff, bukan path asli di working tree.
 use super::Gitok;
+use crate::i18n::review as review_text;
 use crate::settings::DiffTool;
 use gitok_core::FileContent;
 use gpui_kit::{AppContext as _, Context};
@@ -12,8 +13,7 @@ use tempfile::TempDir;
 impl Gitok {
     pub(in crate::app) fn external_diff(&mut self, cx: &mut Context<Self>) {
         let Some(tool) = self.settings.diff_tool().cloned() else {
-            self.notice =
-                Some(String::from("Choose an External Diff Tool in Settings first.").into());
+            self.notice = Some(String::from(review_text::CHOOSE_EXTERNAL_DIFF).into());
             cx.notify();
             return;
         };
@@ -118,9 +118,7 @@ fn copies(names: [&Path; 2], pair: [FileContent; 2]) -> Result<(TempDir, [PathBu
                 ));
             }
         };
-        let name = names[i]
-            .file_name()
-            .ok_or("The file name is unavailable.")?;
+        let name = names[i].file_name().ok_or(review_text::NO_FILENAME)?;
         let dir = folder.path().join(side);
         fs::create_dir(&dir).map_err(failure)?;
         paths[i] = dir.join(name);

@@ -1,6 +1,8 @@
 //! Tab Remotes. Tindakan ubah dan hapus membawa alamat yang dilihat pengguna,
 //! supaya tidak menimpa perubahan dari terminal saat menunggu persetujuan.
 
+use crate::i18n::controls;
+use crate::i18n::operations as operations_text;
 use gitok_core::{RemoteEntry, RepoNode, repository_url};
 use gpui_kit::{
     AnyElement, App, Context, Focusable as _, IntoElement, ParentElement as _,
@@ -28,7 +30,7 @@ use crate::{
 /// ke label, tooltip, dialog konfirmasi, maupun isian untuk mengubahnya.
 pub(super) fn visible(url: &str) -> &str {
     if url.contains("://") && repository_url(url).is_err() {
-        "Address hidden"
+        operations_text::ADDRESS_HIDDEN
     } else {
         url
     }
@@ -81,7 +83,7 @@ impl Gitok {
                     "Current address\n{}\n\nNew address\n{url}\n\nBranches will keep tracking this remote. Separate push addresses stay unchanged.",
                     visible(&remote.fetch)
                 ),
-                button: "Change address",
+                button: operations_text::CHANGE_ADDRESS,
             };
             self.confirm(question, repo, action, window, cx);
         } else {
@@ -118,12 +120,12 @@ impl Gitok {
             return;
         };
         let question = Question {
-            title: "Remove this remote?".into(),
+            title: operations_text::CONFIRM_REMOVE_REMOTE.into(),
             description: format!(
                 "{}\n\nGit will remove its remote-tracking branches and unset their upstream links. Local branches, files and the server repository stay intact.",
                 addresses(remote)
             ),
-            button: "Remove",
+            button: crate::i18n::review::REMOVE,
         };
         self.confirm(
             question,
@@ -146,9 +148,9 @@ impl Gitok {
         let editing = self.remote_editing.as_ref();
         let refusal = self.refusal_of(&repo.path, &self.new_remote(cx));
         let label = if editing.is_some() {
-            "Change address…"
+            operations_text::CHANGE_ADDRESS_MENU
         } else {
-            "Add remote"
+            operations_text::ADD_REMOTE
         };
         let save = primary_button("save-remote", label, refusal.is_none(), cx)
             .when(refusal.is_none(), |this| {
@@ -156,11 +158,12 @@ impl Gitok {
             });
         let name = match editing {
             Some(remote) => {
-                let cancel = button("cancel-remote", "Cancel", !busy, cx).when(!busy, |item| {
-                    item.on_click(
-                        cx.listener(|this, _, window, cx| this.cancel_edit_remote(window, cx)),
-                    )
-                });
+                let cancel = button("cancel-remote", crate::i18n::navigation::CANCEL, !busy, cx)
+                    .when(!busy, |item| {
+                        item.on_click(
+                            cx.listener(|this, _, window, cx| this.cancel_edit_remote(window, cx)),
+                        )
+                    });
                 h_flex()
                     .gap_2()
                     .child(
@@ -176,7 +179,7 @@ impl Gitok {
                 Input::new(&self.remote_name)
                     .disabled(busy)
                     .text_sm()
-                    .aria_label("Remote name"),
+                    .aria_label(controls::REMOTE_NAME),
             ),
         };
         let owner = cx.entity().downgrade();
@@ -187,7 +190,7 @@ impl Gitok {
                 .any(|r| r.name == *name && r.github_repository().as_ref() == Some(slug))
         });
         let list = if all.is_empty() {
-            blank("No remotes yet. Add one to publish, pull, or push.", cx).into_any_element()
+            blank(controls::EMPTY_REMOTES, cx).into_any_element()
         } else {
             components::list(
                 "remotes",
@@ -233,7 +236,7 @@ impl Gitok {
             })
             .when(has_source, |panel| {
                 panel.child(h_flex().px_6().pb_1().child(
-                    button("open-hosting", "GitHub · Issues & PRs…", true, cx).on_click(
+                    button("open-hosting", controls::GITHUB_ISSUES_PRS, true, cx).on_click(
                         cx.listener(|app, _, window, cx| app.open_hosting(false, window, cx)),
                     ),
                 ))
@@ -254,12 +257,12 @@ impl Gitok {
                                     Input::new(&self.remote_url)
                                         .disabled(busy)
                                         .text_sm()
-                                        .aria_label("Remote address"),
+                                        .aria_label(controls::REMOTE_ADDRESS),
                                 ),
                             )
                             .child(hint(
                                 save,
-                                refusal.unwrap_or("Save this address in the local repository"),
+                                refusal.unwrap_or(operations_text::SAVE_REMOTE_HINT),
                             )),
                     ),
             )
@@ -320,7 +323,7 @@ fn render_row(
         let label = if active {
             "✓ Issues & PRs"
         } else {
-            "Use for Issues & PRs"
+            operations_text::USE_FOR_ISSUES_PRS
         };
         let source=components::choice(label,active,cx).on_click(move|_,_,cx|{
             let _=owner.update(cx,|app,cx|{
@@ -337,28 +340,32 @@ fn render_row(
     let sender = owner.clone();
     let destination = remote.clone();
     let path = repo.to_owned();
-    row = row.child(
-        button("push-to", "Push to…", true, cx).on_click(move |_, window, cx| {
+    row = row.child(button("push-to", controls::PUSH_TO, true, cx).on_click(
+        move |_, window, cx| {
             let _ = sender.update(cx, |app, cx| {
                 app.push_to(path.clone(), destination.clone(), window, cx);
             });
-        }),
-    );
+        },
+    ));
     let (changer, changed) = (owner.clone(), remote.clone());
     let (remover, removed) = (owner.clone(), remote.clone());
     row.child(
-        button("edit-remote", "Edit", true, cx).on_click(move |_, window, cx| {
+        button("edit-remote", controls::EDIT, true, cx).on_click(move |_, window, cx| {
             let _ = changer.update(cx, |this, cx| this.edit_remote(&changed, window, cx));
         }),
     )
     .child(
-        icon_button("remove-remote", IconName::Trash, "Remove this remote", cx).on_click(
-            move |_, window, cx| {
-                let _ = remover.update(cx, |this, cx| {
-                    this.confirm_remote_removal(&removed, window, cx)
-                });
-            },
-        ),
+        icon_button(
+            "remove-remote",
+            IconName::Trash,
+            operations_text::REMOVE_THIS_REMOTE,
+            cx,
+        )
+        .on_click(move |_, window, cx| {
+            let _ = remover.update(cx, |this, cx| {
+                this.confirm_remote_removal(&removed, window, cx)
+            });
+        }),
     )
     .into_any_element()
 }

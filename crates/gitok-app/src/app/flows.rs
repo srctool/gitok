@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_WORKSPACE_BRANCH").is_some() {
+            workspace_branches(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_CLEANUP").is_some() {
             cleanup_branches(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -232,6 +236,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         file_history(&mut flow, &repos).await;
         editing_history(&mut flow, &repos).await;
         cleanup_branches(&mut flow, &repos).await;
+        workspace_branches(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -8519,4 +8524,53 @@ async fn prerequisites(flow: &mut Flow<'_>) {
     if env::var("GITOK_CHECK_PREREQUISITES").as_deref() == Ok("desktop") {
         fs::File::create_new(case.join("verified")).unwrap();
     }
+}
+
+async fn workspace_branches(flow: &mut Flow<'_>, repos: &Repos) {
+    let paths = ["branch-one", "branch-two"].map(|name| repos.beside(name));
+    let [a, b] = &paths;
+    for path in &paths {
+        fs::create_dir(path).unwrap();
+        git(path, &["init", "-qb", "main"]);
+        save(path, "a.txt", "base\n");
+    }
+    flow.with(|app, w, cx| {
+        let saved = app
+            .chooser
+            .projects
+            .save_workspace(None, "Workspace branches", &paths)
+            .unwrap();
+        app.open_workspace(saved, w, cx);
+    });
+    flow.idle().await;
+    flow.select(a);
+    let view = flow.with(|app, w, cx| app.workspace_branch(w, cx).unwrap());
+    flow.with_window(|w, cx| view.update(cx, |v, cx| v.select_all(w, cx)));
+    for n in [2, 1] {
+        flow.with_window(|_, cx| view.update(cx, |v, cx| v.review(cx)));
+        let start = Instant::now();
+        while flow.with_window(|_, cx| view.read(cx).ready_count()) != n
+            && start.elapsed() < Duration::from_secs(8)
+        {
+            flow.pause(PAUSE).await;
+        }
+        let ready = flow.with_window(|_, cx| view.read(cx).ready_count());
+        flow.check("review only unfinished destinations", ready == n, ready);
+        flow.draw();
+        if n == 2 {
+            fs::write(b.join("a.txt"), "local").unwrap();
+        }
+        flow.with_window(|w, cx| view.update(cx, |v, cx| v.submit(w, cx)));
+        flow.idle().await;
+        flow.draw();
+        flow.check(
+            "only approved branches change and local edits survive",
+            git(a, &["branch", "--show-current"]) == "topic"
+                && git(b, &["branch", "--show-current"]) == if n == 2 { "main" } else { "topic" }
+                && fs::read(b.join("a.txt")).unwrap() == b"local",
+            n,
+        );
+    }
+    flow.with_window(|w, cx| w.close_dialog(cx));
+    flow.open_project(&repos.root).await;
 }

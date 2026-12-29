@@ -67,6 +67,10 @@ pub(super) enum Action {
     },
     Push(PushTarget),
     SmartSync(Arc<SyncPlan>, usize),
+    WorkspaceBranch(
+        Arc<gitok_core::BranchPlan>,
+        Arc<OnceLock<Result<(), String>>>,
+    ),
     Switch(BranchEntry),
     CheckoutCommit {
         from: Branch,
@@ -322,7 +326,8 @@ impl Action {
             Self::Grouped(..) | Self::Commit { .. } => Kind::Commit,
             Self::Replay(..) => Kind::Replay,
             Self::Amend(..) | Self::UndoCommit(_) => Kind::Rewrite,
-            Self::Switch(_)
+            Self::WorkspaceBranch(..)
+            | Self::Switch(_)
             | Self::CheckoutCommit { .. }
             | Self::RecoverBranch { .. }
             | Self::CreateBranch(_)
@@ -428,6 +433,12 @@ impl Action {
                 }
                 gitok_core::run_submodule_sync(&plan.steps[*index], cancel).map(drop)
             }
+            Self::WorkspaceBranch(plan, _) => {
+                if plan.repo() != repo {
+                    return Err(GitError::Failed(operations_text::REFRESH_FIRST.into()));
+                }
+                plan.run()
+            }
             Self::Switch(branch) => gitok_core::switch(repo, branch),
             Self::CheckoutCommit { from, oid } => gitok_core::checkout_commit(repo, from, oid),
             Self::RecoverBranch { oid, name } => gitok_core::recover_branch(repo, oid, name),
@@ -493,7 +504,10 @@ impl Action {
                 SyncStep::Push { .. } => text::PUSHING,
                 SyncStep::CommitPointers { .. } => text::COMMITTING_SUBMODULE_POINTERS,
             },
-            Self::Switch(_) => text::SWITCHING_BRANCH,
+            Self::WorkspaceBranch(plan, _) if plan.intent() == gitok_core::BranchIntent::Create => {
+                text::CREATING_BRANCH
+            }
+            Self::WorkspaceBranch(..) | Self::Switch(_) => text::SWITCHING_BRANCH,
             Self::CheckoutCommit { .. } => text::CHECKING_OUT_COMMIT,
             Self::RecoverBranch { .. } => text::CREATING_RECOVERY_BRANCH,
             Self::CreateBranch(_) | Self::IssueBranch { .. } => text::CREATING_BRANCH,
@@ -538,7 +552,10 @@ impl Action {
             Self::Pull { .. } => key::PULL,
             Self::Push(_) => key::PUSH,
             Self::SmartSync(..) => key::SMART_SYNC,
-            Self::Switch(_) => key::SWITCH,
+            Self::WorkspaceBranch(plan, _) if plan.intent() == gitok_core::BranchIntent::Create => {
+                key::CREATE_BRANCH
+            }
+            Self::WorkspaceBranch(..) | Self::Switch(_) => key::SWITCH,
             Self::CheckoutCommit { .. } => key::CHECKOUT_COMMIT,
             Self::RecoverBranch { .. } => key::RECOVER_BRANCH,
             Self::CreateBranch(_) | Self::IssueBranch { .. } => key::CREATE_BRANCH,
@@ -697,6 +714,10 @@ impl Job {
                 Action::CreateBranch(branch) | Action::IssueBranch { name: branch, .. },
                 Outcome::Done,
             ) => success::created_branch(branch),
+            (Action::WorkspaceBranch(plan, _), Outcome::Done) => match plan.intent() {
+                gitok_core::BranchIntent::Create => success::created_branch(plan.destination()),
+                gitok_core::BranchIntent::Switch => success::switched(plan.destination()),
+            },
             (Action::Switch(branch), Outcome::Done) => success::switched(branch.local_name()),
             (Action::CheckoutCommit { oid, .. }, Outcome::Done) => success::detached(&oid[..7]),
             (Action::RenameBranch { branch, to }, Outcome::Done) => {
@@ -1026,7 +1047,15 @@ impl Operations {
         if has_stopped {
             // Langkah berikutnya mengandalkan yang gagal ini: commit tanpa
             // file yang gagal di-stage lebih buruk daripada tidak commit.
-            finished.dropped = queue.drain(..).map(|job| job.action.name()).collect();
+            finished.dropped = queue
+                .drain(..)
+                .map(|job| {
+                    if let Action::WorkspaceBranch(_, receipt) = &job.action {
+                        let _ = receipt.set(Err(operations_text::CANCELLED_WHILE_WAITING.into()));
+                    }
+                    job.action.name()
+                })
+                .collect();
         }
         let kind = job.action.kind();
         if queue.is_empty() {

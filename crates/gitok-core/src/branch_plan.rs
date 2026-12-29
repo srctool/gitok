@@ -20,6 +20,11 @@ pub struct BranchPlan {
 
 impl BranchPlan {
     pub fn review(repo: &Path, name: &str, intent: BranchIntent) -> Result<Self, GitError> {
+        if crate::repository_root(repo)? != repo {
+            return Err(GitError::Failed(
+                "Repository root changed. Refresh the workspace.".into(),
+            ));
+        }
         let status = RepoStatus::read_at_root(repo)?;
         if status.lock.is_some() || status.ongoing.is_some() || !status.conflicts.is_empty() {
             return Err(GitError::Failed(
@@ -68,6 +73,9 @@ impl BranchPlan {
         })
     }
 
+    pub fn intent(&self) -> BranchIntent {
+        self.intent
+    }
     pub fn source(&self) -> &RepoStatus {
         &self.status
     }

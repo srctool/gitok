@@ -218,6 +218,10 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) {
         let repo = &job.repo;
+        if let Action::WorkspaceBranch(_, receipt) = &job.action {
+            let _ = receipt.set(result.as_ref().map(|_| ()).map_err(ToString::to_string));
+            cx.notify();
+        }
         let finished = self.operations.finish(lane, Ending::from(&result));
         if let Err(error) = &result {
             self.git_lost(error, window, cx);
@@ -556,6 +560,12 @@ impl Gitok {
             Action::Cleanup(row) => self.settings.move_issue_link(repo, &row.branch.name, None),
             Action::DeleteBranch(branch) if !branch.is_remote => {
                 self.settings.move_issue_link(repo, &branch.name, None)
+            }
+            Action::WorkspaceBranch(plan, _)
+                if plan.intent() == gitok_core::BranchIntent::Create =>
+            {
+                self.settings
+                    .move_issue_link(repo, plan.destination(), None)
             }
             Action::CreateBranch(name) | Action::RecoverBranch { name, .. } => {
                 self.settings.move_issue_link(repo, name, None)

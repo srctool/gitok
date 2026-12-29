@@ -25,6 +25,7 @@ pub(crate) mod sessions;
 pub(crate) mod settings;
 pub(crate) mod success;
 pub(crate) mod workspace;
+pub(crate) mod workspace_branch;
 
 pub(crate) fn number(count: usize) -> String {
     group_digits(&count.to_string())

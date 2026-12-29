@@ -947,3 +947,23 @@ fn reviewed_staging_stops_if_another_file_was_staged_while_waiting() {
     );
     assert_eq!(git(&repo, &["diff", "--cached", "--name-only"]), "other");
 }
+
+#[test]
+fn a_dropped_workspace_branch_can_be_reviewed_again() {
+    let dir = repository();
+    let root = gitok_core::repository_root(dir.path()).unwrap();
+    let plan =
+        gitok_core::BranchPlan::review(&root, "topic", gitok_core::BranchIntent::Create).unwrap();
+    let mut all = Operations::default();
+    let lane = all.add(root.clone(), stage()).unwrap();
+    let receipt = Arc::new(OnceLock::new());
+    assert!(
+        all.add(
+            root,
+            Action::WorkspaceBranch(Arc::new(plan), receipt.clone())
+        )
+        .is_none()
+    );
+    all.finish(&lane, Ending::Stopped);
+    assert!(matches!(receipt.get(), Some(Err(_))));
+}

@@ -409,3 +409,11 @@ Urutan pratinjau berjalan dari atas ke bawah. **Pick** mempertahankan commit. **
 **Autosquash** menyusun ulang daftar dari urutan awal berdasarkan awalan `fixup!` dan `squash!`. Target harus cocok dengan satu judul sebelumnya atau awalan hash minimal empat digit. Tinjau lagi seluruh urutan dan peringatan publikasi sebelum menjalankan rebase. Jika rebase berhenti, gunakan **Continue** dari Gitok agar perubahan pesan berikutnya diterapkan.
 
 Jalankan `cargo test --locked -p gitok-core --test replay` serta `GITOK_CHECK_REPLAY=1 cargo test --locked -p gitok-app --test flows -- run` di repo uji.
+
+### Branch cleanup
+
+Di Branches, pilih **Branch cleanup**. Gitok membandingkan branch lokal dengan branch aktif, menandai upstream yang tidak ditemukan dan commit terakhir yang berumur minimal 90 hari. Waktu fetch berasal dari `FETCH_HEAD` worktree ini. Jika data lama, lakukan fetch dahulu. Daftar menampilkan hingga lima commit yang belum masuk branch acuan.
+
+Gitok mengecualikan branch aktif, branch di worktree lain, serta `main`, `master`, `develop` dan `production`. Gunakan `git config --local --add gitok.protectedBranch 'release/*'` untuk menambahkan pengecualian berdasarkan awalan. Nama persis juga didukung. Pengecualian berlaku di Branch cleanup dan tidak membaca aturan proteksi GitHub.
+
+Hanya branch yang sudah tergabung dapat dipilih lewat **Review deletion** dan **Delete local branch**. Gitok memeriksa ulang tip dan acuan sebelum memakai `git branch --delete`, tanpa force atau penghapusan remote. Uji dengan `GITOK_CHECK_CLEANUP=1 cargo test --locked -p gitok-app --test flows -- run`.

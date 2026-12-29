@@ -553,6 +553,7 @@ impl Gitok {
             Action::RenameBranch { branch, to } => {
                 self.settings.move_issue_link(repo, &branch.name, Some(to))
             }
+            Action::Cleanup(row) => self.settings.move_issue_link(repo, &row.branch.name, None),
             Action::DeleteBranch(branch) if !branch.is_remote => {
                 self.settings.move_issue_link(repo, &branch.name, None)
             }

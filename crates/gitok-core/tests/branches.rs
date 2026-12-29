@@ -382,3 +382,46 @@ fn issue_branch_uses_the_selected_base_without_overwrite_or_tracking() {
     git(repo, &["branch", "-d", "base"]);
     assert!(gitok_core::create_branch_from(repo, "feat/2", &base).is_err());
 }
+
+#[test]
+fn cleanup_skips_protected_and_busy_branches_and_rechecks_before_deleting() {
+    use gitok_core::Cleanup;
+    let dir = repository(&[("a", b"base")]);
+    let repo = dir.path();
+    for name in ["merged", "other", "busy", "release/one", "develop", "stale"] {
+        git(repo, &["branch", name]);
+    }
+    git(repo, &["config", "gitok.protectedBranch", "release/*"]);
+    let tree = repo.join("linked");
+    git(repo, &["worktree", "add", tree.to_str().unwrap(), "busy"]);
+    git(
+        repo,
+        &["remote", "add", "origin", "https://example.invalid/app.git"],
+    );
+    git(repo, &["update-ref", "refs/remotes/origin/merged", "HEAD"]);
+    git(repo, &["switch", "stale"]);
+    save(repo, "b", "unique");
+    git(repo, &["config", "branch.stale.remote", "origin"]);
+    git(repo, &["config", "branch.stale.merge", "refs/heads/stale"]);
+    git(repo, &["switch", "main"]);
+    let review = Cleanup::read(repo).unwrap();
+    assert_eq!(review.candidates.len(), 3);
+    let item = |name: &str| {
+        review
+            .candidates
+            .iter()
+            .find(|b| b.branch.name == name)
+            .unwrap()
+    };
+    assert!(item("stale").gone && !item("stale").merged);
+    assert_eq!(item("stale").pending.len(), 1);
+    assert!(item("stale").delete(repo).is_err());
+    git(repo, &["branch", "-f", "other", "stale"]);
+    assert!(item("other").delete(repo).is_err());
+    item("merged").delete(repo).unwrap();
+    assert!(!names(repo).contains(&"merged".into()));
+    assert_eq!(
+        git(repo, &["rev-parse", "refs/remotes/origin/merged"]),
+        git(repo, &["rev-parse", "HEAD"])
+    );
+}

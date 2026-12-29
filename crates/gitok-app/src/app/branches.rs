@@ -1,5 +1,6 @@
 //! Tab Branches: berpindah, membuat, menggabungkan, dan menghapus branch.
 
+mod cleanup;
 use crate::i18n::review as review_text;
 use crate::i18n::{controls, history as history_text};
 use std::path::PathBuf;
@@ -175,6 +176,13 @@ impl Gitok {
                 )
                 .pb_1(),
             )
+            .child(h_flex().child(
+                button("cleanup", crate::i18n::cleanup::TITLE, true, cx).on_click(cx.listener(
+                    |app, _, window, cx| {
+                        app.cleanup(window, cx);
+                    },
+                )),
+            ))
             .child(div().flex_1().min_h_0().child(list))
             .into_any_element()
     }

@@ -90,6 +90,7 @@ pub(super) enum Action {
     },
     /// Hapus branch lokal yang sudah tergabung.
     DeleteBranch(BranchEntry),
+    Cleanup(Box<gitok_core::CleanupCandidate>),
     /// Gabungkan branch ke branch aktif.
     Merge {
         source: BranchEntry,
@@ -328,6 +329,7 @@ impl Action {
             | Self::IssueBranch { .. }
             | Self::UpdateSubmodule { .. }
             | Self::RenameBranch { .. }
+            | Self::Cleanup(_)
             | Self::DeleteBranch(_)
             | Self::Merge { .. } => Kind::Checkout,
             Self::Initialize(_) => Kind::Initialize,
@@ -435,6 +437,7 @@ impl Action {
             }
             Self::RenameBranch { branch, to } => gitok_core::rename_branch(repo, branch, to),
             Self::DeleteBranch(branch) => gitok_core::delete_branch(repo, branch),
+            Self::Cleanup(row) => row.delete(repo),
             Self::Merge { source, into, tips } => {
                 return gitok_core::merge_reviewed(repo, source, into, tips).map(Outcome::from);
             }
@@ -495,7 +498,7 @@ impl Action {
             Self::RecoverBranch { .. } => text::CREATING_RECOVERY_BRANCH,
             Self::CreateBranch(_) | Self::IssueBranch { .. } => text::CREATING_BRANCH,
             Self::RenameBranch { .. } => text::RENAMING_BRANCH,
-            Self::DeleteBranch(_) => text::DELETING_BRANCH,
+            Self::DeleteBranch(_) | Self::Cleanup(_) => text::DELETING_BRANCH,
             Self::Merge { .. } => text::MERGING,
             Self::Initialize(_) => text::INITIALIZING,
             Self::UpdateSubmodule { .. } => text::UPDATING_SUBMODULE,
@@ -540,7 +543,7 @@ impl Action {
             Self::RecoverBranch { .. } => key::RECOVER_BRANCH,
             Self::CreateBranch(_) | Self::IssueBranch { .. } => key::CREATE_BRANCH,
             Self::RenameBranch { .. } => key::RENAME_BRANCH,
-            Self::DeleteBranch(_) => key::DELETE_BRANCH,
+            Self::DeleteBranch(_) | Self::Cleanup(_) => key::DELETE_BRANCH,
             Self::Merge { .. } => key::MERGE,
             Self::Initialize(_) => key::INITIALIZE,
             Self::UpdateSubmodule { .. } => key::UPDATE_SUBMODULE,
@@ -699,6 +702,7 @@ impl Job {
             (Action::RenameBranch { branch, to }, Outcome::Done) => {
                 success::renamed(&branch.name, to)
             }
+            (Action::Cleanup(row), Outcome::Done) => success::deleted_branch(&row.branch.name),
             (Action::DeleteBranch(branch), Outcome::Done) => success::deleted_branch(&branch.name),
             (Action::Merge { source, into, .. }, Outcome::Merge(Merged::Committed)) => {
                 success::merged(&source.name, into)
@@ -776,7 +780,12 @@ impl Job {
         {
             return Err(GitError::Failed(operations_text::IDENTITY_CHANGED.into()));
         }
-        if let Action::DeleteBranch(branch) = &self.action {
+        let deleted = match &self.action {
+            Action::DeleteBranch(branch) => Some(branch),
+            Action::Cleanup(row) => Some(&row.branch),
+            _ => None,
+        };
+        if let Some(branch) = deleted {
             let tip = gitok_core::branch_tip(&self.repo, &branch.name)?;
             let _ = self.deleted.set(tip);
         }

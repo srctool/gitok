@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_CLEANUP").is_some() {
+            cleanup_branches(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_REPLAY").is_some() {
             editing_history(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -227,6 +231,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         dragging_files(&mut flow, &repos).await;
         file_history(&mut flow, &repos).await;
         editing_history(&mut flow, &repos).await;
+        cleanup_branches(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -2797,6 +2802,36 @@ async fn agent_worktree(flow: &mut Flow<'_>, repos: &Repos) {
         "unexpected result on main",
     );
     flow.with(|this, _, cx| this.choose_agent(None, cx));
+    flow.open_project(&repos.root).await;
+}
+
+async fn cleanup_branches(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("cleanup");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "a", "base");
+    git(&repo, &["branch", "merged"]);
+    git(&repo, &["update-ref", "refs/remotes/origin/merged", "HEAD"]);
+    flow.open_project(&repo).await;
+    let view = flow.with(|app, window, cx| app.cleanup(window, cx).unwrap());
+    let start = Instant::now();
+    while !flow.with_window(|_, cx| view.update(cx, |v, cx| v.review_named("merged", cx)))
+        && start.elapsed() < Duration::from_secs(8)
+    {
+        flow.pause(PAUSE).await
+    }
+    flow.draw();
+    let before = git(&repo, &["branch", "--list", "merged"]);
+    flow.with_window(|window, cx| view.update(cx, |v, cx| v.submit(window, cx)));
+    flow.idle().await;
+    flow.check(
+        "cleanup waits for approval and leaves the remote ref intact",
+        !before.is_empty()
+            && git(&repo, &["branch", "--list", "merged"]).is_empty()
+            && git(&repo, &["rev-parse", "refs/remotes/origin/merged"]) == head(&repo),
+        "unexpected branch state",
+    );
+    flow.pause(Duration::from_millis(350)).await;
     flow.open_project(&repos.root).await;
 }
 

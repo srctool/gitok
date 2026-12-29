@@ -8,6 +8,8 @@ mod agent;
 mod agent_privacy;
 mod agent_worktree;
 mod branches;
+mod cleanup;
+pub use cleanup::{Cleanup, CleanupCandidate};
 mod browse;
 pub use browse::{TreeEntry, TreeKind, browse_blob, browse_diff, browse_tree};
 mod cancel;

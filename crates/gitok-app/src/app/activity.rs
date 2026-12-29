@@ -106,6 +106,7 @@ impl Activity {
                 };
                 text::sync_step(i + 1, plan.steps.len(), label)
             }
+            Action::Cleanup(row) => text::delete_branch(&row.branch.name),
             Action::DeleteBranch(b) => text::delete_branch(&b.name),
             action => action.label().into(),
         };

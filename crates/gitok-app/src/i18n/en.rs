@@ -4,6 +4,7 @@ use jiff::Timestamp;
 pub(crate) mod activity;
 pub(crate) mod agents;
 pub(crate) mod changes;
+pub(crate) mod cleanup;
 pub(crate) mod controls;
 pub(crate) mod discard;
 pub(crate) mod guided;

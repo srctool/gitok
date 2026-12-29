@@ -345,3 +345,13 @@ diizinkan: `git config --global core.longpaths true`.
 
 **Linux: galat `xkbcommon` atau `fontconfig` saat menautkan.** Paket `-dev` di
 bagian [persiapan](#persiapan) belum terpasang.
+
+### Uji baca GitHub langsung
+
+Gunakan akun `gh` yang sudah masuk dan pilih repo yang diizinkan. Tes ini dilewati dalam pengujian rutin. Untuk menguji paginasi, gunakan repo dengan lebih dari 25 issue terbuka dan setidaknya satu PR terbuka.
+
+```sh
+GITOK_TEST_GITHUB_REPO=cli/cli cargo test --locked -p gitok-core --test hosting_live -- --ignored --nocapture
+```
+
+Ulangi dengan `owner/repo` privat yang diizinkan. Tes membaca daftar issue dan PR, halaman issue berikutnya bila ada, diskusi pertama dari masing-masing daftar, dan Merge Queue cabang default. Tes memeriksa konsistensi akun dan pemisahan nomor issue dari PR. Keluaran hanya menampilkan jumlah entri halaman pertama. Nilai `None` berarti antrean tidak tersedia.

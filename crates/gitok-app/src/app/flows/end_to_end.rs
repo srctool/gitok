@@ -89,12 +89,21 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
     flow.press(shortcuts::PALETTE);
     flow.query("Show Branches");
     flow.press("enter");
-    flow.listed().await;
+    // Daftar sebelumnya masih bisa terlihat saat Git selesai berpindah branch.
+    let current = |app: &mut super::Gitok, name: &str| {
+        matches!(&app.navigation.tab().listing, Some(Ok(super::Listing::Branches(all)))
+            if all.iter().any(|item| item.is_current && item.name == name))
+    };
+    flow.until("main in the branch list", |app| current(app, "main"))
+        .await;
     flow.pause(Duration::from_millis(350)).await;
     for (branch, oid, content) in [("topic", &base, "start\nend\n"), ("main", &local, edited)] {
         flow.click_control(SWITCH_LOCAL);
         flow.idle().await;
-        flow.listed().await;
+        flow.until(&format!("{branch} in the branch list"), |app| {
+            current(app, branch)
+        })
+        .await;
         let shown = flow.status(&repo).branch;
         flow.check(
             "E2E switches the branch and worktree together",

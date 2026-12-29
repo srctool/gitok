@@ -1,7 +1,7 @@
 //! Konfirmasi amend dan undo. Pesan di sini terpisah dari draf commit baru.
 
-use crate::i18n::controls;
 use crate::i18n::workspace as workspace_text;
+use crate::i18n::{controls, history as history_text};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -288,17 +288,7 @@ impl Review {
         if self.edit == Edit::Amend {
             return workspace_text::AMEND_DESCRIPTION.into();
         }
-        let target = match revision.parents() {
-            [] => workspace_text::EMPTY_BRANCH_WARNING.to_owned(),
-            [parent] => format!("Move back to {}.", &parent[..7]),
-            [parent, ..] => format!(
-                "Undo this merge back to its first parent {}. A new commit will not recreate the merge.",
-                &parent[..7]
-            ),
-        };
-        format!(
-            "{target} Keep the index and working files intact. The combined changes below will be staged. Unstaged edits stay unstaged."
-        )
+        history_text::undo(revision.parents())
     }
 
     fn files(&self, revision: Arc<Revision>, cx: &App) -> Div {
@@ -321,11 +311,13 @@ impl Review {
             move |ix, cx| {
                 let line = h_flex().h(px(ROW)).text_size(theme::MEDIUM);
                 if ix == offset {
-                    return line.child(format!("{label} · {total}")).into_any_element();
+                    return line
+                        .child(history_text::section(label, total))
+                        .into_any_element();
                 }
                 if ix == 0 {
                     return line
-                        .child(format!("Staged edits to include · {staged}"))
+                        .child(history_text::section(history_text::STAGED_EDITS, staged))
                         .into_any_element();
                 }
                 let file = if ix < offset {
@@ -361,7 +353,7 @@ impl Render for Review {
             let blocked = self.blocked(revision, cx);
             enabled = blocked.is_none();
             let subject = revision.message().lines().next().unwrap_or_default();
-            let title = format!("{} · {} · {subject}", &revision.oid()[..7], self.branch);
+            let title = history_text::revision_title(&revision.oid()[..7], &self.branch, subject);
             let path = short_path(&self.repo);
             let remote = if revision.published() {
                 workspace_text::PUBLISHED_WARNING

@@ -52,7 +52,7 @@ impl Gitok {
             return;
         }
         let path = file.change.path.clone();
-        let title = format!("Resolve conflict · {}", path.display());
+        let title = crate::i18n::changes::resolve(&path);
         let owner = cx.entity().downgrade();
         let view = cx.new(|cx: &mut Context<Resolver>| {
             let folder = repo.clone();

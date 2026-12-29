@@ -1,8 +1,8 @@
 //! Riwayat satu file di tab History. Diff, daftar dan Blame mengacu ke
 //! commit yang sama walaupun pengguna mengubah HEAD dari terminal.
 
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{controls, history as history_text};
 use std::{path::PathBuf, sync::Arc};
 
 use gitok_core::{BlameLine, ChangeKind, FileHistory, FileRevision, GitError};
@@ -373,7 +373,7 @@ impl Gitok {
             .child(components::path(&path, false, cx))
             .child(hint(
                 components::short_hash(&oid, cx).id("revision-hash"),
-                format!("Committed version at {oid}"),
+                history_text::committed_at(&oid),
             ))
             .child(
                 choice(crate::i18n::navigation::FILE_HISTORY, !blame, cx).on_click(cx.listener(
@@ -445,14 +445,12 @@ impl Gitok {
                 };
                 let commit = &revision.commit;
                 let selected = active.as_ref() == Some(&commit.oid);
-                let hash = commit.short_oid().to_owned();
-                let label = format!(
-                    "{} · {} · {} · {}\n{}",
-                    hash,
-                    commit.author,
-                    commit.day,
-                    commit.subject,
-                    super::changes::describe(&revision.change)
+                let label = history_text::file_revision(
+                    commit.short_oid(),
+                    &commit.author,
+                    &commit.day,
+                    &commit.subject,
+                    &super::changes::describe(&revision.change),
                 );
                 open_row(ix, selected, label.clone(), cx)
                     .track_focus(&focus.of(ix, cx))
@@ -465,10 +463,9 @@ impl Gitok {
                             .truncate()
                             .text_size(theme::SMALL)
                             .text_color(cx.theme().muted_foreground)
-                            .child(format!(
-                                "{} → {}",
+                            .child(history_text::comparison(
                                 from.display(),
-                                revision.change.path.display()
+                                revision.change.path.display(),
                             ))
                     }))
                     .child(
@@ -484,7 +481,7 @@ impl Gitok {
                             .truncate()
                             .text_size(theme::SMALL)
                             .text_color(cx.theme().muted_foreground)
-                            .child(format!("{} · {}", commit.day, commit.author)),
+                            .child(history_text::byline(&commit.day, &commit.author)),
                     )
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |this, cx| this.select_revision(ix, cx));
@@ -514,13 +511,7 @@ impl Gitok {
                 let line = &lines[ix];
                 let owner = owner.clone();
                 let mono = cx.theme().mono_font_family.clone();
-                let label = format!(
-                    "{} · {} · Line {}\n{}",
-                    line.oid,
-                    line.author,
-                    ix + 1,
-                    line.text
-                );
+                let label = history_text::blame(&line.oid, &line.author, ix + 1, &line.text);
                 open_row(ix, false, label.clone(), cx)
                     .track_focus(&focus.of(ix, cx))
                     .child(row_hint(label))
@@ -541,7 +532,7 @@ impl Gitok {
                             .text_right()
                             .font_family(mono.clone())
                             .text_color(cx.theme().muted_foreground)
-                            .child((ix + 1).to_string()),
+                            .child(crate::i18n::number(ix + 1)),
                     )
                     .child(
                         div()

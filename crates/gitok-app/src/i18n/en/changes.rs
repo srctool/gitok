@@ -58,9 +58,47 @@ pub(crate) fn with_note(description: &str, note: &str) -> String {
     format!("{description}, {note}")
 }
 
+pub(crate) fn display_error(error: impl Display) -> String {
+    format!("This change could not be displayed. {error}")
+}
+
+pub(crate) fn resolve(path: &Path) -> String {
+    format!("Resolve conflict · {}", path.display())
+}
+
+pub(crate) fn pointer(direction: &str, ahead: u32, behind: u32) -> String {
+    format!(
+        "{direction} · {} ahead · {} behind",
+        number(ahead as usize),
+        number(behind as usize)
+    )
+}
+
+pub(crate) fn additions(count: usize) -> String {
+    format!("+{}", number(count))
+}
+
+pub(crate) fn deletions(count: usize) -> String {
+    format!("−{}", number(count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diff_keeps_the_signs_and_pointer_direction() {
+        assert_eq!(additions(1234), "+1,234");
+        assert_eq!(deletions(5678), "−5,678");
+        assert_eq!(
+            pointer("Diverged", 1002, 3),
+            "Diverged · 1,002 ahead · 3 behind"
+        );
+        assert_eq!(
+            resolve(Path::new("résumé 東京")),
+            "Resolve conflict · résumé 東京"
+        );
+    }
 
     #[test]
     fn comparison_formats_counts_without_changing_paths() {

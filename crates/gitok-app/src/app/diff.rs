@@ -6,8 +6,8 @@ mod images;
 mod lines;
 mod review;
 
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{changes as changes_text, controls};
 use images::Images;
 use std::{cell::Cell, rc::Rc};
 
@@ -154,8 +154,7 @@ pub(super) struct Part {
 fn parse(patch: &Result<Patch, GitError>) -> Result<Vec<DiffFile>, String> {
     match patch {
         Ok(Patch::Patch(patch)) => {
-            let files = DiffFile::parse(patch)
-                .map_err(|error| format!("This change could not be displayed. {error}"))?;
+            let files = DiffFile::parse(patch).map_err(changes_text::display_error)?;
             if files.is_empty() {
                 return Err(review_text::SAME_CONTENT.into());
             }
@@ -854,10 +853,7 @@ impl Gitok {
                     (0, _) => review_text::REWOUND,
                     _ => review_text::DIVERGED,
                 };
-                panel = panel.child(format!(
-                    "{direction} · {} ahead · {} behind",
-                    drift.ahead, drift.behind
-                ));
+                panel = panel.child(changes_text::pointer(direction, drift.ahead, drift.behind));
                 for commit in [pair.before(), pair.after()] {
                     panel = panel.child(
                         h_flex()
@@ -1086,14 +1082,14 @@ impl Gitok {
                                 this.child(
                                     div()
                                         .text_color(theme.success)
-                                        .child(format!("+{additions}")),
+                                        .child(changes_text::additions(additions)),
                                 )
                             })
                             .when(deletions > 0, |this| {
                                 this.child(
                                     div()
                                         .text_color(theme.danger)
-                                        .child(format!("−{deletions}")),
+                                        .child(changes_text::deletions(deletions)),
                                 )
                             }),
                     )

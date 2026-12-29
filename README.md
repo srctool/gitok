@@ -147,7 +147,10 @@ keduanya ke tempat aman sebelum memulai lagi dengan pengaturan bawaan.
 Secara bawaan, Auto Commit memakai **No AI**. Saat Anda memilih Claude,
 OpenCode, atau Hermes di **Settings → Agent**, Gitok memeriksa program
 dengan `--help` tanpa mengirim isi repo. Saat Anda meminta pesan dengan AI,
-Gitok mengirim nama dan diff file terkait ke agent pilihan Anda.
+Gitok mengirim nama file, cuplikan diff dan instruksi ke agent pilihan Anda.
+[Aturan file sensitif](docs/instalasi.md#mengecualikan-file-dari-permintaan-ai)
+dapat memblokir pengiriman file privat untuk Auto Commit, Code review dan
+Agent task. Pilih **No AI** untuk menyusun pesan secara lokal.
 
 Jika program hilang, draf tetap tersedia. Pilih **Agent settings** untuk
 [memperbaiki lokasi program](docs/instalasi.md#agent-ai-opsional) atau
@@ -156,7 +159,9 @@ Jika program hilang, draf tetap tersedia. Pilih **Agent settings** untuk
 Gitok menjalankan `git` yang sudah terpasang di komputer Anda. SSH, credential
 helper, hook, dan tanda tangan commit berlaku sama seperti di terminal.
 
-> Gitok belum dirilis. Untuk mencobanya, jalankan dari kode sumber.
+Untuk mencoba Gitok Dev, jalankan dari kode sumber. Jika Anda menggunakan
+paket production, lihat [panduan update dan rollback](docs/instalasi.md#update-dan-rollback)
+untuk memeriksa pilihan pembaruan pada platform Anda.
 
 ## Prasyarat aplikasi
 

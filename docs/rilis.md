@@ -99,6 +99,14 @@ Installer Windows dibuat dengan Inno Setup 6. Paket Linux membutuhkan `rpm`, `rp
 
 ## Uji rollback
 
+Di macOS, uji juga pembukaan bundle hasil penggantian lewat LaunchServices.
+Tes ini membuka jendela dengan HOME dan repo sementara, menunggu tampilan
+digambar lalu keluar. Jalankan dari sesi grafis dengan ZIP lokal tepercaya.
+
+```sh
+GITOK_TEST_ARCHIVE=dist/Gitok-0.2.1-macos-universal.zip cargo test --locked -p gitok-core --lib update::install::tests::updated_bundle_opens_and_draws_in_an_isolated_home -- --ignored --exact
+```
+
 Untuk menjalankan simulasi di ketiga runner, gunakan
 `gh workflow run release.yml --ref main -f rollback=true`. Setelah paket
 pertama lulus, runner menambah nomor patch hanya di checkout sementara

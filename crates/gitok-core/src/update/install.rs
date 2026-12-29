@@ -359,7 +359,13 @@ impl Prepared {
         {
             return Err(CHANGED);
         }
-        self.replace(|install| restart(install, project))
+        let signal = self.stage.path().join("ready");
+        self.replace(|install| {
+            if install.target == Target::Mac {
+                return restart_bundle(install, project, &signal);
+            }
+            restart(install, project)
+        })
     }
 
     fn replace(
@@ -409,6 +415,54 @@ impl Prepared {
     }
 }
 
+const START_FAILED: &str =
+    "The new version could not open a window. The previous version was restored.";
+const READY: &str = "Gitok window ready";
+
+/// LaunchServices mengaktifkan bundle baru. -n wajib karena Gitok lama
+/// masih hidup dan harus tetap tersedia bila jendela baru gagal terbuka.
+fn bundle_command(install: &Installation, signal: &Path) -> Command {
+    let mut command = Command::new("/usr/bin/open");
+    command
+        .arg("-n")
+        .arg("--stdout")
+        .arg(signal)
+        .arg(&install.program)
+        .args(["--args", "--gitok-updated"]);
+    command
+}
+
+fn restart_bundle(
+    install: &Installation,
+    project: Option<&Path>,
+    signal: &Path,
+) -> Result<(), &'static str> {
+    use std::time::{Duration, Instant};
+    let mut command = bundle_command(install, signal);
+    if let Some(folder) = project.filter(|p| p.is_absolute() && p.is_dir()) {
+        command.arg(folder);
+    }
+    check_command(command).map_err(|_| START_FAILED)?;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(30) {
+        if ready_file(signal) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(START_FAILED)
+}
+
+fn ready_file(signal: &Path) -> bool {
+    let Ok(file) = fs::File::open(signal) else {
+        return false;
+    };
+    let mut line = String::new();
+    file.take(4096).read_to_string(&mut line).is_ok()
+        && line.ends_with('\n')
+        && line.lines().any(|s| s == READY)
+}
+
 /// Hanya anggap berhasil setelah versi baru membuka jendela. Jangan
 /// menjalankan dua salinan setelah timeout.
 fn restart(install: &Installation, project: Option<&Path>) -> Result<(), &'static str> {
@@ -418,8 +472,6 @@ fn restart(install: &Installation, project: Option<&Path>) -> Result<(), &'stati
         thread,
         time::Duration,
     };
-    const START_FAILED: &str =
-        "The new version could not open a window. The previous version was restored.";
     let mut command = install.command();
     command
         .arg("--gitok-updated")
@@ -436,7 +488,7 @@ fn restart(install: &Installation, project: Option<&Path>) -> Result<(), &'stati
             .lines()
             .map_while(Result::ok)
         {
-            if line == "Gitok window ready" {
+            if line == READY {
                 let _ = sender.send(());
                 break;
             }
@@ -518,6 +570,31 @@ mod tests {
         if install.target == Target::Portable {
             assert!(install.folder.join("portable").is_file());
         }
+    }
+
+    #[test]
+    fn launch_services_requires_an_independent_window_and_a_complete_signal() {
+        let (_root, prepared) = fixture(Target::Mac);
+        let signal = prepared.stage.path().join("ready");
+        let command = bundle_command(&prepared.install, &signal);
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [
+                std::ffi::OsStr::new("-n"),
+                std::ffi::OsStr::new("--stdout"),
+                signal.as_os_str(),
+                prepared.install.program.as_os_str(),
+                std::ffi::OsStr::new("--args"),
+                std::ffi::OsStr::new("--gitok-updated"),
+            ]
+        );
+        assert!(!ready_file(&signal));
+        for text in ["", "Gitok window ready", "Unexpected Gitok window ready\n"] {
+            fs::write(&signal, text).unwrap();
+            assert!(!ready_file(&signal));
+        }
+        fs::write(&signal, "Gitok window ready\n").unwrap();
+        assert!(ready_file(&signal));
     }
 
     #[test]
@@ -606,12 +683,16 @@ mod tests {
         assert_eq!(fs::read(stage.join("previous/Gitok.exe")).unwrap(), b"old");
     }
 
-    #[test]
-    #[ignore = "extracts and runs a trusted local package from the release build"]
-    fn built_package_verifies_and_rolls_back() {
-        let archive = PathBuf::from(env::var_os("GITOK_TEST_ARCHIVE").expect("archive path"))
+    fn trusted_local_package() -> (TempDir, Prepared) {
+        // Cargo menjalankan tes dari direktori crate. Runner dan panduan
+        // rilis memberikan path relatif terhadap akar workspace.
+        let requested = PathBuf::from(env::var_os("GITOK_TEST_ARCHIVE").expect("archive path"));
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(requested);
+        let archive = path
             .canonicalize()
-            .unwrap();
+            .unwrap_or_else(|error| panic!("Cannot locate {}: {error}", path.display()));
         let version = env!("CARGO_PKG_VERSION").parse().unwrap();
         let target = [
             Target::Mac,
@@ -623,12 +704,64 @@ mod tests {
         .into_iter()
         .find(|target| archive.file_name().unwrap() == target.name(version).as_str())
         .expect("expected a package matching this build");
-        let (_root, prepared) = fixture(target);
+        let (root, prepared) = fixture(target);
         let install = prepared.install;
         let stage = tempfile::tempdir_in(&install.folder).unwrap();
         let copy = stage.path().join(target.name(version));
         fs::copy(archive, &copy).unwrap();
         let valid = install.unpack(stage, &copy, version).unwrap();
+        (root, valid)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "opens a window using a trusted local universal ZIP"]
+    fn updated_bundle_opens_and_draws_in_an_isolated_home() {
+        let (root, valid) = trusted_local_package();
+        assert_eq!(valid.install.target, Target::Mac);
+        let signal = root.path().join("window.log");
+        let home = root.path().join("home");
+        let repo = root.path().join("test project");
+        fs::create_dir(&home).unwrap();
+        assert!(
+            Command::new("/usr/bin/git")
+                .args(["init", "-q"])
+                .arg(&repo)
+                .env("HOME", &home)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .status()
+                .unwrap()
+                .success()
+        );
+        valid
+            .replace(|new| {
+                let launch = bundle_command(new, &signal);
+                let mut command = Command::new(launch.get_program());
+                command
+                    .args(["-W", "--env"])
+                    .arg(format!("HOME={}", home.display()))
+                    .args(["--env", "GIT_CONFIG_NOSYSTEM=1"])
+                    .args(launch.get_args())
+                    .arg("--check-window")
+                    .arg(&repo);
+                check_command(command)?;
+                if !ready_file(&signal)
+                    || !fs::read_to_string(&signal)
+                        .unwrap()
+                        .contains("Window drawn.")
+                {
+                    return Err(START_FAILED);
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    #[ignore = "extracts and runs a trusted local package from the release build"]
+    fn built_package_verifies_and_rolls_back() {
+        let (_root, valid) = trusted_local_package();
+        let install = valid.install.clone();
         let result = valid.replace(|updated| {
             assert!(updated.executable().is_file());
             Err("simulate failed restart")

@@ -10,6 +10,14 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- **Update** mengunduh dan memeriksa paket yang sesuai sebelum membuka
+  versi baru. Jika pemasangan gagal, Gitok mencoba memulihkan versi lama.
+  Lihat [format yang didukung](docs/instalasi.md#update-dan-rollback).
+- **Privasi AI** melindungi nama file sensitif dan aturan tambahan
+  `gitok-sensitive` dari pengiriman ke agent. Pesan lokal **No AI**
+  menonaktifkan transport Git saat menyusun pesan.
+- Paket distribusi menyertakan lisensi Gitok dan pemberitahuan pihak ketiga.
+
 - **Diff Theme** di Changes, perbandingan revisi dan Compare Files menyimpan
   tema khusus untuk area diff tanpa mengubah tema aplikasi atau posisi baca.
 - **Compare Files** di halaman awal membandingkan dua file teks berdampingan

@@ -149,7 +149,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes xvfb weston mesa-vulkan-drivers \
-            libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6
+            libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6 libglib2.0-bin
           dpkg-query --show xvfb weston mesa-vulkan-drivers
       - name: Prepare
         run: |
@@ -157,8 +157,8 @@ jobs:
           "program/${{ matrix.program }}" --version
           git --version
       - name: Check Git and optional GitHub CLI from the desktop
-        if: runner.os == 'macOS'
-        run: GITOK_CHECK_PREREQUISITES=desktop program/flows run program/gitok
+        if: runner.os != 'Linux'
+        run: GITOK_CHECK_PREREQUISITES=desktop program/flows run "program/${{ matrix.program }}"
       - name: Open a window and run the flows
         if: runner.os != 'Linux'
         run: |
@@ -171,6 +171,7 @@ jobs:
           env -u WAYLAND_DISPLAY xvfb-run --auto-servernum \
             program/gitok --check-window . | tee result.txt
           grep --quiet X11 result.txt
+          env -u WAYLAND_DISPLAY GITOK_CHECK_PREREQUISITES=desktop xvfb-run --auto-servernum program/flows run program/gitok
           env -u WAYLAND_DISPLAY GITOK_CHECK_PREREQUISITES=1 xvfb-run --auto-servernum program/flows run program/gitok
           env -u WAYLAND_DISPLAY xvfb-run --auto-servernum program/flows run program/gitok
       - name: Open a window and run the flows on Wayland
@@ -188,5 +189,6 @@ jobs:
           done
           env -u DISPLAY program/gitok --check-window . | tee result.txt
           grep --quiet Wayland result.txt
+          env -u DISPLAY GITOK_CHECK_PREREQUISITES=desktop program/flows run program/gitok
           env -u DISPLAY GITOK_CHECK_PREREQUISITES=1 program/flows run program/gitok
           env -u DISPLAY program/flows run program/gitok

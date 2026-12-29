@@ -7893,7 +7893,6 @@ fn write_hook(path: &Path, script: &str) {
 }
 
 async fn prerequisites(flow: &mut Flow<'_>) {
-    #[cfg(target_os = "macos")]
     if env::var("GITOK_CHECK_PREREQUISITES").as_deref() == Ok("desktop") {
         assert!(env::var_os("TERM").is_none());
     }
@@ -7935,4 +7934,7 @@ async fn prerequisites(flow: &mut Flow<'_>) {
         assert!(app.selected_repo().unwrap().status().is_some());
     });
     assert!(!marker.exists());
+    if env::var("GITOK_CHECK_PREREQUISITES").as_deref() == Ok("desktop") {
+        fs::File::create_new(case.join("verified")).unwrap();
+    }
 }

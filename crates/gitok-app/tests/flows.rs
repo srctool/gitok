@@ -12,6 +12,9 @@
 //! skenarionya, dan sebagai terminal dan editor. Program Gitok yang lain bisa disebut setelah
 //! `run`.
 
+#[path = "flows/desktop.rs"]
+mod desktop;
+
 use std::{
     env,
     ffi::OsString,
@@ -546,9 +549,9 @@ fn prerequisites(
     root: &Path,
     environment: &[(&str, OsString)],
 ) -> ExitCode {
+    let desktop = env::var("GITOK_CHECK_PREREQUISITES").as_deref() == Ok("desktop");
     #[cfg(target_os = "macos")]
-    let bundle = (env::var("GITOK_CHECK_PREREQUISITES").as_deref() == Ok("desktop"))
-        .then(|| desktop_bundle(gitok, root));
+    let bundle = desktop.then(|| desktop::desktop_bundle(gitok, root));
     for (git, gh) in [(false, false), (false, true), (true, false), (true, true)] {
         let case = root.join(format!("git-{git} gh-{gh}"));
         let bin = case.join("bin");
@@ -577,9 +580,12 @@ fn prerequisites(
             // Siapkan program di luar PATH untuk instalasi saat jendela terbuka.
             fs::copy(program, case.join("installer")).unwrap();
         }
-        #[cfg(target_os = "macos")]
-        if let Some(bundle) = &bundle {
-            if !launch_desktop(bundle, &app, &case) || called.exists() {
+        if desktop {
+            #[cfg(target_os = "macos")]
+            let started = desktop::launch_desktop(bundle.as_ref().unwrap(), &app, &case);
+            #[cfg(not(target_os = "macos"))]
+            let started = desktop::launch_shortcut(&app, &case);
+            if !started || called.exists() {
                 return ExitCode::FAILURE;
             }
             println!("ok       desktop startup git={git}, gh={gh}");
@@ -595,72 +601,4 @@ fn prerequisites(
         println!("ok       startup git={git}, gh={gh}");
     }
     ExitCode::SUCCESS
-}
-
-#[cfg(target_os = "macos")]
-fn desktop_bundle(gitok: &Path, root: &Path) -> PathBuf {
-    let app = root.join("Gitok Dev Test.app");
-    let contents = app.join("Contents");
-    fs::create_dir_all(contents.join("MacOS")).unwrap();
-    fs::copy(gitok, contents.join("MacOS/gitok")).unwrap();
-    fs::write(
-        contents.join("Info.plist"),
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.gitok.dev.prerequisites</string>
-<key>CFBundleExecutable</key><string>gitok</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-</dict></plist>"#,
-    )
-    .unwrap();
-    app
-}
-
-#[cfg(target_os = "macos")]
-fn launch_desktop(bundle: &Path, app: &Command, case: &Path) -> bool {
-    let log = case.join("window.log");
-    let errors = case.join("errors.log");
-    let mut open = Command::new("/usr/bin/open");
-    open.args(["-n", "-W", "--stdout"])
-        .arg(&log)
-        .arg("--stderr")
-        .arg(&errors);
-    for (key, value) in app.get_envs() {
-        if let Some(value) = value
-            && key != "TERM"
-            && key != "SHELL"
-        {
-            let mut assignment = key.to_owned();
-            assignment.push("=");
-            assignment.push(value);
-            open.arg("--env").arg(assignment);
-        }
-    }
-    // Shell kosong mencegah login shell memulihkan PATH pengguna dalam tes.
-    let result = open
-        .env_remove("TERM")
-        .args([
-            "--env",
-            "SHELL=",
-            "--env",
-            "GITOK_CHECK_PREREQUISITES=desktop",
-        ])
-        .arg(bundle)
-        .arg("--args")
-        .args(app.get_args())
-        .status()
-        .unwrap();
-    // open -W menunggu aplikasi, tetapi tidak mengembalikan kode keluar Gitok.
-    let ready = fs::read_to_string(log)
-        .unwrap_or_default()
-        .lines()
-        .any(|line| line == "Prerequisites verified");
-    if !result.success() || !ready {
-        eprintln!(
-            "Desktop prerequisite check failed: {}",
-            fs::read_to_string(errors).unwrap_or_default()
-        );
-        return false;
-    }
-    true
 }

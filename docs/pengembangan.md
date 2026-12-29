@@ -82,11 +82,13 @@ memakainya. Saat Git belum tersedia, tes memeriksa panduan instalasi,
 menambahkan perantara Git ke PATH yang sama, lalu memicu **Check again**.
 Proyek dan kedua submodule harus terbaca tanpa membuka ulang jendela.
 
-Di macOS, gunakan `GITOK_CHECK_PREREQUISITES=desktop` pada perintah yang
-sama untuk membuka bundle Dev sementara lewat LaunchServices tanpa
-`TERM`. Tes ini mengisolasi shell dan tidak memakai pengaturan pengguna.
-Pada CI, skenario terminal berjalan di macOS, Windows, Linux X11 dan
-Wayland. Skenario LaunchServices hanya berjalan di macOS.
+Ganti nilai `1` dengan `desktop` untuk peluncuran tanpa `TERM`. Tes ini
+memakai bundle sementara lewat LaunchServices di macOS, shortcut
+`.lnk` lewat Windows PowerShell di Windows, dan entri `.desktop` lewat
+`/usr/bin/gio launch` di Linux. Di Ubuntu, pasang `libglib2.0-bin` untuk
+menyediakan GIO. Setiap peluncur memakai folder sementara dan tes menunggu
+konfirmasi dari Gitok sendiri. CI mencakup mode desktop dan terminal
+di macOS, Windows, Linux X11 dan Wayland.
 
 Untuk [uji beban proyek besar](benchmarks/README.md#uji-beban-proyek-besar),
 jalankan `python3 scripts/benchmark.py --load --release > beban.json`.

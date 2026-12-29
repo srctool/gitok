@@ -265,7 +265,8 @@ pub(super) const INCOMING: usize = 19;
 pub(super) const OUTGOING: usize = 20;
 pub(super) const SWITCH_LOCAL: usize = 21;
 pub(super) const SYNC: usize = 22;
-const CONTROL_COUNT: usize = 23;
+pub(super) const DIAGNOSTICS: usize = 23;
+const CONTROL_COUNT: usize = 24;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {

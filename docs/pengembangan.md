@@ -83,7 +83,10 @@ Setelah baris kedua masuk commit terpisah, tes berpindah dari `main` ke
 
 Hook `pre-receive` pada remote lokal sementara menolak push saat **Sync**.
 Tes memeriksa pesan penolakan, kegagalan push di Activity, dua commit lokal
-yang belum terkirim, dan posisi branch di kedua repo. Setelah hook dilepas,
+yang belum terkirim, dan posisi branch di kedua repo. Tes membuka **Preview
+diagnostics** dan membandingkan JSON dengan data untuk clipboard dan berkas
+sementara. Tes ini tidak mengganti clipboard sistem atau membuka dialog
+penyimpanan. Setelah hook dilepas,
 klik **Sync** kedua harus menerbitkan commit yang sama dan mengembalikan
 penghitung ahead dan behind ke nol.
 

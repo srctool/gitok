@@ -22,7 +22,17 @@ use gpui_kit::{
     },
     div, px,
 };
-use std::{collections::VecDeque, path::PathBuf};
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+mod diagnostics;
+use diagnostics::Report;
+
+const MAX_EVENTS: usize = 200;
+const RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Default)]
 pub(super) struct Activity(VecDeque<Event>);
@@ -31,6 +41,9 @@ pub(super) struct Activity(VecDeque<Event>);
 struct Event {
     repo: PathBuf,
     time: String,
+    expires: Instant,
+    operation: &'static str,
+    duration_ms: u128,
     branch: String,
     step: String,
     result: &'static str,
@@ -39,6 +52,13 @@ struct Event {
 }
 
 impl Activity {
+    fn expire(&mut self, now: Instant) -> Option<Duration> {
+        while self.0.back().is_some_and(|event| event.expires <= now) {
+            self.0.pop_back();
+        }
+        self.0.back().map(|event| event.expires - now)
+    }
+
     #[cfg(not(feature = "production"))]
     pub(super) fn last_failed(&self, repo: &std::path::Path, step: &str) -> bool {
         self.0.front().is_some_and(|event| {
@@ -78,6 +98,9 @@ impl Activity {
         };
         self.0.push_front(Event {
             repo: job.repo.clone(),
+            operation: job.action.name(),
+            duration_ms: job.elapsed().as_millis(),
+            expires: Instant::now() + RETENTION,
             time: jiff::Timestamp::now()
                 .strftime("%Y-%m-%d %H:%M:%S UTC")
                 .to_string(),
@@ -94,7 +117,7 @@ impl Activity {
                 None
             },
         });
-        self.0.truncate(200);
+        self.0.truncate(MAX_EVENTS);
     }
 }
 
@@ -103,12 +126,42 @@ pub(super) struct ActivityView {
     id: Option<DialogId>,
     repo: PathBuf,
     events: Vec<Event>,
+    _expiry: Option<gpui_kit::Task<()>>,
+    pub(super) report: Option<Report>,
+    feedback: Option<String>,
     pub(super) log: Option<Result<Vec<ReflogEntry>, GitError>>,
     pub(super) history: bool,
     pub(super) undo: Option<String>,
 }
 
 impl Gitok {
+    pub(super) fn record_activity(
+        &mut self,
+        job: &Job,
+        branch: Option<String>,
+        result: &Result<Outcome, GitError>,
+        cx: &mut Context<Self>,
+    ) {
+        let empty = self.activity.0.is_empty();
+        self.activity.record(job, branch, result);
+        if empty {
+            // Satu timer untuk seluruh jendela, termasuk ketika tidak ada operasi baru.
+            cx.spawn(async move |owner, cx| {
+                let mut delay = RETENTION;
+                loop {
+                    cx.background_executor().timer(delay).await;
+                    let Ok(Some(next)) =
+                        owner.update(cx, |app, _| app.activity.expire(Instant::now()))
+                    else {
+                        break;
+                    };
+                    delay = next;
+                }
+            })
+            .detach();
+        }
+    }
+
     pub(super) fn show_activity(
         &self,
         window: &mut Window,
@@ -118,11 +171,12 @@ impl Gitok {
             return None;
         }
         let repo = self.navigation.repo()?.clone();
+        let now = Instant::now();
         let events = self
             .activity
             .0
             .iter()
-            .filter(|e| e.repo == repo)
+            .filter(|e| e.repo == repo && e.expires > now)
             .cloned()
             .collect::<Vec<_>>();
         let candidate = self.selected_repo().and_then(|node| {
@@ -157,11 +211,43 @@ impl Gitok {
                 });
             })
             .detach();
+            // Dialog menyimpan salinan sendiri. Hentikan timer saat dialog ditutup.
+            let expiry = events.last().map(|last| {
+                let mut deadline = last.expires;
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(deadline.saturating_duration_since(Instant::now()))
+                            .await;
+                        let Ok(Some(next)) = this.update(cx, |view, cx| {
+                            let now = Instant::now();
+                            let count = view.events.len();
+                            view.events.retain(|event| event.expires > now);
+                            if view.events.len() != count {
+                                view.report = None;
+                                view.feedback = None;
+                                if view.events.is_empty() {
+                                    view.undo = None;
+                                    view.history = true;
+                                }
+                                cx.notify();
+                            }
+                            view.events.last().map(|event| event.expires)
+                        }) else {
+                            break;
+                        };
+                        deadline = next;
+                    }
+                })
+            });
             ActivityView {
+                _expiry: expiry,
                 owner,
                 id: None,
                 repo,
                 history: events.is_empty(),
+                report: None,
+                feedback: None,
                 events,
                 log: None,
                 undo: None,
@@ -284,7 +370,14 @@ impl ActivityView {
 
 impl Render for ActivityView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = div().id("activity").h(px(212.)).overflow_y_scroll();
+        let mut list = div()
+            .id(if self.report.is_some() {
+                "diagnostic-report"
+            } else {
+                "activity"
+            })
+            .h(px(212.))
+            .overflow_y_scroll();
         let preview = |i, commit: &Commit| {
             let target = commit.clone();
             button(
@@ -297,7 +390,9 @@ impl Render for ActivityView {
                 cx.listener(move |view, _, window, cx| view.preview(target.clone(), window, cx)),
             )
         };
-        if self.history {
+        if let Some(report) = &self.report {
+            list = list.child(report.text.clone());
+        } else if self.history {
             list = match &self.log {
                 None => list.child("Reading local reflog…"),
                 Some(Err(e)) => list.child(e.to_string()),
@@ -337,12 +432,10 @@ impl Render for ActivityView {
                                     .truncate()
                                     .child(format!("{} · {}", event.result, event.step)),
                             )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(theme::TINY)
-                                    .child(format!("{} · {}", event.time, event.branch)),
-                            ),
+                            .child(div().truncate().text_size(theme::TINY).child(format!(
+                                "{} · {} ms · {}",
+                                event.time, event.duration_ms, event.branch
+                            ))),
                     )
                     .children(event.deleted.as_ref().map(|commit| preview(i, commit)))
                     .children(self.undo.as_ref().filter(|_| i == 0).map(|oid| {
@@ -356,11 +449,53 @@ impl Render for ActivityView {
                     }))
             }));
         }
-        v_flex().gap_2().text_sm()
-            .child(div().truncate().child(super::repositories::short_path(&self.repo)))
-            .child(h_flex().gap_2().children([(false,"This window"),(true,"Local reflog")].into_iter().map(|(history,label)|choice(label,self.history==history,cx).on_click(cx.listener(move|view,_,_,cx|{view.history=history;cx.notify();})))))
+        let mut tabs = h_flex().gap_2().children(
+            [(false, "This window"), (true, "Local reflog")]
+                .into_iter()
+                .map(|(history, label)| {
+                    choice(label, self.report.is_none() && self.history == history, cx).on_click(
+                        cx.listener(move |view, _, _, cx| {
+                            view.report = None;
+                            view.feedback = None;
+                            view.history = history;
+                            cx.notify();
+                        }),
+                    )
+                }),
+        );
+        let help = if self.report.is_some() {
+            tabs = tabs.children(self.export_buttons(cx));
+            "Only time, operation, duration and result are included. Review the JSON before sharing."
+        } else {
+            if !self.events.is_empty() {
+                let preview = button("diagnostics", "Preview diagnostics", true, cx).on_click(
+                    cx.listener(|view, _, _, cx| {
+                        view.report = Some(Report::new(&view.events));
+                        view.feedback = None;
+                        cx.notify();
+                    }),
+                );
+                #[cfg(not(feature = "production"))]
+                let preview = super::flows::measure(preview, super::flows::DIAGNOSTICS);
+                tabs = tabs.child(preview);
+            }
+            "View a commit to inspect its files and choose Recover. Reflogs expire and cannot guarantee recovery of uncommitted changes."
+        };
+        v_flex()
+            .gap_2()
+            .text_sm()
+            .child(
+                div()
+                    .truncate()
+                    .child(super::repositories::short_path(&self.repo)),
+            )
+            .child(tabs)
             .child(list)
-            .child(div().text_size(theme::SMALL).child("View a commit to inspect its files and choose Recover. Reflogs expire and cannot guarantee recovery of uncommitted changes."))
+            .child(
+                div()
+                    .text_size(theme::SMALL)
+                    .child(self.feedback.clone().unwrap_or_else(|| help.into())),
+            )
     }
 }
 
@@ -393,6 +528,7 @@ mod tests {
             result,
             deleted,
             committed,
+            ..
         } = &history.0[0];
         assert_eq!(recorded, &repo);
         assert!(!time.contains("dummy"));
@@ -400,5 +536,43 @@ mod tests {
         assert_eq!(step, "commit");
         assert_eq!(*result, "Failed");
         assert!(deleted.is_none() && committed.is_none());
+
+        history.0[0].step = "delete branch private".into();
+        let report = Report::new(history.0.make_contiguous());
+        let rows: serde_json::Value = serde_json::from_str(&report.text).unwrap();
+        assert_eq!(
+            rows,
+            serde_json::json!([{
+                "time": history.0[0].time, "operation": "commit", "duration_ms": 0, "result": "Failed"
+            }])
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        std::fs::write(&path, "original").unwrap();
+        assert_eq!(
+            report.save(&path).unwrap_err().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+    }
+
+    #[test]
+    fn activity_keeps_the_newest_events_until_their_deadline() {
+        let mut history = Activity::default();
+        let repo = PathBuf::from("example");
+        let job = Job::new(&repo, repo.clone(), Action::Fetch);
+        for i in 0..=MAX_EVENTS {
+            history.record(&job, Some(i.to_string()), &Ok(Outcome::Done));
+        }
+        assert_eq!(history.0.len(), 200);
+        assert_eq!(history.0[0].branch, "200");
+        assert_eq!(history.0.back().unwrap().branch, "1");
+        let now = Instant::now();
+        history.0.back_mut().unwrap().expires = now;
+        let next = history.0[MAX_EVENTS - 2].expires;
+        assert_eq!(history.expire(now), Some(next - now));
+        assert_eq!(history.0.len(), 199);
+        assert_eq!(history.expire(now + Duration::from_secs(86400)), None);
+        assert!(history.0.is_empty());
     }
 }

@@ -681,7 +681,17 @@ memutuskan untuk mengirim lagi.
 
 Buka **History → Activity** atau cari **Activity and Recovery** di Command
 Palette. **This window** menampilkan operasi repo aktif dari 200 tindakan
-terakhir di jendela tersebut. Catatan ini hilang saat jendela ditutup.
+terakhir di jendela tersebut. Gitok menyimpannya di memori hingga 24 jam
+atau sampai jendela ditutup, mana yang lebih dulu.
+
+Jika ada operasi, pilih **Preview diagnostics** untuk meninjau laporan
+repo aktif. JSON hanya berisi waktu UTC, jenis operasi, durasi dalam
+milidetik, dan hasil. Nama branch, lokasi repo, isi commit, keluaran Git,
+dan reflog tidak disertakan. **Copy JSON** menyalin pratinjau ke clipboard.
+**Save JSON…** menyimpan isi yang sama ke berkas baru tanpa menimpa berkas
+lama. Gitok tidak mengirim laporan ke server. Salinan dan berkas yang
+Anda buat tetap berada di luar batas penyimpanan Activity.
+
 **Local reflog** membaca hingga 150 perpindahan ref yang masih dicatat Git.
 
 1. Cari commit sebelum reset atau amend. Untuk branch yang dihapus lewat

@@ -131,6 +131,39 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("{error:?}, failed push {failed}, ahead {ahead}"),
     );
 
+    let view = flow.with(|app, window, cx| app.show_activity(window, cx).unwrap());
+    flow.pause(Duration::from_millis(350)).await;
+    flow.draw();
+    let hidden = flow.with_window(|_, cx| view.read(cx).report.is_none());
+    flow.click_control(super::DIAGNOSTICS);
+    flow.draw();
+    let report = flow.with_window(|_, cx| view.read(cx).report.clone().unwrap());
+    let path = repos.beside("diagnostics.json");
+    report.save(&path).unwrap();
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&report.text).unwrap();
+    flow.check(
+        "E2E diagnostics preview matches clipboard and file after rejected push",
+        hidden
+            && rows[0]["operation"] == "push"
+            && rows[0]["result"] == "Failed"
+            && rows[0]["duration_ms"].as_u64().is_some_and(|ms| ms > 0)
+            && rows.iter().all(|row| row.as_object().unwrap().len() == 4)
+            && [
+                "e2e",
+                "main",
+                "Selected lines",
+                "Remaining line",
+                "measure.txt",
+            ]
+            .iter()
+            .all(|secret| !report.text.contains(*secret))
+            && report.clipboard().text().as_deref() == Some(report.text.as_ref())
+            && fs::read(path).unwrap() == report.text.as_bytes(),
+        "unexpected diagnostic fields or export mismatch",
+    );
+    flow.press("escape");
+    flow.pause(Duration::from_millis(350)).await;
+
     fs::remove_file(hook).unwrap();
     flow.click_control(SYNC);
     flow.idle().await;

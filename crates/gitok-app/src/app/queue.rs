@@ -774,7 +774,7 @@ impl Job {
         self.action.can_cancel() && self.cancel.is_open()
     }
 
-    fn elapsed(&self) -> Duration {
+    pub(super) fn elapsed(&self) -> Duration {
         self.started.get().map(Instant::elapsed).unwrap_or_default()
     }
 

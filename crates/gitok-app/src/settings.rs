@@ -165,6 +165,7 @@ struct Content {
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
     github_cli: Option<PathBuf>,
+    title_limits: std::collections::BTreeMap<PathBuf, usize>,
     github_sources: std::collections::BTreeMap<PathBuf, (String, String)>,
     appearance: Appearance,
     sidebar_width: Option<f32>,
@@ -353,6 +354,24 @@ impl Settings {
                 next.expected_identities.remove(&scope);
             }
         }
+        self.save(next)
+    }
+
+    pub(crate) fn title_limit(&self, repo: &Path) -> usize {
+        self.content
+            .title_limits
+            .get(repo)
+            .copied()
+            .filter(|n| *n > 0)
+            .unwrap_or(72)
+    }
+
+    pub(crate) fn set_title_limit(&mut self, repo: &Path, limit: usize) -> Result<(), String> {
+        if self.title_limit(repo) == limit {
+            return Ok(());
+        }
+        let mut next = self.content.clone();
+        next.title_limits.insert(repo.to_owned(), limit);
         self.save(next)
     }
 

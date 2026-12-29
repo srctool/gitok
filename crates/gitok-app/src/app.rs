@@ -29,6 +29,7 @@ mod file_history;
 pub(crate) mod flows;
 mod git_check;
 mod grouping;
+mod guided;
 mod history;
 mod hosting;
 mod identity;

@@ -371,7 +371,7 @@ impl Gitok {
                                 .aria_label(text::COMMIT_MESSAGE)
                                 .disabled(self.is_committing(&repo.path)),
                         )
-                        .child(self.render_auto_commit_note(status, cx)),
+                        .child(self.render_auto_commit_note(&repo.path, status, cx)),
                 )
             })
             .into_any_element()

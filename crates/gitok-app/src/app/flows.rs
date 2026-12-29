@@ -165,6 +165,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             workspace_sync(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_GUIDE").is_some() {
+            guided_message(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_LISTS").is_some() {
             changelists(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -213,6 +217,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         editing_history(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
+        guided_message(&mut flow, &repos).await;
         commit_groups(&mut flow, &repos).await;
         appearance(&mut flow, &repos).await;
         palette(&mut flow, &repos).await;
@@ -2872,6 +2877,92 @@ async fn changelists(flow: &mut Flow<'_>, repos: &Repos) {
             && git(&repo, &["diff", "--name-only", "HEAD^", "HEAD"]) == "README.md",
         format_args!("{log:?} {left:?} {draft:?}"),
     );
+    flow.open_project(&repos.root).await;
+}
+
+async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("guided");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "base", "base");
+    fs::write(repo.join("base"), "edited").unwrap();
+    git(&repo, &["add", "base"]);
+    let before = git(&repo, &["write-tree"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    flow.open_project(&repo).await;
+    flow.write(&repo, "fix: old draft");
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    flow.draw();
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            guide.fields[1].update(cx, |input, cx| input.set_value("discard me", window, cx));
+            guide.close(window, cx);
+        })
+    });
+    flow.pause(Duration::from_millis(350)).await;
+    let draft = flow.message(&repo);
+    flow.check(
+        "cancel keeps the original draft",
+        draft == "fix: old draft",
+        format_args!("{draft:?}"),
+    );
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            for (field, value) in guide.fields.iter().zip([
+                "ui",
+                "keep draft",
+                "first\nsecond",
+                "new input",
+                "Refs: #1",
+                "8",
+            ]) {
+                field.update(cx, |input, cx| input.set_value(value, window, cx));
+            }
+            guide.apply(window, cx);
+        })
+    });
+    flow.draw();
+    let draft = flow.message(&repo);
+    flow.check(
+        "overlong titles cannot replace the draft",
+        draft == "fix: old draft",
+        format_args!("{draft:?}"),
+    );
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            guide.fields[5].update(cx, |input, cx| input.set_value("50", window, cx));
+            guide.apply(window, cx);
+        })
+    });
+    flow.pause(Duration::from_millis(350)).await;
+    let draft = flow.message(&repo);
+    let saved = Settings::load(folders::settings()).0;
+    flow.check(
+        "guide only fills the draft and remembers the repository limit",
+        draft == "fix(ui)!: keep draft\n\nfirst\nsecond\n\nBREAKING CHANGE: new input\nRefs: #1"
+            && saved.title_limit(&repo) == 50
+            && saved.title_limit(&repos.root) == 72
+            && head == git(&repo, &["rev-parse", "HEAD"])
+            && before == git(&repo, &["write-tree"]),
+        format_args!("{draft:?}"),
+    );
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    flow.write(&repo, "newer draft");
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            guide.apply(window, cx);
+            guide.close(window, cx);
+        })
+    });
+    let draft = flow.message(&repo);
+    flow.check(
+        "guide preserves concurrent edits",
+        draft == "newer draft",
+        format_args!("{draft:?}"),
+    );
+    flow.write(&repo, "");
+    flow.pause(Duration::from_millis(350)).await;
     flow.open_project(&repos.root).await;
 }
 

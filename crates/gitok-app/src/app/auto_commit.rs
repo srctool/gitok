@@ -191,6 +191,7 @@ impl Gitok {
     /// Yang akan terjadi, terlihat sebelum tombolnya ditekan.
     pub(super) fn render_auto_commit_note(
         &self,
+        repo: &Path,
         status: &RepoStatus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -198,7 +199,16 @@ impl Gitok {
             Ok(_) => messages::compose_note(coverage(status), &self.writer()),
             Err(reason) => messages::disabled(reason),
         };
+        let path = repo.to_owned();
         h_flex()
+            .flex_wrap()
+            .child(
+                link("guided-message", crate::i18n::guided::TITLE, cx).on_click(cx.listener(
+                    move |app, _, window, cx| {
+                        app.guide(&path, window, cx);
+                    },
+                )),
+            )
             .pt_1()
             .gap_2()
             .children(

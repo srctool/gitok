@@ -15,8 +15,9 @@ Satu versi dapat dipakai di beberapa target.
 ## Memperbarui inventaris
 
 Jalankan dari akar repositori dengan Python 3.9 atau lebih baru dan Cargo.
-Perintah pertama menulis ulang CSV dan salinan lisensi Lucide. Perintah kedua
-hanya memeriksa kecocokan berkas dengan hasil yang dibuat ulang.
+Perintah pertama menulis ulang cargo.csv, review.csv dan salinan lisensi
+Lucide. Perintah kedua juga memeriksa bukti dari repositori asal tanpa
+mengubah berkas. Pemeriksaan ID blob memerlukan Git.
 
 ```sh
 python3 scripts/license-inventory.py
@@ -42,12 +43,36 @@ Inventaris ini belum memuat kumpulan lengkap pemberitahuan pihak ketiga.
 
 [Daftar pemeriksaan](review.csv) memetakan 44 entri tanpa berkas lisensi
 di akar crate ke 14 repositori dari metadata Cargo. Kolom revision dan
-path_in_vcs berasal dari `.cargo_vcs_info.json` dalam paket. Untuk 43 entri,
-periksa direktori crate dan induknya pada revisi itu sampai akar repositori.
-Untuk `mac` 0.1.1, revisi tidak tercantum. Cocokkan sumber dengan arsip
-versi tersebut sebelum mengambil atribusi. Dua berkas bernama `copying.rs`
-dalam masing-masing versi objc2-foundation adalah kode Rust.
-Daftar ini belum memverifikasi isi atau kepemilikan repositori asal.
+path_in_vcs berasal dari `.cargo_vcs_info.json` dalam paket. Gunakan
+[daftar bukti](sources.csv) untuk mencocokkan versi crate dengan berkas
+dalam [upstream](upstream/). Nama subfolder mengikuti nama repositori.
+Beberapa versi berbagi salinan jika isi berkas sama.
+
+| Status | Entri | Hasil pemeriksaan |
+| --- | ---: | --- |
+| source-file | 22 | Manifest cocok dengan revisi asal. Berkas lisensi tersedia di akar repositori. |
+| summary | 19 | [Penjelasan objc2](upstream/objc2/LICENSE.md) mencantumkan pilihan lisensi, tautan dan catatan Apple SDK. Periksa atribusi per crate sebelum membuat pemberitahuan. |
+| no-root-file | 2 | Manifest mac 0.1.1 dan seahash 4.1.0 cocok. Tidak ditemukan teks lisensi terpisah di akar repositori pada revisi terkait. |
+| revision-unavailable | 1 | API repositori servo/pathfinder tidak menemukan revisi pathfinder_geometry 0.5.1. Dua kandidat lain berbeda dari sumber Cargo. Jangan gunakan berkas pathfinder_simd sebagai pengganti tanpa pemeriksaan. |
+
+Untuk memperbarui bukti, periksa revisi di repositori asal dan cocokkan
+Cargo.toml pada path_in_vcs dengan Cargo.toml.orig di paket. Periksa juga
+berkas di direktori induk dan catatan dalam kode. Simpan salinan asli tanpa
+mengubah spasi atau akhir baris. Catat ID blob Git manifest serta setiap
+pasangan `nama@ID` di sources.csv. Gunakan titik koma untuk memisahkan
+beberapa berkas. Perbarui status dan jumlah di tabel lalu jalankan
+`--check`. Pemeriksaan lokal membandingkan dengan bukti yang dicatat,
+tanpa mengambil ulang revisi atau menilai kelengkapan atribusi.
+
+- Untuk mac 0.1.1 yang tidak memiliki metadata revisi, seluruh 12 berkas
+  sumber dan konfigurasi di [commit rilis](https://github.com/reem/rust-mac/tree/66afc663b68a65633ea165c742b5a9c6734581c2)
+  cocok dengan paket, termasuk Cargo.toml yang belum dinormalisasi.
+- Empat entri objc2 lama memakai [LICENSE.txt](upstream/objc2/LICENSE.txt).
+  Jangan memperluas atribusinya ke revisi yang hanya menyediakan LICENSE.md.
+- Periksa [LICENSE.chromium](upstream/accesskit/LICENSE.chromium) bersama
+  sumber AccessKit. Header common/src/lib.rs merujuk pada Chromium,
+  geometry.rs menyebut kurbo dan executor.rs di accesskit_unix menyebut zbus.
+  Pertahankan pemberitahuan dalam kode saat menyusun berkas distribusi.
 
 ## Aset
 

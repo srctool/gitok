@@ -40,7 +40,60 @@ def production_tree(target):
     return result
 
 
-def inventory():
+def git_blob(path):
+    return subprocess.check_output(
+        ["git", "hash-object", "--no-filters", str(path)], cwd=ROOT, text=True
+    ).strip()
+
+
+def check_sources(review, packages):
+    """Bandingkan bukti yang ditinjau manual dengan paket dan salinan lokal."""
+    with (OUTPUT / "sources.csv").open(encoding="utf-8", newline="") as source:
+        records = list(csv.DictReader(source))
+    entries = list(csv.DictReader(io.StringIO(review)))
+    if [(r["crate"], r["version"]) for r in records] != [
+        (r["crate"], r["version"]) for r in entries
+    ]:
+        raise SystemExit("Review changed: update sources.csv")
+    checked = {}
+    for row, record in zip(entries, records):
+        key = (row["crate"], row["version"])
+        revision = row["revision"]
+        if not revision and key == ("mac", "0.1.1"):
+            # Commit "Release 0.1.1." cocok dengan seluruh sumber paket.
+            revision = "66afc663b68a65633ea165c742b5a9c6734581c2"
+        if not revision or record["revision"] != revision:
+            raise SystemExit(f"Revision mismatch: {key}")
+        status = record["status"]
+        if status == "revision-unavailable":
+            if key != ("pathfinder_geometry", "0.5.1") or record["files"] or record["manifest_blob"]:
+                raise SystemExit(f"Unexpected source evidence: {key}")
+            continue
+        folder = Path(packages[key]["manifest_path"]).parent
+        manifest = folder / "Cargo.toml.orig"
+        if not manifest.exists():
+            manifest = folder / "Cargo.toml"
+        if git_blob(manifest) != record["manifest_blob"]:
+            raise SystemExit(f"Manifest mismatch: {key}")
+        if status == "no-root-file" and not record["files"] and key in {
+            ("mac", "0.1.1"), ("seahash", "4.1.0")
+        }:
+            continue
+        if status not in ("summary", "source-file") or not record["files"]:
+            raise SystemExit(f"Invalid license record: {key}")
+        repo = row["repository"].rsplit("/", 1)[-1]
+        for item in record["files"].split(";"):
+            name, expected = item.split("@")
+            if not name.startswith("LICENSE") or Path(name).name != name:
+                raise SystemExit(f"Invalid license filename: {name}")
+            path = OUTPUT / "upstream" / repo / name
+            if path not in checked:
+                checked[path] = git_blob(path) if path.is_file() else None
+            if checked[path] != expected:
+                raise SystemExit(f"License mismatch: {path}")
+
+
+def inventory(check=False):
     metadata = json.loads(
         cargo("metadata", "--format-version", "1", "--features", "gitok-app/production")
     )
@@ -88,6 +141,8 @@ def inventory():
             if lucide is not None:
                 raise ValueError("Multiple gpui-kit-assets versions")
             lucide = (folder / "LICENSE-LUCIDE").read_bytes()
+    if check:
+        check_sources(review.getvalue(), packages)
     if not lucide:
         raise ValueError("Missing Lucide license")
     return {
@@ -101,7 +156,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Compare without writing")
     args = parser.parse_args()
-    for name, data in inventory().items():
+    for name, data in inventory(args.check).items():
         path = OUTPUT / name
         if args.check:
             if not path.is_file() or path.read_bytes() != data:

@@ -1136,3 +1136,53 @@ fn missing_tracking_ref_is_not_proof_the_branch_needs_publishing() {
     assert_eq!(branch.push_config.label().as_deref(), Some("personal/main"));
     assert_eq!(git(&repo, &["config", "--local", "--list"]), config);
 }
+
+#[test]
+fn rejected_fork_push_compares_the_actual_destination_and_ff_only_uses_the_team() {
+    let storage = Remotes::new(&["team", "fork"]);
+    let (team, repo) = storage.pair("team");
+    git(&repo, &["remote", "add", "personal", &storage.url("fork")]);
+    git(&repo, &["push", "personal", "main"]);
+    git(&repo, &["config", "branch.main.pushRemote", "personal"]);
+    let fork = storage.clone("fork", "outside");
+    let stale = git(&repo, &["rev-parse", "origin/main"]);
+    save(&fork, "fork.txt", "outside");
+    push(&fork).unwrap();
+    save(&team, "team.txt", "team");
+    push(&team).unwrap();
+    save(&repo, "mine.txt", "mine");
+    let config = git(&repo, &["config", "--local", "--list"]);
+    let before = head(&repo);
+    let error = push(&repo).unwrap_err().to_string();
+    assert!(
+        error.contains("personal/main")
+            && error.contains("Incoming (1)")
+            && error.contains("Outgoing (1)")
+            && error.contains(&head(&fork)[..7])
+            && error.contains(&before[..7]),
+        "{error}"
+    );
+    assert!(!error.contains("Pull first") && !error.contains("git pull"));
+    assert_eq!(git(&repo, &["rev-parse", "origin/main"]), stale);
+    assert_eq!(git(&repo, &["rev-parse", "personal/main"]), head(&fork));
+    let error = gitok_core::pull(
+        &repo,
+        "main",
+        Some(gitok_core::PullStrategy::FastForward),
+        &Cancel::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("origin/main")
+            && error.contains(&head(&team)[..7])
+            && error.contains(&before[..7]),
+        "{error}"
+    );
+    assert_eq!(head(&repo), before);
+    assert_eq!(git(&repo, &["config", "--local", "--list"]), config);
+    assert_eq!(
+        git(&repo, &["ls-remote", "personal", "main"])[..40],
+        head(&fork)
+    );
+}

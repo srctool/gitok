@@ -203,7 +203,12 @@ pub fn pull(
     {
         if now.ahead == 0 {
             git::check_tree_change(repo, "@{upstream}", upstream)?;
-        } else if strategy != Some(PullStrategy::FastForward) {
+        } else if strategy == Some(PullStrategy::FastForward) {
+            let review = divergence(repo, "HEAD", "@{upstream}", upstream).unwrap_or_default();
+            return Err(GitError::Failed(format!(
+                "Fast-forward only stopped because both branches have new commits. Review the histories before choosing Merge or Rebase.{review}"
+            )));
+        } else {
             review_incoming(repo, upstream)?;
         }
     }
@@ -417,6 +422,80 @@ pub fn push(repo: &Path, target: &PushTarget, cancel: &Cancel) -> Result<(), Git
     }
 }
 
+/// Tampilkan tip yang benar-benar diambil, beserta beberapa commit unik
+/// pada masing-masing sisi. Jangan memakai upstream untuk menghitung fork.
+fn divergence(repo: &Path, local: &str, remote: &str, label: &str) -> Option<String> {
+    let tip = git::read(repo, ["rev-parse", "--verify", remote]).ok()?;
+    let tip = std::str::from_utf8(&tip).ok()?.trim();
+    let side = |from: &str, to: &str| {
+        let range = format!("{from}..{to}");
+        let count = git::count(repo, [range.as_str()]).ok()?;
+        let log = git::read(
+            repo,
+            [
+                "log",
+                "--no-decorate",
+                "--no-show-signature",
+                "--max-count=3",
+                "--format=%h %s",
+                &range,
+                "--",
+            ],
+        )
+        .ok()?;
+        let lines = String::from_utf8_lossy(&log);
+        let summary = lines
+            .lines()
+            .map(|line| line.chars().take(120).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Some((count, summary))
+    };
+    let (incoming, new) = side(local, tip)?;
+    if incoming == 0 {
+        return None;
+    }
+    let (outgoing, mine) = side(tip, local)?;
+    Some(git::redact_diagnostic(&format!(
+        "\nLast fetch from {label} at {}\nIncoming ({incoming})\n{new}\nOutgoing ({outgoing})\n{mine}",
+        tip.get(..7)?
+    )))
+}
+
+fn review_fork(repo: &Path, target: &PushTarget, cancel: &Cancel) -> Option<String> {
+    let config = &target.push_config;
+    let (remote, branch) = config.resolved_branch()?;
+    let tracking = config.tracking_ref()?;
+    if !tracking.starts_with("refs/remotes/")
+        || config.reread(repo, &target.branch).ok()?.ne(config)
+    {
+        return None;
+    }
+    let source = format!("refs/heads/{branch}");
+    git::write_until(
+        repo,
+        [
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--no-prune",
+            "--",
+            remote,
+            &source,
+        ],
+        Vec::new(),
+        cancel,
+        PUSH_CANCELLED,
+    )
+    .ok()?;
+    if config.reread(repo, &target.branch).ok()?.ne(config) {
+        return None;
+    }
+    divergence(repo, &target.commit, tracking, &config.label()?)
+}
+
 /// Ganti dua penolakan yang paling sering dengan langkah berikutnya.
 fn explain(repo: &Path, target: &PushTarget, error: GitError, cancel: &Cancel) -> GitError {
     let submodules = unpushed_submodules(repo);
@@ -433,12 +512,29 @@ fn explain(repo: &Path, target: &PushTarget, error: GitError, cancel: &Cancel) -
             .lines()
             .any(|line| line.trim_start().starts_with("! ["))
     };
+    let GitError::Failed(message) = &error else {
+        return error;
+    };
+    if !refused(message) {
+        return error;
+    }
+    if target.push_config.is_manual() || !pushes_to_upstream(repo, &target.branch) {
+        let Some(review) = review_fork(repo, target, cancel) else {
+            return error;
+        };
+        // Saran Pull bawaan Git bisa menunjuk ke repo tim, bukan fork.
+        let reason = message
+            .lines()
+            .filter(|line| !line.starts_with("hint:"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        return GitError::Failed(format!(
+            "Push was rejected. Compare the destination before integrating its commits.{review}\n{reason}"
+        ));
+    }
     // Remote sudah menjawab, jadi mengambil isinya aman dan sekaligus
     // memperbarui hitungan yang dilihat pengguna.
-    if matches!(&error, GitError::Failed(message) if refused(message))
-        && !target.push_config.is_manual()
-        && pushes_to_upstream(repo, &target.branch)
-        && fetch(repo, cancel).is_ok()
+    if fetch(repo, cancel).is_ok()
         && let Ok(branch) = Branch::read(repo)
         && branch.push_target().as_ref() == Some(target)
         && branch.behind > 0
@@ -447,8 +543,13 @@ fn explain(repo: &Path, target: &PushTarget, error: GitError, cancel: &Cancel) -
             1 => "1 commit that is".to_owned(),
             count => format!("{count} commits that are"),
         };
+        let review = branch
+            .upstream
+            .as_deref()
+            .and_then(|label| divergence(repo, &target.commit, "@{upstream}", label))
+            .unwrap_or_default();
         return GitError::Failed(format!(
-            "The remote has {commits} not here yet. Pull first, then push again."
+            "The remote has {commits} not here yet. Review the incoming commits before pulling.{review}"
         ));
     }
     error

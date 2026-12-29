@@ -7,6 +7,7 @@ pub(crate) mod navigation;
 pub(crate) mod operations;
 pub(crate) mod preferences;
 pub(crate) mod progress;
+pub(crate) mod repositories;
 pub(crate) mod review;
 pub(crate) mod rules;
 pub(crate) mod success;
@@ -25,6 +26,7 @@ pub(crate) fn number(count: usize) -> String {
 }
 
 pub(crate) enum Count {
+    Change,
     Commit,
     ChangedFile,
     ChangedPath,
@@ -44,6 +46,7 @@ pub(crate) enum Count {
 impl Count {
     pub(crate) fn label(self, count: usize) -> String {
         let (one, other) = match self {
+            Self::Change => ("change", "changes"),
             Self::Commit => ("commit", "commits"),
             Self::ChangedFile => ("file changed", "files changed"),
             Self::ChangedPath => ("changed path", "changed paths"),

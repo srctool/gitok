@@ -3,6 +3,7 @@
 mod dashboard;
 mod layout;
 use crate::i18n::controls;
+use crate::i18n::repositories as labels;
 use crate::i18n::workspace as workspace_text;
 pub(super) use layout::Layout;
 #[cfg(not(feature = "production"))]
@@ -76,20 +77,11 @@ impl Counts {
     }
 
     fn outgoing_label(self) -> String {
-        match (self.unknown_push, self.ahead) {
-            (true, 0) => "?".into(),
-            (true, n) => format!("{n}+?"),
-            (false, n) => n.to_string(),
-        }
+        labels::outgoing(self.unknown_push, self.ahead)
     }
 
     fn status_line(self) -> String {
-        format!(
-            "{} changed · ↓{} ↑{}",
-            self.changes,
-            self.behind,
-            self.outgoing_label()
-        )
+        labels::status(self.changes, self.behind, &self.outgoing_label())
     }
 
     fn conflict_badge(self, cx: &App) -> Option<impl IntoElement> {
@@ -180,21 +172,15 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                         crate::i18n::Count::ChangedPath.label(changes)
                     );
                     if conflicts > 0 {
-                        description.push_str(&format!(", {conflicts} unresolved"));
+                        description.push_str(&labels::unresolved(conflicts));
                     }
                     if branch.upstream.is_some() {
-                        description.push_str(&format!(
-                            ", {} to pull, {} to push",
-                            branch.behind,
-                            counts.outgoing_label()
-                        ));
+                        description
+                            .push_str(&labels::tracked(branch.behind, &counts.outgoing_label()));
                     } else if !branch.has_remote {
-                        description.push_str(", no remote");
+                        description.push_str(labels::NO_REMOTE);
                     } else if !branch.is_detached() {
-                        description.push_str(&format!(
-                            ", no upstream, {} to publish",
-                            counts.outgoing_label()
-                        ));
+                        description.push_str(&labels::publish(&counts.outgoing_label()));
                     }
                     (
                         SummaryState::Ready {
@@ -461,7 +447,7 @@ impl Gitok {
                     format!("{} / {}", project_name(&project), project_name(&repo))
                 };
                 let progress = job.progress();
-                let label = format!("{} · {progress} Open this repository", short_path(&repo));
+                let label = labels::open(&short_path(&repo), &progress);
                 let glow = Glow::new(cx.theme().muted, cx.theme().secondary_active);
                 let row = ringed(h_flex().id(ix))
                     .flex_none()
@@ -791,7 +777,7 @@ impl Gitok {
                             .px_2()
                             .gap_1()
                             .pressable(
-                                format!("{} {label}, {} conflicts", group.name, counts.conflicts),
+                                labels::group_action(&group.name, &label, counts.conflicts),
                                 cx,
                             )
                             .child(
@@ -1109,12 +1095,11 @@ fn repo_item(
     let show_extra_icon = fold.is_some();
     let collapsed = fold.as_ref().is_some_and(|(closed, _)| *closed);
     let detail = if collapsed && let Some(group) = repo.group {
-        format!(
-            "Group · {} changes · {} conflicts · ↓{} ↑{}",
+        labels::group(
             group.changes,
             group.conflicts,
             group.behind,
-            group.outgoing_label()
+            &group.outgoing_label(),
         )
     } else {
         repo.description.clone()
@@ -1275,18 +1260,8 @@ pub(super) fn sync_label(branch: &Branch) -> Option<String> {
 
 /// Selisih pointer submodule dalam kata-kata, bukan hash.
 pub(super) fn drift_label(drift: Option<Drift>) -> String {
-    let commits = |count: u32, kind: &str| match count {
-        1 => format!("1 {kind} commit"),
-        _ => format!("{count} {kind} commits"),
-    };
-    match drift {
-        Some(Drift { ahead, behind: 0 }) if ahead > 0 => commits(ahead, "new"),
-        Some(Drift { ahead: 0, behind }) if behind > 0 => commits(behind, "missing"),
-        Some(Drift { ahead, behind }) if ahead > 0 => {
-            format!("{}, {behind} missing", commits(ahead, "new"))
-        }
-        _ => "different commit".into(),
-    }
+    let (ahead, behind) = drift.map_or((0, 0), |d| (d.ahead, d.behind));
+    labels::drift(ahead, behind)
 }
 
 #[cfg(test)]

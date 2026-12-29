@@ -192,3 +192,26 @@ pub(crate) const HIDE: &str = "Hide";
 pub(crate) const INCOMING_FROM_PULL_SOURCE: &str = "Incoming from Pull source";
 pub(crate) const OUTGOING_TO_PUSH_DESTINATION: &str = "Outgoing to Push destination";
 pub(crate) const CHOOSE_GITHUB_CLI_EXECUTABLE: &str = "Choose GitHub CLI executable";
+
+pub(crate) fn worktree_folder(folder: impl std::fmt::Display) -> String {
+    format!("in {folder}")
+}
+
+pub(crate) fn worktree_in_use(path: impl std::fmt::Display) -> String {
+    format!("Already in use by the worktree at {path}")
+}
+
+pub(crate) fn delete_branch_title(branch: &str) -> String {
+    format!("Delete branch {branch}")
+}
+
+pub(crate) fn delete_branch_description(branch: &str) -> String {
+    format!(
+        "The local branch {branch} will be deleted. Git refuses while its \
+                                     commits are not merged anywhere yet."
+    )
+}
+
+pub(crate) fn rename_description(old: &str) -> String {
+    format!("{old} gets a new name. Its commits and history stay the same.")
+}

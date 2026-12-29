@@ -199,8 +199,8 @@ fn render_row(
     let elsewhere = branch.worktree.as_ref().map(|path| {
         let folder = path.file_name().unwrap_or(path.as_os_str());
         (
-            format!("in {}", folder.display()),
-            format!("Already in use by the worktree at {}", path.display()),
+            review_text::worktree_folder(folder.display()),
+            review_text::worktree_in_use(path.display()),
         )
     });
     let note = |text: String| {
@@ -231,7 +231,7 @@ fn render_row(
                     })
                 },
             );
-            let tip = format!("Merge {} into {into}", branch.name);
+            let tip = crate::i18n::operations::merge_title(&branch.name, into);
             hint(merge, blocked.unwrap_or(&tip))
         });
         let first = if let Some((text, tip)) = elsewhere {
@@ -290,12 +290,8 @@ fn render_row(
                 let _ = deleter.update(cx, |this, cx| {
                     if let Some(repo) = this.selected_repo().map(|repo| repo.path.clone()) {
                         let question = Question {
-                            title: format!("Delete branch {}", target.name),
-                            description: format!(
-                                "The local branch {} will be deleted. Git refuses while its \
-                                     commits are not merged anywhere yet.",
-                                target.name
-                            ),
+                            title: review_text::delete_branch_title(&target.name),
+                            description: review_text::delete_branch_description(&target.name),
                             button: review_text::DELETE_BRANCH,
                         };
                         this.confirm(
@@ -415,9 +411,7 @@ impl Render for Rename {
                 div()
                     .text_size(theme::SMALL)
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!(
-                        "{old} gets a new name. Its commits and history stay the same."
-                    )),
+                    .child(review_text::rename_description(&old)),
             )
     }
 }

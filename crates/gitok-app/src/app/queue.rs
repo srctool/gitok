@@ -43,6 +43,7 @@ pub(super) enum Action {
     Grouped(Arc<gitok_core::CommitPlan>, Vec<gitok_core::CommitGroup>),
     Amend(Arc<Revision>, String),
     UndoCommit(Arc<Revision>),
+    RebaseLayer(Arc<gitok_core::BranchStack>),
     Replay(
         Arc<gitok_core::Replay>,
         Vec<usize>,
@@ -326,7 +327,7 @@ impl Action {
             | Self::DiscardHunk(..) => Kind::Edit,
             Self::Compose { .. } => Kind::Compose,
             Self::Grouped(..) | Self::Commit { .. } => Kind::Commit,
-            Self::Replay(..) => Kind::Replay,
+            Self::RebaseLayer(_) | Self::Replay(..) => Kind::Replay,
             Self::Amend(..) | Self::UndoCommit(_) => Kind::Rewrite,
             Self::WorkspaceBranch(..)
             | Self::Switch(_)
@@ -399,6 +400,7 @@ impl Action {
             Self::Amend(revision, message) => {
                 return revision.amend(repo, message).map(Outcome::Committed);
             }
+            Self::RebaseLayer(plan) => plan.rebase_next(repo),
             Self::Replay(plan, order, actions) => plan.run_actions(repo, order, actions),
             Self::UndoCommit(revision) => revision.undo(repo),
             Self::Grouped(plan, groups) => {
@@ -503,7 +505,7 @@ impl Action {
                 Some(Agent::OpenCode) => text::OPENCODE_IS_WRITING_THE_MESSAGE,
                 Some(Agent::Hermes) => text::HERMES_IS_WRITING_THE_MESSAGE,
             },
-            Self::Replay(..) => text::UPDATING_HISTORY,
+            Self::RebaseLayer(_) | Self::Replay(..) => text::UPDATING_HISTORY,
             Self::Grouped(..) => text::COMMITTING_GROUPS,
             Self::Commit { .. } => text::COMMITTING,
             Self::Amend(..) => text::AMENDING_THE_LAST_COMMIT,
@@ -556,6 +558,7 @@ impl Action {
             Self::Stage(_) | Self::StageHunk(..) => key::STAGE,
             Self::Unstage(_) | Self::UnstageHunk(..) => key::UNSTAGE,
             Self::Discard(_) | Self::DiscardHunk(..) => key::DISCARD,
+            Self::RebaseLayer(_) => gitok_core::Operation::Rebase.label(),
             Self::Replay(plan, ..) => plan.operation().label(),
             Self::Grouped(..) => key::GROUPED,
             Self::Commit { .. } => key::COMMIT,
@@ -720,6 +723,7 @@ impl Job {
                 });
                 success::committed(matches!(self.action, Action::Amend(..)), hash)
             }
+            (Action::RebaseLayer(_), Outcome::Done) => crate::i18n::stack::DONE.into(),
             (Action::Replay(plan, ..), Outcome::Done) => {
                 success::replay_finished(crate::i18n::replay::label(plan.operation()))
             }

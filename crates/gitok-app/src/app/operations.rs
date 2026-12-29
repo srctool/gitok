@@ -133,6 +133,7 @@ impl Gitok {
                 | Action::Amend(..)
                 | Action::Grouped(..)
                 | Action::Merge { .. }
+                | Action::RebaseLayer(_)
                 | Action::Replay(..)
                 | Action::Pull { .. }
         ) {

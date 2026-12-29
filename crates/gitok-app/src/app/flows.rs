@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_STACK").is_some() {
+            branch_stack(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_SPARSE").is_some() {
             sparse_checkout(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -266,6 +270,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         signature(&mut flow, &repos).await;
         rerere(&mut flow, &repos).await;
         sparse_checkout(&mut flow, &repos).await;
+        branch_stack(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -8933,5 +8938,64 @@ async fn sparse_checkout(flow: &mut Flow<'_>, repos: &Repos) {
             error,
         );
     }
+    flow.open_project(&repos.root).await;
+}
+
+async fn branch_stack(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("stack-review");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "file", "base");
+    git(&repo, &["switch", "-qc", "lower"]);
+    save(&repo, "first", "one");
+    let first = head(&repo);
+    git(&repo, &["switch", "-qc", "upper"]);
+    save(&repo, "second", "two");
+    let last = head(&repo);
+    git(&repo, &["switch", "main"]);
+    save(&repo, "third", "three");
+    let base = head(&repo);
+    git(
+        &repo,
+        &["remote", "add", "origin", "https://github.com/team/app.git"],
+    );
+    let remote = gitok_core::remotes(&repo).unwrap().remove(0);
+    flow.open_project(&repo).await;
+    let panel = flow.with(|app, w, cx| {
+        app.settings.set_github_source(&repo, &remote).unwrap();
+        app.hosting_panel(
+            &remote,
+            std::sync::Arc::new(super::hosting::fixture::Fixture),
+            gitok_core::Cancel::default(),
+            true,
+            w,
+            cx,
+        )
+        .unwrap()
+    });
+    for step in 0..2 {
+        let start = Instant::now();
+        while !flow.with_window(|_, cx| panel.read(cx).loaded()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        if step == 0 {
+            flow.with_window(|_, cx| {
+                panel.update(cx, |p, cx| p.test_stack(first.clone(), last.clone(), cx))
+            });
+        }
+    }
+    let clean = head(&repo) == base;
+    let reviewed = flow.with_window(|w, cx| panel.update(cx, |p, cx| p.test_layer(w, cx)));
+    flow.idle().await;
+    let error = flow.error();
+    flow.check(
+        "stack approval rebases the first branch and leaves its child unchanged",
+        clean
+            && reviewed
+            && git(&repo, &["rev-parse", "lower^"]) == base
+            && git(&repo, &["rev-parse", "upper"]) == last,
+        error,
+    );
     flow.open_project(&repos.root).await;
 }

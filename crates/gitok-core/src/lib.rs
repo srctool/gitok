@@ -110,5 +110,7 @@ pub use worktree::{
     PullWorktree, Worktree, Worktrees, add_worktree, outermost, remove_worktree, worktrees,
 };
 
+mod stack;
+pub use stack::{BranchStack, StackLayer};
 mod sparse;
 pub use sparse::{SparseFolders, SparsePlan};

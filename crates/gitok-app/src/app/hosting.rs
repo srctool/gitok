@@ -3,6 +3,7 @@
 pub(super) mod fixture;
 mod issue_branch;
 mod pull_worktree;
+mod stack;
 use super::{Gitok, listing::Listing};
 use crate::i18n::operations as operations_text;
 use crate::i18n::{controls, hosting as messages};
@@ -127,6 +128,7 @@ enum Request {
 }
 
 pub(super) struct Panel {
+    stack: Option<Result<Arc<gitok_core::BranchStack>, String>>,
     pull: Option<Result<Arc<gitok_core::PullWorktree>, String>>,
     plan: Option<issue_branch::Plan>,
     slug: String,
@@ -241,6 +243,7 @@ impl Gitok {
             })
             .detach();
             Panel {
+                stack: None,
                 pull: None,
                 plan: None,
                 slug: slug.clone(),
@@ -293,6 +296,7 @@ pub(super) fn current(app: &Gitok, repo: &Path, source: &(String, String)) -> bo
 
 impl Panel {
     fn clear(&mut self) {
+        self.stack = None;
         self.pull = None;
         self.plan = None;
         self.generation += 1;
@@ -451,6 +455,7 @@ impl Render for Panel {
                             cx.listener(|view, _, _, cx| {
                                 view.generation += 1;
                                 view.task = None;
+                                view.stack = None;
                                 view.pull = None;
                                 view.plan = None;
                                 view.detail = None;
@@ -488,7 +493,13 @@ impl Render for Panel {
                 );
             }
             if self.tab == Tab::Changes && !self.stale {
-                body = body.child(self.pull_form(*n, cx));
+                if self.stack.is_some() {
+                    return body.child(self.stack_preview(cx));
+                }
+                body = body.child(self.pull_form(*n, cx)).child(
+                    button("review-stack", crate::i18n::stack::REVIEW, !busy, cx)
+                        .on_click(cx.listener(|panel, _, _, cx| panel.review_stack(cx))),
+                );
             }
             if *is_diff {
                 if let Some(diff) = &self.diff {

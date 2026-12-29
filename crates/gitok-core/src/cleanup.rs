@@ -24,12 +24,21 @@ pub struct Cleanup {
     pub candidates: Vec<CleanupCandidate>,
 }
 
-fn protected(name: &str, patterns: &[String]) -> bool {
+pub(crate) fn protected(name: &str, patterns: &[String]) -> bool {
     matches!(name, "main" | "master" | "develop" | "production")
         || patterns.iter().any(|p| {
             p.strip_suffix('*')
                 .map_or(name == p, |prefix| name.starts_with(prefix))
         })
+}
+
+pub(crate) fn protected_patterns(repo: &Path) -> Result<Vec<String>, GitError> {
+    let config = git::read(repo, ["config", "--null", "--list"])?;
+    Ok(config
+        .split(|b| *b == 0)
+        .filter_map(|b| b.strip_prefix(b"gitok.protectedbranch\n"))
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .collect::<Vec<_>>())
 }
 
 fn guard() -> GitError {
@@ -77,12 +86,7 @@ impl Cleanup {
             .filter(|v| v.len() == 4)
             .map(|v| (v[0], (v[1], v[2], v[3])))
             .collect::<std::collections::HashMap<_, _>>();
-        let config = git::read(repo, ["config", "--null", "--list"])?;
-        let patterns = config
-            .split(|b| *b == 0)
-            .filter_map(|b| b.strip_prefix(b"gitok.protectedbranch\n"))
-            .map(|b| String::from_utf8_lossy(b).into_owned())
-            .collect::<Vec<_>>();
+        let patterns = protected_patterns(repo)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()

@@ -282,6 +282,7 @@ type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {
     static EXPANDED_TABS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static OVERVIEW_REPO: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
     static CENTERS: std::cell::RefCell<Option<Centers>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -334,6 +335,18 @@ async fn expanded_tabs(flow: &mut Flow<'_>) {
         cx.notify();
     });
     flow.pause(Duration::from_millis(350)).await;
+}
+
+pub(super) fn measure_overview<T: gpui_kit::ParentElement>(
+    element: T,
+    index: usize,
+    repo: &Path,
+) -> T {
+    if OVERVIEW_REPO.with(|target| target.borrow().as_deref() == Some(repo)) {
+        measure(element, index)
+    } else {
+        element
+    }
 }
 
 pub(super) fn measure<T: gpui_kit::ParentElement>(element: T, index: usize) -> T {
@@ -6388,8 +6401,8 @@ async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
         counts == [(2, 3), (1, 3), (2, 3)],
         format_args!("{counts:?}"),
     );
-    // Baris terakhir adalah beta. Tombol harus bekerja di repo asalnya.
-    flow.click_control(OVERVIEW_FILE);
+    // Urutan gambar baris tidak menentukan repo yang dipilih.
+    flow.click_overview(&b, OVERVIEW_FILE).await;
     flow.idle().await;
     let selected = flow.with(|app, _, _| {
         app.navigation.repo() == Some(&b)
@@ -6428,7 +6441,7 @@ async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
         previous && returned,
         format_args!("{previous} {returned}"),
     );
-    flow.click_control(OVERVIEW_TOGGLE);
+    flow.click_overview(&b, OVERVIEW_TOGGLE).await;
     flow.idle().await;
     let index = |repo: &Path| git(repo, &["show", ":same.txt"]);
     flow.check(
@@ -6436,7 +6449,7 @@ async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
         index(&a) == "alpha staged" && index(&b) == "beta only",
         format_args!("{} / {}", index(&a), index(&b)),
     );
-    flow.click_control(OVERVIEW_TOGGLE);
+    flow.click_overview(&b, OVERVIEW_TOGGLE).await;
     flow.idle().await;
     flow.check(
         "unstage preserves alpha's partial index",
@@ -6454,7 +6467,7 @@ async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("{filtered:?} {alpha}"),
     );
     flow.with(|app, window, cx| app.filter_changes(None, window, cx));
-    flow.click_control(OVERVIEW_TOGGLE);
+    flow.click_overview(&b, OVERVIEW_TOGGLE).await;
     flow.idle().await;
     if flow.with(|app, _, _| app.navigation.repo() == Some(&b)) {
         flow.commit().await;
@@ -7366,6 +7379,31 @@ impl Flow<'_> {
             if started.elapsed() > PATIENCE {
                 check::fail("Lines button did not appear in the diff");
             }
+            self.pause(PAUSE).await;
+        }
+    }
+
+    async fn click_overview(&mut self, repo: &Path, index: usize) {
+        let started = Instant::now();
+        let mut previous = None;
+        loop {
+            OVERVIEW_REPO.with(|target| target.replace(Some(repo.to_owned())));
+            let center = self.control_center(index);
+            OVERVIEW_REPO.with(|target| target.take());
+            if let Some((x, y)) = center
+                && center == previous
+            {
+                self.left_click(x, y);
+                self.draw();
+                return;
+            }
+            if started.elapsed() > PATIENCE {
+                check::fail(format_args!(
+                    "control {index} did not settle for {}",
+                    repo.display()
+                ));
+            }
+            previous = center;
             self.pause(PAUSE).await;
         }
     }

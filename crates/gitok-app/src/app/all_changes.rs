@@ -420,7 +420,11 @@ impl Entry {
                     .child(detail),
             );
         #[cfg(not(feature = "production"))]
-        let description = super::flows::measure(description, super::flows::OVERVIEW_FILE);
+        let description = super::flows::measure_overview(
+            description,
+            super::flows::OVERVIEW_FILE,
+            &self.origin.repo,
+        );
         let line = components::open_row(ix, active, label.clone(), cx)
             .track_focus(&focus.of(ix, cx))
             .h(px(46.))
@@ -443,7 +447,11 @@ impl Entry {
                         let _ = owner.update(cx, |app, cx| entry.activate(app, true, window, cx));
                     });
                 #[cfg(not(feature = "production"))]
-                let toggle = super::flows::measure(toggle, super::flows::OVERVIEW_TOGGLE);
+                let toggle = super::flows::measure_overview(
+                    toggle,
+                    super::flows::OVERVIEW_TOGGLE,
+                    &self.origin.repo,
+                );
                 row.child(toggle)
             });
         line.on_click(move |_, window, cx| {

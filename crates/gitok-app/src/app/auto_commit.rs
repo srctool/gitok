@@ -3,6 +3,8 @@
 //! Hanya itu. Pengguna membaca pesannya, mengubahnya bila perlu, lalu menekan
 //! Commit sendiri.
 
+#[path = "auto_commit_refs.rs"]
+mod references;
 use crate::i18n::review as review_text;
 use crate::i18n::{agents as messages, controls};
 use std::path::{Path, PathBuf};
@@ -138,7 +140,10 @@ impl Gitok {
             return None;
         };
         self.draft(&job.repo, window, cx);
-        let is_filled = self.drafts.fill(&job.repo, replaces, message, window, cx);
+        let Some(message) = references::regenerate(replaces, message) else {
+            return Some(crate::i18n::guided::KEPT_REFERENCES.to_owned());
+        };
+        let is_filled = self.drafts.fill(&job.repo, replaces, &message, window, cx);
         if !is_filled {
             return Some(KEPT.to_owned());
         }

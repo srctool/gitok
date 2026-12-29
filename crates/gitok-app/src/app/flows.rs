@@ -3040,6 +3040,30 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("{draft:?}"),
     );
     flow.with(|app, _, _| app.settings.set_github_cli(previous).unwrap());
+    flow.pause(Duration::from_millis(350)).await;
+    hook(&repo, "pre-commit", "echo rejected-by-hook >&2; exit 1");
+    flow.commit().await;
+    let kept = flow.message(&repo);
+    let error = flow.error();
+    flow.check(
+        "a rejecting hook keeps the guided draft and staging for retry",
+        kept == draft
+            && error.contains("rejected-by-hook")
+            && head == git(&repo, &["rev-parse", "HEAD"])
+            && before == git(&repo, &["write-tree"]),
+        format_args!("{kept:?} {error}"),
+    );
+    hook(&repo, "pre-commit", "exit 0");
+    flow.commit().await;
+    let committed = git(&repo, &["log", "-1", "--format=%B"]);
+    let cleared = flow.message(&repo);
+    flow.check(
+        "explicit retry commits the reviewed message once",
+        committed.trim_end() == draft
+            && cleared.is_empty()
+            && git(&repo, &["rev-parse", "HEAD^"]) == head,
+        format_args!("{committed:?} {cleared:?}"),
+    );
     flow.write(&repo, "");
     flow.pause(Duration::from_millis(350)).await;
     flow.open_project(&repos.root).await;

@@ -363,3 +363,7 @@ Di Changes, buka **Guided message** untuk mengolah draf manual atau hasil Auto C
 Di **Repository template**, masukkan tipe seperti `feat ✨, fix, docs`, scope seperti `api, web`, dan alias seperti `release = feat(api): publish release`. Alias mengganti judul dan mempertahankan badan serta footer. Pola branch `^feat/([0-9]+)-` dengan awalan `PROJ-` menawarkan `Refs: PROJ-42` untuk branch `feat/42-login`. Pilih saran untuk memasukkannya ke footer yang dapat disunting. Pilihan disimpan secara lokal per repo saat memilih **Use message**.
 
 Jalankan `GITOK_CHECK_GUIDE=1 cargo test -p gitok-app --test flows --locked -- run` untuk memeriksa dialog dengan repo sementara.
+
+Di kolom pencarian GitHub, ketik `#`, `#123`, atau `#judul`. Gitok mencari hingga sepuluh hasil dari sumber yang dipilih di Remotes. Hanya isi kolom pencarian yang dipakai untuk kueri. Tanpa akses GitHub, masukkan referensi manual ke footer, misalnya `Refs: owner/repo#123, PROJ-42`.
+
+Pilih **Refs** untuk menyebut issue atau PR. **Fixes**, **Closes**, dan **Resolves** hanya tersedia untuk issue. [GitHub menutup issue ketika commit masuk ke branch default](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue). Auto Commit mempertahankan pilihan di blok footer. Jika usulan baru menyertakan perintah penutupan yang bertentangan di luar footer, Gitok mempertahankan draf lama agar bisa ditinjau.

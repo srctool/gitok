@@ -53,3 +53,4 @@ pub(crate) fn result(pr: bool, slug: &str, n: u64, title: &str) -> String {
     let kind = if pr { "PR" } else { "Issue" };
     format!("{kind} · {slug}#{n} · {title}")
 }
+pub(crate) const KEPT_REFERENCES: &str = "Auto Commit suggested a closing instruction. Your original draft and issue references were kept.";

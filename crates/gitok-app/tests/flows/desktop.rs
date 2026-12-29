@@ -3,7 +3,9 @@
 use super::PathBuf;
 #[cfg(windows)]
 use super::env;
-use super::{Command, Path, fs};
+#[cfg(not(windows))]
+use super::fs;
+use super::{Command, Path};
 
 #[cfg(target_os = "macos")]
 pub(super) fn desktop_bundle(gitok: &Path, root: &Path) -> PathBuf {

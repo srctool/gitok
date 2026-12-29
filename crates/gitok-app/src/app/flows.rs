@@ -2669,7 +2669,15 @@ async fn agent_worktree(flow: &mut Flow<'_>, repos: &Repos) {
         })
     };
     let reviewed = label(flow);
-    fs::write(path.join("file.txt"), "updated again").unwrap();
+    // Windows menolak pemotongan file yang masih dipetakan pembaca diff.
+    // Simulasikan editor yang menyimpan melalui penggantian atomik.
+    let edit = |text: &str| {
+        use std::io::Write as _;
+        let mut file = tempfile::NamedTempFile::new_in(&path).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+        file.persist(path.join("file.txt")).unwrap();
+    };
+    edit("updated again");
     flow.reload().await;
     let changed = label(flow);
     flow.check(
@@ -2677,7 +2685,7 @@ async fn agent_worktree(flow: &mut Flow<'_>, repos: &Repos) {
         reviewed == Some("Reviewed") && changed == Some("Changed since review"),
         format_args!("{reviewed:?} to {changed:?}"),
     );
-    fs::write(path.join("file.txt"), "after").unwrap();
+    edit("after");
     flow.reload().await;
     flow.stage(&path).await;
     flow.write(&path, "Reviewed task");

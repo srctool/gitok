@@ -32,7 +32,7 @@
 
   Pada [run 52137867797](https://github.com/srctool/gitok/actions/runs/52137867797), [langkah unduhan](.github/workflows/ci.yml#L129-L132) tidak menemukan artefak `gitok-macos-15`. Job berhenti sebelum pengujian jendela dan alur aplikasi dimulai.
 
-  **Pemeriksaan awal**. Periksa log **Build** dan [unggahan artefak](.github/workflows/ci.yml#L93-L110) pada job `App (macos-15)` di run yang sama. Penyebab artefak tidak tersedia belum diketahui.
+  **Pemeriksaan 29 Desember 2026**. GitHub Actions mencatat status `cancelled` tanpa daftar langkah untuk job `App (macos-15)` pada [run 52137867797](https://github.com/srctool/gitok/actions/runs/52137867797/job/161219649871) dan [run 52318364700](https://github.com/srctool/gitok/actions/runs/52318364700/job/161806421242). Tidak ada catatan bahwa langkah Build atau unggahan artefak berjalan di kedua job tersebut. Penyebab pembatalan belum diketahui. Periksa status runner dan job pembuat artefak sebelum mengubah langkah unduhan.
 
   **Verifikasi perbaikan** dengan menjalankan ulang CI. Pastikan `Window (macOS)` berhasil mengunduh `gitok` dan `flows` ke direktori `program/` dan menuntaskan langkah **Open a window and run the flows**.
 

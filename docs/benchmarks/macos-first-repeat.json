@@ -1,0 +1,208 @@
+{
+  "timestamp": "2026-12-29T10:19:36+07:00",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "cpu": "Apple M3 Pro",
+  "cores": 11,
+  "git": "git version 2.51.0",
+  "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "base": "ae5f2b7c527af6796eea559a9db791302c1ef68c",
+  "profile": "release",
+  "cache": "shared fixture, fresh settings, fresh Gitok copy per pair, direct Git, no Gitok warmup, OS caches retained",
+  "os_version": "27.2.1",
+  "model": "Mac15,6",
+  "memory_bytes": 19327352832,
+  "launcher": "prebuilt flows",
+  "binary_blob": "3eee5c7cd8d5b3017da804450d262cde2fe366d3",
+  "runs": [
+    {
+      "mode": "first",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 2059194,
+      "startup_stages_us": {
+        "launch_to_window": 1585534,
+        "window_to_probe": 765,
+        "git_probe": 135698,
+        "project_read_and_install": 318658,
+        "wait_for_idle": 1463,
+        "explicit_draw": 17076
+      },
+      "launch_stages_us": {
+        "launch_to_main": 767833,
+        "prepare": 285,
+        "gpui_run": 194882,
+        "kit_init": 12135,
+        "theme_and_shortcuts": 10316,
+        "open_window": 600083
+      }
+    },
+    {
+      "mode": "repeat",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 568149,
+      "startup_stages_us": {
+        "launch_to_window": 274494,
+        "window_to_probe": 237,
+        "git_probe": 107862,
+        "project_read_and_install": 143104,
+        "wait_for_idle": 41470,
+        "explicit_draw": 982
+      },
+      "launch_stages_us": {
+        "launch_to_main": 9978,
+        "prepare": 64,
+        "gpui_run": 191405,
+        "kit_init": 5410,
+        "theme_and_shortcuts": 14893,
+        "open_window": 52744
+      }
+    },
+    {
+      "mode": "first",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 1333315,
+      "startup_stages_us": {
+        "launch_to_window": 970885,
+        "window_to_probe": 1064,
+        "git_probe": 155648,
+        "project_read_and_install": 170596,
+        "wait_for_idle": 34072,
+        "explicit_draw": 1050
+      },
+      "launch_stages_us": {
+        "launch_to_main": 825612,
+        "prepare": 205,
+        "gpui_run": 87847,
+        "kit_init": 5841,
+        "theme_and_shortcuts": 11120,
+        "open_window": 40260
+      }
+    },
+    {
+      "mode": "repeat",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 527188,
+      "startup_stages_us": {
+        "launch_to_window": 237819,
+        "window_to_probe": 416,
+        "git_probe": 92274,
+        "project_read_and_install": 181575,
+        "wait_for_idle": 14126,
+        "explicit_draw": 978
+      },
+      "launch_stages_us": {
+        "launch_to_main": 15496,
+        "prepare": 38,
+        "gpui_run": 151380,
+        "kit_init": 4475,
+        "theme_and_shortcuts": 8385,
+        "open_window": 58045
+      }
+    },
+    {
+      "mode": "first",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 1835986,
+      "startup_stages_us": {
+        "launch_to_window": 1585443,
+        "window_to_probe": 744,
+        "git_probe": 77685,
+        "project_read_and_install": 154765,
+        "wait_for_idle": 16492,
+        "explicit_draw": 857
+      },
+      "launch_stages_us": {
+        "launch_to_main": 1435377,
+        "prepare": 205,
+        "gpui_run": 88951,
+        "kit_init": 6853,
+        "theme_and_shortcuts": 8537,
+        "open_window": 45520
+      }
+    },
+    {
+      "mode": "repeat",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 473808,
+      "startup_stages_us": {
+        "launch_to_window": 183523,
+        "window_to_probe": 225,
+        "git_probe": 96085,
+        "project_read_and_install": 180176,
+        "wait_for_idle": 2861,
+        "explicit_draw": 10938
+      },
+      "launch_stages_us": {
+        "launch_to_main": 8515,
+        "prepare": 38,
+        "gpui_run": 122666,
+        "kit_init": 4408,
+        "theme_and_shortcuts": 9048,
+        "open_window": 38848
+      }
+    },
+    {
+      "mode": "first",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 1342275,
+      "startup_stages_us": {
+        "launch_to_window": 1094139,
+        "window_to_probe": 936,
+        "git_probe": 71948,
+        "project_read_and_install": 158383,
+        "wait_for_idle": 5400,
+        "explicit_draw": 11469
+      },
+      "launch_stages_us": {
+        "launch_to_main": 941982,
+        "prepare": 203,
+        "gpui_run": 88766,
+        "kit_init": 5644,
+        "theme_and_shortcuts": 9086,
+        "open_window": 48458
+      }
+    },
+    {
+      "mode": "repeat",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 466944,
+      "startup_stages_us": {
+        "launch_to_window": 228671,
+        "window_to_probe": 326,
+        "git_probe": 90589,
+        "project_read_and_install": 135607,
+        "wait_for_idle": 155,
+        "explicit_draw": 11596
+      },
+      "launch_stages_us": {
+        "launch_to_main": 8214,
+        "prepare": 38,
+        "gpui_run": 166718,
+        "kit_init": 4212,
+        "theme_and_shortcuts": 8532,
+        "open_window": 40957
+      }
+    }
+  ],
+  "medians_us": {
+    "first": {
+      "startup": 1589130.5,
+      "launch_to_main": 883797.0,
+      "git_probe": 106691.5,
+      "project_read_and_install": 164489.5
+    },
+    "repeat": {
+      "startup": 500498.0,
+      "launch_to_main": 9246.5,
+      "git_probe": 94179.5,
+      "project_read_and_install": 161640.0
+    }
+  }
+}

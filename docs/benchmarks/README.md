@@ -198,3 +198,40 @@ Program tes menyalin perantara Git satu kali per putaran. Pada putaran 1 dan 3, 
 Median startup dengan perantara baru lebih tinggi sekitar 313 ms dibandingkan Git langsung. Selisih median pemeriksaan Git menyusut dari 154 ms menjadi 6 ms ketika perantara dipakai ulang. Selisih ini mencerminkan kondisi pengujian, termasuk urutan pemakaian. Keempat peluncuran Git langsung berlangsung 403–474 ms. Target startup dingin masih perlu diuji dengan kondisi cache yang terkontrol.
 
 Berkas perbandingan berisi `runs` dan `medians_us` dalam mikrodetik. Gunakan hasil tersebut langsung. Opsi `--summary` ditujukan untuk laporan GUI lengkap yang menyertakan pengukuran interaksi dan idle.
+
+## Peluncuran pertama dan berulang dengan Git langsung
+
+Bangun Gitok Dev dan program tes sekali dengan `cargo test --locked --release -p gitok-app --test flows --no-run`. Simpan lokasi executable flows dari keluaran Cargo ke variabel shell `FLOWS`, lalu jalankan dari root proyek.
+
+```sh
+python3 scripts/benchmark.py --reuse-release "$FLOWS" --compare-launch > first-repeat.json
+```
+
+[Delapan pengukuran macOS](macos-first-repeat.json) memakai kode dasar `ae5f2b7` dengan tambahan mode ini. Setiap putaran menyalin biner Gitok Dev release ke lokasi sementara baru dan meluncurkan berkas itu dua kali. Waktu penyalinan berada di luar pengukuran. Gitok tidak dijalankan dengan `--version` sebelumnya. Pemeriksaan Git saat startup tetap berjalan. Semua proses memakai Git 2.51.0 langsung, repo sementara yang sama dan pengaturan baru per proses.
+
+| Pasangan | Startup pertama (ms) | Startup kedua (ms) | Hingga main pertama (ms) | Hingga main kedua (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2.059,19 | 568,15 | 767,83 | 9,98 |
+| 2 | 1.333,32 | 527,19 | 825,61 | 15,50 |
+| 3 | 1.835,99 | 473,81 | 1.435,38 | 8,52 |
+| 4 | 1.342,28 | 466,94 | 941,98 | 8,21 |
+| Median | 1.589,13 | 500,50 | 883,80 | 9,25 |
+
+Keempat peluncuran pertama melebihi satu detik. Keempat peluncuran kedua berada di bawah satu detik. Pada pasangan 2–4, durasi setelah masuk main justru sedikit lebih singkat pada peluncuran pertama. Pada pasangan 1, durasi setelah masuk main juga lebih lama (1.291 ms dibandingkan 558 ms).
+
+Cache OS dipertahankan dan proyek sudah disiapkan oleh program tes. Hasil ini mengukur efek gabungan urutan peluncuran dan penggunaan salinan executable baru. Kontrol berikut mengulang urutan yang sama dengan satu berkas. Target startup dingin pada perangkat acuan masih terbuka.
+
+### Kontrol dengan satu executable
+
+```sh
+python3 scripts/benchmark.py --reuse-release "$FLOWS" --compare-launch --fixed-binary > fixed.json
+```
+
+[Delapan peluncuran kontrol](macos-fixed.json) memakai satu salinan untuk seluruh putaran. Label `first` dan `repeat` menunjukkan posisi dalam setiap pasangan. Hanya proses pertama dari delapan yang memakai berkas yang belum pernah dijalankan. Isi biner sama dengan seri empat salinan.
+
+| Metrik | Proses pertama | Median proses 2–8 | Rentang proses 2–8 |
+| --- | ---: | ---: | ---: |
+| Startup total (ms) | 3.173,80 | 534,37 | 509,96–862,75 |
+| Peluncuran hingga main (ms) | 834,62 | 15,65 | 7,68–29,13 |
+
+Jeda sebelum main tidak muncul lagi pada awal pasangan berikutnya. Di Mac ini, jeda tersebut berkaitan dengan pemakaian pertama berkas baru. Proses pertama juga menghabiskan 2.339 ms setelah masuk main, sehingga jeda sebelum main hanya menjelaskan sebagian durasi startup. Dari waktu setelah main tersebut, 893 ms terpakai untuk opsi dan pembukaan jendela, 642 ms hingga callback run GPUI, 405 ms untuk pemeriksaan Git dan 233 ms untuk membaca serta memasang proyek. Pengujian ini belum menentukan penyebab di tingkat OS.

@@ -193,7 +193,7 @@ fn main() -> ExitCode {
 }
 
 /// Gunakan proyek yang sama, tetapi pengaturan baru untuk setiap peluncuran.
-/// Satu salinan perantara per putaran agar biaya pemakaian pertama terpisah.
+/// Salin hanya program yang biaya peluncuran pertamanya sedang diukur.
 fn compare_git_startup(
     gitok: &Path,
     program: &Path,
@@ -203,22 +203,37 @@ fn compare_git_startup(
     let value = |key| &environment.iter().find(|(name, _)| *name == key).unwrap().1;
     let git = Path::new(value(REAL_GIT));
     let path = value("PATH");
+    let comparison = env::var("GITOK_BENCHMARK_GIT").unwrap();
+    let compare_launch = matches!(comparison.as_str(), "launch" | "fixed");
+    let fixed = root.join(gitok.file_name().unwrap());
     for round in 0..4 {
         let folder = root.join(format!("bin-{round}"));
         fs::create_dir(&folder).unwrap();
         let wrapper = folder.join(git.file_name().unwrap());
-        fs::copy(program, &wrapper).unwrap();
-        let wrapped = env::join_paths([folder].into_iter().chain(env::split_paths(path))).unwrap();
-        let order = if round % 2 == 0 {
-            ["direct", "fresh", "reused"]
+        let copy = if comparison == "fixed" {
+            fixed.clone()
         } else {
-            ["fresh", "reused", "direct"]
+            folder.join(gitok.file_name().unwrap())
         };
-        for mode in order {
+        let order: &[&str] = if compare_launch {
+            if round == 0 || comparison != "fixed" {
+                fs::copy(gitok, &copy).unwrap();
+            }
+            &["first", "repeat"]
+        } else {
+            fs::copy(program, &wrapper).unwrap();
+            if round % 2 == 0 {
+                &["direct", "fresh", "reused"]
+            } else {
+                &["fresh", "reused", "direct"]
+            }
+        };
+        let wrapped = env::join_paths([folder].into_iter().chain(env::split_paths(path))).unwrap();
+        for &mode in order {
             let settings = root.join(format!("settings-{round}-{mode}"));
             fs::create_dir(&settings).unwrap();
-            let direct = mode == "direct";
-            let mut app = Command::new(gitok);
+            let direct = compare_launch || mode == "direct";
+            let mut app = Command::new(if compare_launch { &copy } else { gitok });
             app.arg("--check-flows")
                 .arg(root.join("project"))
                 .envs(environment.iter().map(|(key, value)| (key, value)))

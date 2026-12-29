@@ -25,3 +25,35 @@
   /home/runner/work/_temp/20461c45-47b9-4bad-ba1b-640e3fbbcddb.sh: line 1: ./scripts/package-linux.sh: Permission denied
   Error: Process completed with exit code 126.
   ```
+
+## CI macOS
+
+- [ ] `ISSUE-02` Perbaiki kegagalan unduhan artefak `gitok-macos-15` pada job `Window (macOS)`.
+
+  Pada [run 52137867797](https://github.com/srctool/gitok/actions/runs/52137867797), [langkah unduhan](.github/workflows/ci.yml#L129-L132) tidak menemukan artefak `gitok-macos-15`. Job berhenti sebelum pengujian jendela dan alur aplikasi dimulai.
+
+  **Pemeriksaan awal**. Periksa log **Build** dan [unggahan artefak](.github/workflows/ci.yml#L93-L110) pada job `App (macos-15)` di run yang sama. Penyebab artefak tidak tersedia belum diketahui.
+
+  **Verifikasi perbaikan** dengan menjalankan ulang CI. Pastikan `Window (macOS)` berhasil mengunduh `gitok` dan `flows` ke direktori `program/` dan menuntaskan langkah **Open a window and run the flows**.
+
+  **Log GitHub Actions**
+
+  ```text
+  Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    with:
+      name: gitok-macos-15
+      path: program
+      merge-multiple: false
+      repository: srctool/gitok
+      run-id: 52137867797
+      skip-decompress: false
+      digest-mismatch: error
+    env:
+      RUSTUP_TOOLCHAIN: 1.101.0
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+  Downloading single artifact
+  Error: Unable to download artifact(s): Artifact not found for name: gitok-macos-15
+          Please ensure that your artifact is not expired and the artifact was uploaded using a compatible version of toolkit/upload-artifact.
+          For more information, visit the GitHub Artifacts FAQ: https://github.com/actions/toolkit/blob/main/packages/artifact/docs/faq.md
+  ```

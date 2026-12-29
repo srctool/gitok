@@ -10,6 +10,7 @@ pub(crate) mod history;
 pub(crate) mod hosting;
 pub(crate) mod navigation;
 pub(crate) mod operations;
+pub(crate) mod platform;
 pub(crate) mod preferences;
 pub(crate) mod progress;
 pub(crate) mod remotes;
@@ -18,6 +19,7 @@ pub(crate) mod repositories;
 pub(crate) mod review;
 pub(crate) mod rules;
 pub(crate) mod sessions;
+pub(crate) mod settings;
 pub(crate) mod success;
 pub(crate) mod workspace;
 

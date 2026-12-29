@@ -4,18 +4,13 @@
 //! Hanya yang dikenal di sini yang ditawarkan, karena setiap terminal punya cara
 //! sendiri untuk menerima foldernya.
 
+use crate::i18n::platform as messages;
 use std::path::Path;
 
 use gitok_core::GitError;
 
 /// Sebutan untuk membuka folder di pengelola file milik sistem.
-pub(crate) const SHOW_FILES: &str = if cfg!(target_os = "macos") {
-    "Show in Finder"
-} else if cfg!(windows) {
-    "Show in File Explorer"
-} else {
-    "Show in the file manager"
-};
+pub(crate) use messages::SHOW_FILES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -54,13 +49,13 @@ impl Kind {
 impl Program {
     pub(crate) fn open_line(&self, path: &Path, line: usize) -> Result<(), String> {
         if !path.is_absolute() || !path.is_file() || line == 0 {
-            return Err("The reviewed file is no longer available.".into());
+            return Err(messages::REVIEWED_FILE_MISSING.into());
         }
-        let program = system::editor_program(self)
-            .ok_or_else(|| format!("The command for {} is unavailable.", self.name))?;
+        let program =
+            system::editor_program(self).ok_or_else(|| messages::command_missing(self.name))?;
         let mut cmd = gitok_core::program_command(program);
         cmd.args(line_arguments(self.id, path, line));
-        gitok_core::launch(cmd).map_err(|e| format!("Could not open {}. {e}", self.name))
+        gitok_core::launch(cmd).map_err(|e| messages::launch_error(self.name, e))
     }
 
     /// Buka `folder`. Memblokir sampai programnya dimulai.
@@ -68,8 +63,7 @@ impl Program {
         if !folder.is_dir() {
             return Err(GitError::NoFolder(folder.to_owned()).to_string());
         }
-        system::open(&self.start, folder)
-            .map_err(|reason| format!("{} could not be opened. {reason}", self.name))
+        system::open(&self.start, folder).map_err(|reason| messages::open_error(self.name, &reason))
     }
 }
 
@@ -104,7 +98,7 @@ pub(crate) fn no_file_manager(folder: &Path) -> Option<String> {
     // Di OS lain pengelola filenya bagian dari sistem.
     let is_missing =
         cfg!(all(unix, not(target_os = "macos"))) && gitok_core::find_program("xdg-open").is_none();
-    is_missing.then(|| "xdg-open was not found. Install xdg-utils to open folders.".to_owned())
+    is_missing.then(|| messages::XDG_MISSING.to_owned())
 }
 
 /// Buka folder di pengelola file host. Dipakai di Flatpak, karena portal sistem
@@ -114,8 +108,8 @@ pub(crate) fn reveal(folder: &Path) -> Result<(), String> {
     if let Some(reason) = no_file_manager(folder) {
         return Err(reason);
     }
-    let program = gitok_core::find_program("xdg-open")
-        .ok_or_else(|| "xdg-open was not found. Install xdg-utils to open folders.".to_owned())?;
+    let program =
+        gitok_core::find_program("xdg-open").ok_or_else(|| messages::XDG_MISSING.to_owned())?;
     let mut command = gitok_core::program_command(program);
     command.arg(folder);
     gitok_core::launch(command).map_err(|error| error.to_string())
@@ -276,7 +270,12 @@ mod system {
     #[cfg(not(windows))]
     pub(super) const TERMINALS: &[Program] = &[
         // Pilihan pengguna di Debian, Ubuntu, dan turunannya.
-        terminal("default", "Default terminal", &["x-terminal-emulator"], &[]),
+        terminal(
+            "default",
+            super::messages::DEFAULT_TERMINAL,
+            &["x-terminal-emulator"],
+            &[],
+        ),
         terminal(
             "gnome-terminal",
             "GNOME Terminal",
@@ -352,9 +351,10 @@ mod system {
     }
 
     pub(super) fn open(start: &Start, folder: &Path) -> Result<(), String> {
-        let program = find(start).ok_or("It is no longer installed.")?;
+        let program = find(start).ok_or(super::messages::NOT_INSTALLED)?;
         let mut command = if start.in_console {
-            let window = gitok_core::find_program("conhost").ok_or("conhost was not found.")?;
+            let window =
+                gitok_core::find_program("conhost").ok_or(super::messages::CONHOST_MISSING)?;
             let mut command = Command::new(window);
             command.arg(program);
             command

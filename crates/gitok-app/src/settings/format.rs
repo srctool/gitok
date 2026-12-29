@@ -1,5 +1,6 @@
 //! Versi 0 tidak punya penanda. Migrasi hanya ditulis saat pengguna menyimpan.
 use super::{Content, FILE};
+use crate::i18n::settings as messages;
 use crate::storage;
 use serde::Deserialize;
 use std::{
@@ -27,9 +28,7 @@ fn read(folder: &Path, name: &str) -> io::Result<Source> {
     }
     // Hanya file utama boleh ditautkan ke konfigurasi milik pengguna.
     if name == BACKUP && folder.join(name).is_symlink() {
-        return Err(io::Error::other(
-            "The settings backup must not be a symbolic link.",
-        ));
+        return Err(io::Error::other(messages::BACKUP_LINK));
     }
     let bytes = match fs::read(folder.join(name)) {
         Ok(bytes) => bytes,
@@ -41,9 +40,9 @@ fn read(folder: &Path, name: &str) -> io::Result<Source> {
         Err(e) => return Ok(Source::Broken(e.into())),
     };
     if header.schema_version > VERSION {
-        return Err(io::Error::other(format!(
-            "{name} uses settings version {}. Open it with a newer Gitok.",
-            header.schema_version
+        return Err(io::Error::other(messages::newer_version(
+            name,
+            header.schema_version,
         )));
     }
     match serde_json::from_slice::<Content>(&bytes) {
@@ -61,24 +60,14 @@ pub(super) fn load(folder: &Path) -> (Content, Option<String>) {
         Ok(Source::Valid(content, _)) => return (*content, None),
         Ok(Source::Broken(error)) => match read(folder, BACKUP) {
             Ok(Source::Valid(content, _)) => {
-                return (
-                    *content,
-                    Some(format!(
-                        "{FILE} could not be read. Using {BACKUP}. Save a preference to restore settings."
-                    )),
-                );
+                return (*content, Some(messages::use_backup(FILE, BACKUP)));
             }
             Ok(Source::Missing) => error.to_string(),
-            Ok(Source::Broken(_)) | Err(_) => format!("Check both {FILE} and {BACKUP}."),
+            Ok(Source::Broken(_)) | Err(_) => messages::check_files(FILE, BACKUP),
         },
         Err(e) => e.to_string(),
     };
-    (
-        Content::default(),
-        Some(format!(
-            "Your settings could not be read, so the defaults are used. {problem}"
-        )),
-    )
+    (Content::default(), Some(messages::use_defaults(&problem)))
 }
 
 pub(super) fn save(folder: &Path, content: &mut Content) -> io::Result<()> {
@@ -93,9 +82,7 @@ pub(super) fn save(folder: &Path, content: &mut Content) -> io::Result<()> {
         }
         Source::Broken(_) => {
             if !matches!(backup, Source::Valid(..)) {
-                return Err(io::Error::other(format!(
-                    "Repair or move {FILE} before saving. No usable backup was found."
-                )));
+                return Err(io::Error::other(messages::repair(FILE)));
             }
         }
     }

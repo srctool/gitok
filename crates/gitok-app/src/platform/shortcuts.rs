@@ -1,6 +1,7 @@
 //! Pintasan keyboard, menu, dan petunjuknya di tombol. Semuanya memakai daftar
 //! yang sama, supaya yang tertulis selalu yang berlaku.
 
+use crate::i18n::platform as messages;
 use gpui_kit::{Action, App, KeyBinding, Keymap, Keystroke, Menu, MenuItem, component::kbd::Kbd};
 
 use crate::channel;
@@ -66,16 +67,17 @@ pub(crate) fn install(cx: &mut App) {
     cx.bind_keys(bindings());
     cx.set_menus([
         Menu::new(channel::NAME).items([
-            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::action(messages::SETTINGS_MENU, OpenSettings),
             MenuItem::separator(),
-            MenuItem::action(format!("Quit {}", channel::NAME), Quit),
+            MenuItem::action(messages::quit(channel::NAME), Quit),
         ]),
-        Menu::new("File").items([
-            MenuItem::action("Command Palette…", OpenPalette),
-            MenuItem::action("Open Folder…", OpenFolder),
-            MenuItem::action("Refresh", Refresh),
+        Menu::new(messages::FILE_MENU).items([
+            MenuItem::action(messages::PALETTE_MENU, OpenPalette),
+            MenuItem::action(messages::OPEN_MENU, OpenFolder),
+            MenuItem::action(crate::i18n::navigation::REFRESH, Refresh),
         ]),
-        Menu::new("Repository").items([MenuItem::action("Commit", Commit)]),
+        Menu::new(crate::i18n::review::REPOSITORY)
+            .items([MenuItem::action(crate::i18n::navigation::COMMIT, Commit)]),
     ]);
 }
 
@@ -93,7 +95,7 @@ fn mapped_label(map: &Keymap, action: &dyn Action) -> Option<String> {
                 key_char: None,
             };
             if stroke.key == "escape" && stroke.modifiers == Default::default() {
-                "Esc".to_string()
+                messages::ESCAPE.to_string()
             } else {
                 Kbd::format(&stroke)
             }
@@ -108,7 +110,7 @@ pub(crate) fn label(action: &dyn Action, cx: &App) -> Option<String> {
 
 pub(crate) fn with_key(text: &str, action: &dyn Action, cx: &App) -> String {
     match label(action, cx) {
-        Some(key) => format!("{text} ({key})"),
+        Some(key) => messages::shortcut(text, &key),
         None => text.to_owned(),
     }
 }

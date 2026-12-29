@@ -1,5 +1,6 @@
 //! Pilihan pengguna, disimpan di `settings.json` dan berlaku antar-sesi.
 
+use crate::i18n::settings as messages;
 use std::{
     io,
     path::{Path, PathBuf},
@@ -93,10 +94,7 @@ impl MessageStyle {
         } else {
             let path = Path::new(path);
             if !path.is_absolute() || !path.is_file() {
-                return Err(
-                    "Enter the absolute path to the agent executable or leave it empty for PATH."
-                        .into(),
-                );
+                return Err(messages::AGENT_PATH.into());
             }
             self.programs.insert(agent.id().into(), path.to_owned());
         }
@@ -367,9 +365,7 @@ impl Settings {
         path: &Path,
         remote: &gitok_core::RemoteEntry,
     ) -> Result<(), String> {
-        let slug = remote
-            .github_repository()
-            .ok_or("Choose a GitHub repository.")?;
+        let slug = remote.github_repository().ok_or(messages::CHOOSE_GITHUB)?;
         let mut next = self.content.clone();
         next.github_sources
             .insert(path.to_owned(), (remote.name.clone(), slug));
@@ -557,7 +553,7 @@ impl Settings {
                 path.to_str()
                     .filter(|_| path.is_absolute())
                     .map(str::to_owned)
-                    .ok_or("Choose an absolute UTF-8 path to Git.")
+                    .ok_or(messages::GIT_PATH)
             })
             .transpose()?;
         self.save(Content {
@@ -571,9 +567,9 @@ impl Settings {
     fn save(&mut self, mut content: Content) -> Result<(), String> {
         let saved = match &self.folder {
             Some(folder) => format::save(folder, &mut content),
-            None => Err(io::Error::other("The settings folder is unknown.")),
+            None => Err(io::Error::other(messages::UNKNOWN_FOLDER)),
         };
-        saved.map_err(|error| format!("Your choice could not be saved. {error}"))?;
+        saved.map_err(messages::save_choice)?;
         self.content = content;
         Ok(())
     }

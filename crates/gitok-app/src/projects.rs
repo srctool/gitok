@@ -1,5 +1,6 @@
 //! Workspace, proyek terakhir, dan favorit pengguna di `projects.json`.
 
+use crate::i18n::settings as messages;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -54,10 +55,7 @@ impl Projects {
         let read = folder.as_deref().map(|folder| {
             storage::read(folder, FILE).map_err(|error| {
                 let file = folder.join(FILE);
-                format!(
-                    "Your projects could not be read. {error}\n{}",
-                    file.display()
-                )
+                messages::read_projects(error, &file)
             })
         });
         let (content, problem) = match read.unwrap_or_else(|| Ok(Content::default())) {
@@ -103,10 +101,10 @@ impl Projects {
     ) -> Result<SavedWorkspace, String> {
         let name = name.trim();
         if name.is_empty() || name.contains(char::is_control) {
-            return Err("Enter a workspace name on one line.".into());
+            return Err(messages::WORKSPACE_NAME.into());
         }
         if roots.is_empty() || roots.iter().any(|path| !path.is_absolute()) {
-            return Err("Choose at least one repository.".into());
+            return Err(messages::CHOOSE_REPOSITORY.into());
         }
         let mut seen = std::collections::HashSet::new();
         let roots = roots
@@ -122,9 +120,10 @@ impl Projects {
         self.change(|content| {
             let workspaces = &mut content.workspaces;
             if let Some(original) = previous {
-                let index = workspaces.iter().position(|item| item == original).ok_or(
-                    "This workspace changed in another window. Open it again before editing.",
-                )?;
+                let index = workspaces
+                    .iter()
+                    .position(|item| item == original)
+                    .ok_or(messages::REOPEN_WORKSPACE)?;
                 workspaces.remove(index);
             }
             let key = name.to_lowercase();
@@ -132,7 +131,7 @@ impl Projects {
                 .iter()
                 .any(|item| item.name.to_lowercase() == key)
             {
-                return Err("A workspace with this name already exists.".into());
+                return Err(messages::DUPLICATE_WORKSPACE.into());
             }
             workspaces.insert(0, saved.clone());
             content.last_workspace = Some(saved.name.clone());
@@ -144,7 +143,7 @@ impl Projects {
     pub(crate) fn opened_workspace(&mut self, workspace: &SavedWorkspace) -> Result<(), String> {
         self.change(|content| {
             if !content.workspaces.contains(workspace) {
-                return Err("This workspace changed in another window. Reopen Projects.".into());
+                return Err(messages::REOPEN_PROJECTS.into());
             }
             content.last_workspace = Some(workspace.name.clone());
             Ok(())
@@ -217,14 +216,12 @@ impl Projects {
         &mut self,
         change: impl FnOnce(&mut Content) -> Result<(), String>,
     ) -> Result<(), String> {
-        let failed = |error| format!("Your projects could not be saved. {error}");
         let folder = self.folder.as_deref();
-        let folder = folder.ok_or_else(|| failed("The settings folder is unknown.".into()))?;
+        let folder = folder.ok_or_else(|| messages::save_projects(messages::UNKNOWN_FOLDER))?;
         // Gitok yang lain bisa sudah mengubahnya sejak dibaca di sini.
-        let mut content: Content =
-            storage::read(folder, FILE).map_err(|error| failed(error.to_string()))?;
+        let mut content: Content = storage::read(folder, FILE).map_err(messages::save_projects)?;
         change(&mut content)?;
-        storage::write(folder, FILE, &content).map_err(|error| failed(error.to_string()))?;
+        storage::write(folder, FILE, &content).map_err(messages::save_projects)?;
         self.content = content;
         Ok(())
     }

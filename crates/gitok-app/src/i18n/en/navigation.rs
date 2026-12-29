@@ -107,7 +107,8 @@ pub(crate) const FILES: &str = "Files";
 pub(crate) const SEARCH_PATH: &str = "Search by file name or path…";
 pub(crate) const NO_FILES: &str = "No matching files. Try part of a path or clear the search.";
 pub(crate) const COMMITS: &str = "Commits";
-pub(crate) const SEARCH_COMMIT: &str = "Search by message or commit hash…";
+pub(crate) const SEARCH_COMMIT: &str =
+    "Message, hash, author:, since:, until:, branch:, path:, -Stext or -Gpattern…";
 pub(crate) const NO_COMMITS: &str =
     "No matching commits. Try a message or at least four characters of a commit ID.";
 pub(crate) const SEARCHING: &str = "Searching…";

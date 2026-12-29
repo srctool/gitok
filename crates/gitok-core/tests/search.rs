@@ -54,3 +54,54 @@ fn commit_search_is_literal_bounded_and_reaches_beyond_the_first_page() {
     assert!(find_commits(dir, "HEAD~1", 5).unwrap().is_empty());
     assert!(find_commits(dir, "new", 5).unwrap().is_empty());
 }
+
+#[test]
+fn advanced_search_filters_and_opens_the_matching_file() {
+    let temp = repository(&[("a", b"old\n"), ("src/a b", b"old\n")]);
+    let repo = temp.path();
+    git(repo, &["switch", "-c", "topic"]);
+    write(repo, "a", "unrelated");
+    write(repo, "src/a b", "needle42\n");
+    git(repo, &["add", "-A"]);
+    git(
+        repo,
+        &[
+            "commit",
+            "--author=Jane Doe <jane@example.com>",
+            "-m",
+            "Update",
+        ],
+    );
+    git(repo, &["switch", "main"]);
+    for filter in ["-Sneedle42", r#"-G"^needle[0-9]+""#, r#"path:"src/a b""#] {
+        let query = format!(
+            r#"branch:topic author:"Jane Doe" since:2000-01-01 until:2099-12-31 {filter} Update"#
+        );
+        let found = find_commits(repo, &query, 2).unwrap();
+        assert_eq!(found.len(), 1, "{query}");
+        let details = gitok_core::details(repo, &found[0]).unwrap();
+        let change = gitok_core::matching_change(repo, &query, &found[0], &details)
+            .unwrap()
+            .unwrap();
+        assert_eq!(change.path, Path::new("src/a b"));
+    }
+    for query in [
+        "branch:main -Sneedle42",
+        "branch:topic author:Unknown",
+        "branch:topic path:a -Sneedle42",
+        "branch:topic until:1980-01-01",
+    ] {
+        assert!(find_commits(repo, query, 1).unwrap().is_empty(), "{query}");
+    }
+    for bad in [
+        "since:2026-02-30",
+        "branch:--all",
+        "branch:main..topic",
+        "-S",
+        "-G[",
+        "-Sfoo -Gbar",
+        "path:\"broken",
+    ] {
+        assert!(find_commits(repo, bad, 2).is_err(), "{bad}");
+    }
+}

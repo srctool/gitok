@@ -115,9 +115,22 @@ pub(crate) const LOG_OPTIONS: &[&str] = &[
 
 /// Commit yang dipilih `selection`, yaitu argumen untuk `git log`.
 pub(crate) fn commits(repo: &Path, selection: &[&str]) -> Result<Vec<Commit>, GitError> {
+    commits_at(repo, selection, None)
+}
+
+pub(crate) fn commits_at(
+    repo: &Path,
+    selection: &[&str],
+    path: Option<&str>,
+) -> Result<Vec<Commit>, GitError> {
     parse_log(&git::read(
         repo,
-        LOG_OPTIONS.iter().chain(selection).chain(&["--"]),
+        LOG_OPTIONS
+            .iter()
+            .copied()
+            .chain(selection.iter().copied())
+            .chain(["--"])
+            .chain(path),
     )?)
 }
 

@@ -57,7 +57,7 @@ enum Choice {
     SmartSync(PathBuf),
     File(PathBuf, Option<Area>),
     HistoryFile(PathBuf),
-    Commit(Box<Commit>),
+    Commit(Box<Commit>, String),
     /// Aksi massal untuk seluruh workspace.
     Batch(notice::Batch),
 }
@@ -418,9 +418,9 @@ impl Palette {
                     }
                 }
                 Choice::File(path, area) => app.show_found_file(path, area, window, owner),
-                Choice::Commit(commit) => {
+                Choice::Commit(commit, query) => {
                     app.show_page(Page::History, owner);
-                    app.open_details(*commit, None, owner);
+                    app.open_search_result(*commit, query, owner);
                 }
                 Choice::Batch(notice::Batch::Push) => {
                     if let Some(root) = app.project.root() {
@@ -456,8 +456,11 @@ impl Render for Palette {
                 .commits
                 .iter()
                 .map(|commit| {
-                    Entry::new(&commit.subject, Choice::Commit(Box::new(commit.clone())))
-                        .detail(text::commit_detail(commit.short_oid(), &commit.author))
+                    Entry::new(
+                        &commit.subject,
+                        Choice::Commit(Box::new(commit.clone()), query.to_string()),
+                    )
+                    .detail(text::commit_detail(commit.short_oid(), &commit.author))
                 })
                 .collect(),
         };

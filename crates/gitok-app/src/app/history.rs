@@ -104,11 +104,20 @@ impl Gitok {
         stash: Option<Stash>,
         cx: &mut Context<Self>,
     ) {
-        self.load_details(commit, stash, None, cx);
+        self.load_details(commit, stash, None, None, cx);
     }
 
     pub(super) fn open_comparison(&mut self, range: super::compare::Range, cx: &mut Context<Self>) {
-        self.load_details(range.pair.after().clone(), None, Some(range), cx);
+        self.load_details(range.pair.after().clone(), None, Some(range), None, cx);
+    }
+
+    pub(super) fn open_search_result(
+        &mut self,
+        commit: Commit,
+        query: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_details(commit, None, None, Some(query), cx)
     }
 
     fn load_details(
@@ -116,6 +125,7 @@ impl Gitok {
         commit: Commit,
         stash: Option<Stash>,
         comparison: Option<super::compare::Range>,
+        query: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let pair = comparison.clone();
@@ -123,22 +133,41 @@ impl Gitok {
             return;
         };
         let (target, source) = (commit.clone(), stash.clone());
+        let expected = (repo.clone(), commit.oid.clone());
         let load = cx.spawn(async move |this, cx| {
-            let details = cx
+            let (details, matched) = cx
                 .background_spawn(async move {
                     if let Some(range) = pair {
-                        return range.details(&repo);
+                        return (range.details(&repo), None);
                     }
-                    match source {
+                    let details = match source {
                         Some(stash) => gitok_core::stash_details(&repo, &stash),
                         None => gitok_core::details(&repo, &target),
-                    }
+                    };
+                    let matched = match (query, details.as_ref()) {
+                        (Some(q), Ok(data)) => {
+                            gitok_core::matching_change(&repo, &q, &target, data).transpose()
+                        }
+                        _ => None,
+                    };
+                    (details, matched)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(opened) = this.navigation.commit_mut() {
+                if this.navigation.repo() != Some(&expected.0) {
+                    return;
+                }
+                if let Some(opened) = this.navigation.commit_mut()
+                    && opened.commit.oid == expected.1
+                {
                     opened.pending.finish();
                     opened.details = Some(details);
+                    let source = Source::Commit(opened.commit.clone());
+                    match matched {
+                        Some(Ok(change)) => this.open_file(source, change, cx),
+                        Some(Err(error)) => this.notice = Some(error.to_string().into()),
+                        None => {}
+                    }
                     cx.notify();
                 }
             });

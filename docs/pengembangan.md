@@ -391,3 +391,13 @@ Tes `GITOK_CHECK_GUIDE=1` mencakup dua repo dengan nomor issue sama. Uji Git ter
 Di Changes, buka menu konteks file yang belum di-stage lalu pilih **Stash unstaged file**. Untuk sebagian isi file, buka menu konteks hunk dan pilih **Stash this hunk**, atau pilih baris lewat **Lines → Stash lines**. Tinjau pilihan kemudian tekan **Stash selection**. Perubahan yang sudah di-stage tetap di index. File baru disimpan di stash sebelum dipindah ke tempat sampah sistem.
 
 Gitok menggunakan index sementara dan menyimpan stash lokal sebelum mengubah folder kerja. Untuk seleksi parsial, commit dasar dapat memuat sisa isi file yang tidak dipilih. Diff stash hanya menunjukkan pilihan. Bila baris lain di file masih berubah, Gitok hanya memulihkan langsung jika isi file cocok dengan dasar seleksi. Jalankan `cargo test --locked -p gitok-core --test stashes` dan `GITOK_CHECK_LINES=1 cargo test --locked -p gitok-app --test flows -- run`.
+
+### Pencarian riwayat
+
+Di **Find commits**, cari pesan atau hash seperti biasa, atau gabungkan filter berikut.
+
+- `author:"Jane Doe" since:2026-01-01 until:2026-12-31` membatasi penulis dan tanggal commit menurut waktu lokal.
+- `branch:topic path:"src/login form.rs"` membatasi riwayat ke branch lokal atau remote dan path literal tanpa checkout.
+- `-S"old text"` mencari perubahan jumlah kemunculan teks. `-G"^fn login"` mencari pola pada baris yang ditambahkan atau dihapus. Gunakan salah satu dalam satu kueri.
+
+Hasil dengan filter path atau isi membuka diff file pertama yang cocok. Ulangi tes dengan `cargo test --locked -p gitok-core --test search` dan `GITOK_CHECK_SEARCH=1 cargo test --locked -p gitok-app --test flows -- run`.

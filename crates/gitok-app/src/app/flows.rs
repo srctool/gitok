@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_SEARCH").is_some() {
+            advanced_search(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_LINES").is_some() {
             select_lines(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -226,6 +230,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         commit_groups(&mut flow, &repos).await;
         appearance(&mut flow, &repos).await;
         palette(&mut flow, &repos).await;
+        advanced_search(&mut flow, &repos).await;
         part_of_a_file(&mut flow, &repos).await;
         arrows(&mut flow, &repos).await;
         late_results(&mut flow, &repos).await;
@@ -806,6 +811,50 @@ async fn palette(flow: &mut Flow<'_>, repos: &Repos) {
     );
     flow.write(root, "");
     flow.pause(Duration::from_millis(300)).await;
+}
+
+async fn advanced_search(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("advanced-search");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "a", "base");
+    git(&repo, &["switch", "-c", "topic"]);
+    fs::write(repo.join("a"), "other").unwrap();
+    fs::write(repo.join("match file"), "needle42\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "Update"]);
+    git(&repo, &["switch", "main"]);
+    flow.open_project(&repo).await;
+    flow.press(shortcuts::PALETTE);
+    flow.query("Find commits");
+    flow.press("enter");
+    flow.query(r#"branch:topic path:"match file" -Gneedle[0-9]+"#);
+    let start = Instant::now();
+    while flow.palette_state().1 != 1 && start.elapsed() < Duration::from_secs(6) {
+        flow.pause(PAUSE).await;
+    }
+    flow.press("enter");
+    let start = Instant::now();
+    let opened = loop {
+        let found = flow.with(|app, _, _| {
+            app.navigation
+                .tab()
+                .file
+                .as_ref()
+                .map(|f| f.change.path.clone())
+        });
+        if found.is_some() || start.elapsed() > Duration::from_secs(6) {
+            break found;
+        }
+        flow.pause(PAUSE).await;
+    };
+    flow.check(
+        "advanced search opens the matching diff without switching branch",
+        opened.as_deref() == Some(Path::new("match file"))
+            && git(&repo, &["branch", "--show-current"]) == "main",
+        format_args!("{opened:?}"),
+    );
+    flow.open_project(&repos.root).await;
 }
 
 async fn select_lines(flow: &mut Flow<'_>, repos: &Repos) {

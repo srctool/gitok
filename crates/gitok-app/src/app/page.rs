@@ -1,7 +1,8 @@
 //! Kerangka halaman: judul, tab, pesan, dan footer yang sama untuk semua isi.
 
 use crate::i18n::navigation as text;
-use gitok_core::{RepoKind, RepoNode, RepoState, RepoStatus};
+use gitok_core::{Branch, RepoKind, RepoNode, RepoState, RepoStatus, UpstreamPresence};
+use gpui_kit::AppContext as _;
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window,
@@ -9,6 +10,10 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
     px,
+};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use super::{
@@ -34,7 +39,74 @@ pub(super) struct RemoteAction {
     pub(super) action: Action,
 }
 
+pub(super) struct UpstreamCheck {
+    repo: PathBuf,
+    branch: Branch,
+    request: Arc<()>,
+    result: Option<UpstreamPresence>,
+}
+
 impl Gitok {
+    fn upstream_result(&self, repo: &Path, branch: &Branch) -> Option<&UpstreamCheck> {
+        self.upstream_check
+            .as_ref()
+            .filter(|check| check.repo == repo && &check.branch == branch)
+    }
+
+    pub(super) fn check_upstream(
+        &mut self,
+        repo: PathBuf,
+        branch: Branch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.navigation.repo() != Some(&repo)
+            || branch.missing_upstream.is_none()
+            || !self.git_ready()
+        {
+            return;
+        }
+        let request = Arc::new(());
+        self.upstream_check = Some(UpstreamCheck {
+            repo: repo.clone(),
+            branch: branch.clone(),
+            request: request.clone(),
+            result: None,
+        });
+        cx.notify();
+        cx.spawn_in(window, async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    branch
+                        .check_upstream(&repo)
+                        .unwrap_or(UpstreamPresence::Unknown)
+                })
+                .await;
+            let _ = owner.update(cx, |app, cx| {
+                if let Some(check) = &mut app.upstream_check
+                    && Arc::ptr_eq(&check.request, &request)
+                {
+                    check.result = Some(result);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn upstream_note(&self, repo: &Path, branch: &Branch) -> &'static str {
+        if branch.missing_upstream.is_none() {
+            return text::NO_UPSTREAM;
+        }
+        match self.upstream_result(repo, branch).map(|check| check.result) {
+            None => text::LOCAL_REF_MISSING,
+            Some(None) => crate::i18n::operations::CHECKING_REMOTE,
+            Some(Some(UpstreamPresence::Present)) => text::REMOTE_PRESENT,
+            Some(Some(UpstreamPresence::Absent)) => text::REMOTE_ABSENT,
+            Some(Some(UpstreamPresence::Unknown)) => text::REMOTE_UNKNOWN,
+        }
+    }
+
     pub(super) fn remote_actions(&self, repo: &RepoNode, status: &RepoStatus) -> Vec<RemoteAction> {
         let branch = &status.branch;
         let mut actions = Vec::new();
@@ -85,6 +157,27 @@ impl Gitok {
                     pull(true),
                 );
             } else if branch.has_remote {
+                if let Some(upstream) = &branch.missing_upstream {
+                    if !target.push_config.pushes_to_upstream(upstream) {
+                        if branch.outgoing.is_some() {
+                            add(
+                                "push",
+                                text::PUSH,
+                                branch.outgoing,
+                                target.push_config.summary().into(),
+                                Action::Push(target),
+                            );
+                        }
+                        return actions;
+                    }
+                    if self
+                        .upstream_result(&repo.path, branch)
+                        .and_then(|check| check.result)
+                        != Some(UpstreamPresence::Absent)
+                    {
+                        return actions;
+                    }
+                }
                 add(
                     "publish",
                     if target.push_config.sets_upstream() {
@@ -244,7 +337,7 @@ impl Gitok {
             if !status.branch.has_remote {
                 notes.push(text::NO_REMOTE.into());
             } else if status.branch.upstream.is_none() && !status.branch.is_detached() {
-                notes.push(text::NOT_ON_THE_REMOTE_YET.into());
+                notes.push(self.upstream_note(&repo.path, &status.branch).into());
             }
         }
         if repo.drift.is_some() {
@@ -367,6 +460,27 @@ impl Gitok {
             };
             buttons.push(hint(button, tip));
             buttons.extend(preview);
+        }
+        if !footer && status.branch.missing_upstream.is_some() && status.branch.has_remote {
+            let repo = repo.path.clone();
+            let branch = status.branch.clone();
+            let ready = self.git_ready()
+                && self
+                    .upstream_result(&repo, &branch)
+                    .is_none_or(|check| check.result.is_some());
+            buttons.push(
+                button(
+                    "check-upstream",
+                    crate::i18n::controls::CHECK_REMOTE,
+                    ready,
+                    cx,
+                )
+                .when(ready, |button| {
+                    button.on_click(cx.listener(move |app, _, window, cx| {
+                        app.check_upstream(repo.clone(), branch.clone(), window, cx)
+                    }))
+                }),
+            );
         }
         if footer == changes
             && let Some(target) = self.confirmed_pushes.get(&repo.path)

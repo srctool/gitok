@@ -32,6 +32,7 @@ fn clean() -> RepoStatus {
             head: Head::Branch("main".into()),
             oid: Some("a1b2c3".into()),
             upstream: Some("origin/main".into()),
+            missing_upstream: None,
             has_remote: true,
             push_config: Default::default(),
             outgoing: Some(0),

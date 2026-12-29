@@ -135,6 +135,7 @@ pub(crate) struct Gitok {
     /// Dialog tentang tindakan yang masih berjalan, saat pengguna mau keluar.
     closing_dialog: Option<DialogId>,
     notice: Option<Notice>,
+    upstream_check: Option<page::UpstreamCheck>,
     signatures: history::Signatures,
     confirmed_pushes: std::collections::HashMap<std::path::PathBuf, gitok_core::PushTarget>,
     done: Option<Done>,
@@ -347,6 +348,7 @@ impl Gitok {
             clock: None,
             closing_dialog: None,
             notice: None,
+            upstream_check: None,
             signatures: Default::default(),
             confirmed_pushes: Default::default(),
             done: None,

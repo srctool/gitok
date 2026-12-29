@@ -1102,3 +1102,37 @@ fn diverged_pull_only_flags_local_edits_on_incoming_paths() {
     );
     assert!(git(&repo, &["stash", "list"]).is_empty());
 }
+
+#[test]
+fn missing_tracking_ref_is_not_proof_the_branch_needs_publishing() {
+    let remotes = Remotes::new(&["team", "fork"]);
+    let (_, repo) = remotes.pair("team");
+    git(&repo, &["remote", "add", "personal", &remotes.url("fork")]);
+    git(&repo, &["push", "personal", "main"]);
+    git(&repo, &["config", "branch.main.pushRemote", "personal"]);
+    let config = git(&repo, &["config", "--local", "--list"]);
+    git(&repo, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    let branch = status(&repo).branch;
+    assert_eq!(branch.upstream, None);
+    use gitok_core::UpstreamPresence::{Absent, Present, Unknown};
+    assert_eq!(branch.missing_upstream.as_deref(), Some("origin/main"));
+    assert_eq!(branch.check_upstream(&repo).unwrap(), Present);
+    assert!(git(&repo, &["for-each-ref", "refs/remotes/origin"]).is_empty());
+    git(
+        Path::new(&remotes.url("team")),
+        &["update-ref", "-d", "refs/heads/main"],
+    );
+    assert_eq!(branch.check_upstream(&repo).unwrap(), Absent);
+    assert_eq!(
+        gitok_core::check_push(&repo, &branch.push_target().unwrap()).unwrap(),
+        gitok_core::PushReceipt::Found
+    );
+    git(&repo, &["switch", "-qc", "new"]);
+    assert_eq!(branch.check_upstream(&repo).unwrap(), Unknown);
+    let new = status(&repo).branch;
+    assert!(new.missing_upstream.is_none() && new.upstream.is_none());
+    git(&repo, &["switch", "-q", "main"]);
+    assert_eq!(branch.outgoing, Some(0));
+    assert_eq!(branch.push_config.label().as_deref(), Some("personal/main"));
+    assert_eq!(git(&repo, &["config", "--local", "--list"]), config);
+}

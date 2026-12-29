@@ -22,8 +22,10 @@ pub struct Branch {
     pub head: Head,
     /// Commit pada HEAD; `None` bila repo belum punya commit.
     pub oid: Option<String>,
-    /// `None` bila branch ini belum ada di remote.
+    /// Upstream dengan referensi lokal yang bisa dibandingkan.
     pub upstream: Option<String>,
+    /// Upstream terkonfigurasi tanpa referensi lokal. Keadaan server belum diketahui.
+    pub missing_upstream: Option<Box<str>>,
     pub has_remote: bool,
     pub push_config: PushConfig,
     /// Jumlah terhadap tujuan push, bila ref lokalnya tersedia.
@@ -35,7 +37,67 @@ pub struct Branch {
     pub behind: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpstreamPresence {
+    Present,
+    Absent,
+    Unknown,
+}
+
 impl Branch {
+    /// Periksa sisi fetch, yang bisa berbeda dari tujuan Push. Jangan
+    /// mengubah referensi lokal atau menyimpulkan hasil dari kegagalan akses.
+    pub fn check_upstream(&self, repo: &Path) -> Result<UpstreamPresence, GitError> {
+        use UpstreamPresence::{Absent, Present, Unknown};
+        let Head::Branch(name) = &self.head else {
+            return Ok(Unknown);
+        };
+        if self.missing_upstream.is_none() || Self::read(repo)? != *self {
+            return Ok(Unknown);
+        }
+        let local = format!("refs/heads/{name}");
+        let output = git::read(
+            repo,
+            [
+                "for-each-ref",
+                "--format=%(upstream:remotename)%00%(upstream:remoteref)",
+                "--",
+                &local,
+            ],
+        )?;
+        let Some((remote, reference)) = std::str::from_utf8(&output)
+            .ok()
+            .and_then(|s| s.trim_end().split_once('\0'))
+        else {
+            return Ok(Unknown);
+        };
+        if !reference.starts_with("refs/heads/")
+            || !crate::remotes(repo)?
+                .iter()
+                .any(|entry| entry.name == remote)
+        {
+            return Ok(Unknown);
+        }
+        let Some(output) = git::remote_head(repo, remote, None, reference)? else {
+            return Ok(Unknown);
+        };
+        if Self::read(repo)? != *self {
+            return Ok(Unknown);
+        }
+        if output.is_empty() {
+            return Ok(Absent);
+        }
+        let found = std::str::from_utf8(&output)
+            .ok()
+            .and_then(|s| s.trim_end().split_once('\t'))
+            .is_some_and(|(oid, branch)| {
+                branch == reference
+                    && matches!(oid.len(), 40 | 64)
+                    && oid.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+        Ok(if found { Present } else { Unknown })
+    }
+
     /// Seperti [`RepoStatus::read`], tanpa memeriksa file satu per satu.
     pub(crate) fn read(repo: &Path) -> Result<Self, GitError> {
         let mut branch = parse(&git::read(
@@ -367,6 +429,7 @@ fn parse(output: &[u8]) -> Result<RepoStatus, GitError> {
             head: Head::Detached,
             oid: None,
             upstream: None,
+            missing_upstream: None,
             has_remote: false,
             push_config: PushConfig::default(),
             outgoing: None,
@@ -379,15 +442,14 @@ fn parse(output: &[u8]) -> Result<RepoStatus, GitError> {
         ongoing: None,
         lock: None,
     };
-    // Upstream yang disetel tetapi tidak ada di remote dilaporkan tanpa
-    // selisih, misalnya setelah meng-clone repo kosong.
-    let mut published = false;
+    // Tanpa branch.ab, Git tidak punya pembanding lokal untuk upstream.
+    let mut comparable = false;
     let mut records = output.split(|byte| *byte == 0);
     while let Some(record) = records.next() {
         match record.first() {
             None => {}
             Some(b'#') => {
-                published |= record.starts_with(b"# branch.ab ");
+                comparable |= record.starts_with(b"# branch.ab ");
                 parse_header(record, &mut status.branch);
             }
             // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
@@ -424,7 +486,11 @@ fn parse(output: &[u8]) -> Result<RepoStatus, GitError> {
             }
         }
     }
-    status.branch.upstream.take_if(|_| !published);
+    status.branch.missing_upstream = status
+        .branch
+        .upstream
+        .take_if(|_| !comparable)
+        .map(String::into_boxed_str);
     Ok(status)
 }
 

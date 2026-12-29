@@ -84,6 +84,12 @@ impl PushConfig {
         Some((&d.remote, &d.branch))
     }
 
+    /// Pemeriksaan URL fetch tidak membuktikan keadaan pushurl terpisah.
+    pub fn pushes_to_upstream(&self, upstream: &str) -> bool {
+        self.destination()
+            .is_ok_and(|d| !d.separate_url && format!("{}/{}", d.remote, d.branch) == upstream)
+    }
+
     pub fn sets_upstream(&self) -> bool {
         self.destination().is_ok_and(|d| d.track)
     }

@@ -16,7 +16,11 @@ pub(crate) const SUBMODULE_MISSING_URL: &str =
     "Submodule not initialized. Set its URL in .gitmodules before choosing Initialize.";
 pub(crate) const ALL_CHANGES: &str = "All Changes";
 pub(crate) const NO_REMOTE: &str = "no remote";
-pub(crate) const NOT_ON_THE_REMOTE_YET: &str = "not on the remote yet";
+pub(crate) const NO_UPSTREAM: &str = "no upstream configured";
+pub(crate) const LOCAL_REF_MISSING: &str = "local tracking ref missing · fetch or check remote";
+pub(crate) const REMOTE_PRESENT: &str = "upstream found · fetch to compare";
+pub(crate) const REMOTE_ABSENT: &str = "upstream branch missing on last check";
+pub(crate) const REMOTE_UNKNOWN: &str = "could not verify upstream · retry";
 pub(crate) const REVIEW_PUSH_TARGET: &str = "Review push target";
 pub(crate) const PREVIEW_INCOMING: &str = "Preview incoming commits";
 pub(crate) const PREVIEW_OUTGOING: &str = "Preview outgoing commits";

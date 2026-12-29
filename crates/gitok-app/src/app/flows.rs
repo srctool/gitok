@@ -201,6 +201,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             sparse_checkout(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_UPSTREAM").is_some() {
+            missing_upstream(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_RERERE").is_some() {
             rerere(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -304,6 +308,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         auto_fetch(&mut flow, &repos).await;
         pages(&mut flow, &repos).await;
         identity_warning(&mut flow, &repos).await;
+        missing_upstream(&mut flow, &repos).await;
         manual_push(&mut flow, &repos).await;
         remotes(&mut flow, &repos).await;
         projects(&mut flow, &repos).await;
@@ -5701,6 +5706,84 @@ async fn identity_warning(flow: &mut Flow<'_>, repos: &Repos) {
         result.1 && git(repo, &["config", "--local", "--list"]) == config,
         format_args!("warning {}", result.1),
     );
+}
+
+async fn missing_upstream(flow: &mut Flow<'_>, repos: &Repos) {
+    use crate::i18n::navigation as labels;
+    let repo = repos.beside("missing-tracking");
+    let remote = repos.beside("tracking.git");
+    for dir in [&repo, &remote] {
+        fs::create_dir(dir).unwrap();
+    }
+    git(&remote, &["init", "--bare", "-qb", "main"]);
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "file", "base");
+    git(
+        &repo,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(&repo, &["push", "-u", "origin", "main"]);
+    git(&repo, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    let config = git(&repo, &["config", "--local", "--list"]);
+    flow.open_project(&repo).await;
+    let actions = |app: &Gitok| {
+        let node = app.selected_repo().unwrap();
+        let status = node.status().unwrap();
+        (
+            app.upstream_note(&node.path, &status.branch),
+            app.remote_actions(node, status)
+                .into_iter()
+                .map(|action| action.name)
+                .collect::<Vec<_>>(),
+        )
+    };
+    let initial = flow.with(|app, _, _| actions(app));
+    flow.check(
+        "missing local tracking reference offers Fetch without Publish",
+        initial == (labels::LOCAL_REF_MISSING, vec![labels::FETCH]),
+        format_args!("{initial:?}"),
+    );
+    for absent in [false, true] {
+        if absent {
+            git(&remote, &["update-ref", "-d", "refs/heads/main"]);
+        }
+        flow.with(|app, w, cx| {
+            let node = app.selected_repo().unwrap();
+            app.check_upstream(
+                node.path.clone(),
+                node.status().unwrap().branch.clone(),
+                w,
+                cx,
+            );
+        });
+        flow.until("upstream verification", |app| {
+            actions(app).0 != crate::i18n::operations::CHECKING_REMOTE
+        })
+        .await;
+        flow.draw();
+        let state = flow.with(|app, _, _| actions(app));
+        let expected = if absent {
+            (labels::REMOTE_ABSENT, vec![labels::FETCH, labels::PUBLISH])
+        } else {
+            (labels::REMOTE_PRESENT, vec![labels::FETCH])
+        };
+        flow.check(
+            "only a confirmed absent upstream offers Publish",
+            state == expected
+                && git(&repo, &["for-each-ref", "refs/remotes"]).is_empty()
+                && git(&repo, &["config", "--local", "--list"]) == config,
+            format_args!("{state:?}"),
+        );
+    }
+    git(&repo, &["switch", "-qc", "fresh"]);
+    flow.reload().await;
+    let fresh = flow.with(|app, _, _| actions(app));
+    flow.check(
+        "a new local branch still offers first publication",
+        fresh.0 == labels::NO_UPSTREAM && fresh.1.contains(&labels::PUBLISH_AND_TRACK),
+        format_args!("{fresh:?}"),
+    );
+    flow.open_project(&repos.root).await;
 }
 
 async fn manual_push(flow: &mut Flow<'_>, repos: &Repos) {

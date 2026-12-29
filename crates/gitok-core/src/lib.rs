@@ -95,8 +95,8 @@ pub use stash::{
     Restored, Stash, apply_stash, drop_stash, pop_stash, stash, stash_details, stashes,
 };
 pub use status::{
-    Area, Branch, Change, ChangeKind, Head, RepoStatus, Snapshot, effective_identity,
-    index_is_unlocked,
+    Area, Branch, Change, ChangeKind, Head, RepoStatus, Snapshot, UpstreamPresence,
+    effective_identity, index_is_unlocked,
 };
 pub use submodule::update as update_submodule;
 pub use submodule_sync::{

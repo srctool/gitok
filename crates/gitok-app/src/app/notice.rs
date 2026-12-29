@@ -118,6 +118,7 @@ impl Done {
 impl Gitok {
     /// Dipanggil saat pengguna melakukan hal lain.
     pub(super) fn clear_news(&mut self) {
+        self.upstream_check = None;
         self.project.problem_trigger = None;
         self.notice = None;
         self.done = None;

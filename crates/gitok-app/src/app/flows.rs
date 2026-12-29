@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_RERERE").is_some() {
+            rerere(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_SIGNATURE").is_some() {
             signature(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -256,6 +260,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         pull_composer(&mut flow, &repos).await;
         action_history(&mut flow, &repos).await;
         signature(&mut flow, &repos).await;
+        rerere(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -8814,5 +8819,72 @@ async fn signature(flow: &mut Flow<'_>, repos: &Repos) {
         status == Some("Unsigned") && head(&repo) == oid,
         format_args!("{status:?}"),
     );
+    flow.open_project(&repos.root).await;
+}
+
+async fn rerere(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("recorded-resolution");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    git(&repo, &["config", "rerere.enabled", "true"]);
+    git(&repo, &["config", "rerere.autoupdate", "false"]);
+    save(&repo, "file", "base\n");
+    git(&repo, &["switch", "-qc", "topic"]);
+    save(&repo, "file", "theirs\n");
+    git(&repo, &["switch", "main"]);
+    save(&repo, "file", "ours\n");
+    let merge = || {
+        assert!(
+            !Command::new("git")
+                .current_dir(&repo)
+                .args(["merge", "topic"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        )
+    };
+    merge();
+    fs::write(repo.join("file"), "remembered\n").unwrap();
+    git(&repo, &["rerere"]);
+    git(&repo, &["merge", "--abort"]);
+    merge();
+    flow.open_project(&repo).await;
+    let change = flow.status(&repo).conflicts.remove(0);
+    let view = flow.with(|app, w, cx| {
+        app.open_file(super::diff::Source::Area(Area::Conflicts), change, cx);
+        app.resolve_file(w, cx);
+        app.resolver.as_ref().and_then(WeakEntity::upgrade).unwrap()
+    });
+    let start = Instant::now();
+    while flow.with_window(|_, cx| view.read(cx).conflict.is_none()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.with_window(|w, cx| view.update(cx, |v, cx| v.use_recorded(true, w, cx)));
+    let start = Instant::now();
+    while flow.with_window(|_, cx| view.read(cx).preview.is_none()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let reviewed = flow.with_window(|w, cx| {
+        view.update(cx, |v, cx| {
+            let patch = v
+                .preview
+                .as_ref()
+                .is_some_and(|(_, p, _)| p.contains("+remembered"));
+            v.use_recorded(false, w, cx);
+            v.submit(w, cx);
+            patch && v.preview.is_none() && v.editor.read(cx).value().contains("<<<<<<<")
+        })
+    });
+    flow.idle().await;
+    flow.check(
+        "rejecting a recorded resolution changes only the editor",
+        reviewed
+            && !git(&repo, &["ls-files", "-u"]).is_empty()
+            && fs::read(repo.join("file")).unwrap() == b"remembered\n",
+        reviewed,
+    );
+    flow.with_window(|w, cx| w.close_dialog(cx));
     flow.open_project(&repos.root).await;
 }

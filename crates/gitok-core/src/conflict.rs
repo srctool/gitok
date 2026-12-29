@@ -1,11 +1,13 @@
 //! Resolusi konflik teks. Simpan kedua sisi index dan salinan file kerja
 //! agar perubahan dari editor lain tidak tertimpa saat pengguna menyetujui.
+mod memory;
 use crate::{
     GitError, RepoStatus, git,
     paths::path_bytes,
     stage,
     versions::{FileContent, worktree},
 };
+pub use memory::RecordedResolution;
 use std::{
     ffi::OsStr,
     fs,

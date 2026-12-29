@@ -85,3 +85,52 @@ fn custom_marker_width_does_not_block_longer_markdown_underlines() {
     assert!(item.preview(item.working(), false).is_err());
     item.resolve(repo, "Heading\n==========\n").unwrap();
 }
+
+#[test]
+fn rerere_review_and_rejection_leave_rebase_unstaged() {
+    let dir = conflict();
+    let repo = dir.path();
+    git(repo, &["merge", "--abort"]);
+    git(repo, &["config", "rerere.enabled", "true"]);
+    git(repo, &["config", "rerere.autoupdate", "false"]);
+    git(repo, &["switch", "topic"]);
+    let rebase = || {
+        assert!(
+            !Command::new("git")
+                .current_dir(repo)
+                .args(["rebase", "main"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        )
+    };
+    rebase();
+    let path = Path::new("a file");
+    let initial = Conflict::read(repo, path).unwrap();
+    assert!(initial.recorded_resolution(repo).unwrap().is_none());
+    initial.resolve(repo, "approved\n").unwrap();
+    git(repo, &["-c", "core.editor=true", "rebase", "--continue"]);
+    git(repo, &["switch", "-c", "repeat", "main^"]);
+    save(repo, "a file", "theirs\n");
+    rebase();
+    let conflict = Conflict::read(repo, path).unwrap();
+    assert_eq!(conflict.working(), "approved\n");
+    git(repo, &["config", "rerere.enabled", "false"]);
+    assert!(conflict.recorded_resolution(repo).unwrap().is_none());
+    git(repo, &["config", "rerere.enabled", "true"]);
+    let proposal = conflict.recorded_resolution(repo).unwrap().unwrap();
+    assert!(proposal.markers.contains("<<<<<<<"));
+    assert!(
+        conflict
+            .preview(&proposal.resolved, false)
+            .unwrap()
+            .contains("+approved")
+    );
+    assert!(conflict.resolve(repo, &proposal.markers).is_err());
+    assert_eq!(Conflict::read(repo, path).unwrap(), conflict);
+    assert!(!git(repo, &["ls-files", "-u"]).is_empty());
+    write(repo, "a file", "editor change\n");
+    assert!(conflict.resolve(repo, &proposal.resolved).is_err());
+    assert_eq!(fs::read(repo.join(path)).unwrap(), b"editor change\n");
+}

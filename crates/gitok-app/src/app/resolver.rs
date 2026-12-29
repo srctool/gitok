@@ -32,6 +32,7 @@ pub(super) struct Resolver {
     pub(super) conflict: Option<Arc<Conflict>>,
     pub(super) editor: Entity<TextareaState>,
     pub(super) preview: Option<(String, String, bool)>,
+    recorded: Option<gitok_core::RecordedResolution>,
     task: Option<Task<()>>,
     problem: Option<String>,
     saving: bool,
@@ -60,12 +61,21 @@ impl Gitok {
             cx.observe(&editor, |_, _, cx| cx.notify()).detach();
             let load = cx.spawn_in(window, async move |view, cx| {
                 let loaded = cx
-                    .background_spawn(async move { Conflict::read(&folder, &path) })
+                    .background_spawn(async move {
+                        Conflict::read(&folder, &path).map(|conflict| {
+                            let memory = conflict.recorded_resolution(&folder);
+                            (conflict, memory)
+                        })
+                    })
                     .await;
                 let _ = view.update_in(cx, |view, window, cx| {
                     view.task = None;
                     match loaded {
-                        Ok(conflict) => {
+                        Ok((conflict, memory)) => {
+                            match memory {
+                                Ok(result) => view.recorded = result,
+                                Err(_) => view.problem = Some(controls::MEMORY_UNAVAILABLE.into()),
+                            }
                             view.editor.update(cx, |input, cx| {
                                 input.set_value(conflict.working().to_owned(), window, cx)
                             });
@@ -83,6 +93,7 @@ impl Gitok {
                 task: Some(load),
                 dialog: None,
                 conflict: None,
+                recorded: None,
                 preview: None,
                 problem: None,
                 saving: false,
@@ -130,6 +141,36 @@ impl Gitok {
 }
 
 impl Resolver {
+    pub(super) fn use_recorded(
+        &mut self,
+        accept: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.saving || self.task.is_some() {
+            return;
+        }
+        let (Some(item), Some(memory)) = (&self.conflict, &self.recorded) else {
+            return;
+        };
+        let value = if accept {
+            &memory.resolved
+        } else if item.working() == memory.resolved {
+            &memory.markers
+        } else {
+            item.working()
+        };
+        self.editor.update(cx, |input, cx| {
+            input.set_value(value.to_owned(), window, cx)
+        });
+        self.preview = None;
+        self.problem = None;
+        if accept {
+            self.compare(false, cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn compare(&mut self, theirs: bool, cx: &mut Context<Self>) {
         let Some(item) = self.conflict.clone() else {
             return;
@@ -242,6 +283,32 @@ impl Render for Resolver {
                             .child(text.unwrap_or(review_text::DELETED).to_owned()),
                     )
             };
+            if let Some(memory) = &self.recorded {
+                let enabled = active && self.task.is_none();
+                body = body
+                    .child(if memory.resolved == item.working() {
+                        controls::MEMORY_MATCH
+                    } else {
+                        controls::MEMORY_AVAILABLE
+                    })
+                    .child(
+                        h_flex().gap_2().children(
+                            [
+                                (controls::MEMORY_REVIEW, true),
+                                (controls::MEMORY_REJECT, false),
+                            ]
+                            .map(|(label, accept)| {
+                                button(label, label, enabled, cx).when(enabled, |b| {
+                                    b.on_click(
+                                        cx.listener(move |v, _, w, cx| {
+                                            v.use_recorded(accept, w, cx)
+                                        }),
+                                    )
+                                })
+                            }),
+                        ),
+                    );
+            }
             body = body
                 .child(
                     h_flex()

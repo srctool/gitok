@@ -167,6 +167,12 @@ pub(crate) const FIND_REPOSITORY: &str = "Find repository";
 pub(crate) const ADD_REPOSITORY: &str = "Add Repository…";
 pub(crate) const NEW_GROUP_MENU: &str = "New Group…";
 pub(crate) const NO_MATCHING_REPOSITORIES: &str = "No matching repositories";
+pub(crate) const MEMORY_MATCH: &str = "Git rerere found a recorded resolution matching this file. Review the diff before staging or restore the conflict markers in the editor.";
+pub(crate) const MEMORY_AVAILABLE: &str = "Git rerere found a resolution for a similar conflict. Review it in the editor or keep the original working file.";
+pub(crate) const MEMORY_REVIEW: &str = "Preview recorded resolution";
+pub(crate) const MEMORY_REJECT: &str = "Reject suggestion";
+pub(crate) const MEMORY_UNAVAILABLE: &str =
+    "Could not check recorded resolutions. You can still resolve this file manually.";
 pub(crate) const RESOLUTION_HINT: &str = "Result · edit the text, then compare it before saving.";
 pub(crate) const RESOLUTION_RESULT: &str = "Resolution result";
 pub(crate) const READING_CHANGES: &str = "Reading changes…";

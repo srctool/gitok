@@ -46,6 +46,26 @@ def idle(pid):
                 rss_bytes=samples, median_mb=statistics.median(samples) / 1_000_000)
 
 
+STAGES = {
+    "launch_to_window": "Peluncuran hingga pembuatan jendela",
+    "window_to_probe": "Inisialisasi sebelum pemeriksaan Git",
+    "git_probe": "Pemeriksaan Git",
+    "project_read_and_install": "Pembacaan dan pemasangan proyek",
+    "wait_for_idle": "Menunggu tes mendeteksi keadaan diam",
+    "explicit_draw": "Render eksplisit",
+}
+
+
+def validate_stages(gui):
+    if "startup_stages_us" not in gui:
+        return  # Reports collected before startup instrumentation.
+    stages = gui["startup_stages_us"]
+    if (not isinstance(stages, dict) or stages.keys() != STAGES.keys()
+            or any(type(value) is not int or value < 0 for value in stages.values())
+            or sum(stages.values()) != gui["startup_us"]):
+        raise ValueError("Durasi tahap startup tidak sesuai dengan total")
+
+
 def summary(paths):
     """Compare like-for-like runs without treating render counts as display FPS."""
     runs = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
@@ -53,7 +73,8 @@ def summary(paths):
     def config(run):
         metadata = {k: v for k, v in run.items() if k not in ("timestamp", "gui", "idle")}
         gui = run["gui"]
-        return metadata, gui["version"], gui["viewport"], gui["fixture"]
+        validate_stages(gui)
+        return metadata, gui["version"], gui["viewport"], gui["fixture"], "startup_stages_us" in gui
 
     first = runs[0]
     for path, run in zip(paths, runs):
@@ -64,11 +85,14 @@ def summary(paths):
     print("| Metrik | Target | Minimum | Median | Maksimum | Di bawah ambang |")
     print("| --- | ---: | ---: | ---: | ---: | ---: |")
 
+    def distribution(values):
+        numbers = [min(values), statistics.median(values), max(values)]
+        return " | ".join(f"{value:.3f}".replace(".", ",") for value in numbers)
+
     def row(name, limit, values):
         values = list(values)
         counts = sum(value < limit for value in values)
-        numbers = [min(values), statistics.median(values), max(values)]
-        cells = " | ".join(f"{value:.3f}".replace(".", ",") for value in numbers)
+        cells = distribution(values)
         print(f"| {name} | < {limit} | {cells} | {counts}/{len(values)} |")
 
     gui = [run["gui"] for run in runs]
@@ -78,6 +102,13 @@ def summary(paths):
     row("CPU diam (%)", 1, (run["idle"]["cpu_percent"] for run in runs))
     row("RAM diam (MB)", 150, (run["idle"]["median_mb"] for run in runs))
     row("Render repo (ms)", 100, (statistics.median(g["cached_switch_us"]) / 1000 for g in gui))
+    if "startup_stages_us" in gui[0]:
+        print("\n| Tahap startup (ms) | Minimum | Median | Maksimum |")
+        print("| --- | ---: | ---: | ---: |")
+        for key, label in STAGES.items():
+            times = [g["startup_stages_us"][key] / 1000 for g in gui]
+            cells = distribution(times)
+            print(f"| {label} | {cells} |")
 
 
 def main():
@@ -119,6 +150,7 @@ def main():
                 print(line, end="", file=sys.stderr)
         if child.wait() or "gui" not in report or "idle" not in report:
             raise RuntimeError("incomplete GUI benchmark")
+    validate_stages(report["gui"])
     print(json.dumps(report, indent=2))
 
 

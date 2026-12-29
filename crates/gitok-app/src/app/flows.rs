@@ -8,7 +8,10 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{self, Command},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -256,11 +259,33 @@ pub(super) fn measure<T: gpui_kit::ParentElement>(element: T, index: usize) -> T
     })
 }
 
+// Hanya kejadian pertama. Fetch dan pembacaan ulang tidak mengubah waktu startup.
+pub(crate) static WINDOW_CREATED: OnceLock<Instant> = OnceLock::new();
+pub(super) static PROBE_STARTED: OnceLock<Instant> = OnceLock::new();
+pub(super) static READ_STARTED: OnceLock<Instant> = OnceLock::new();
+pub(super) static INSTALLED: OnceLock<Instant> = OnceLock::new();
+
 async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
+    let idle = Instant::now();
     flow.draw();
+    let drawn = Instant::now();
     let ready = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
     let launch: u128 = env::var("GITOK_LAUNCH_US").unwrap().parse().unwrap();
     let startup = ready.as_micros().checked_sub(launch).unwrap();
+    // Hanya peluncuran lintas proses yang perlu jam dinding.
+    let window = *WINDOW_CREATED.get().expect("window created");
+    let probe = *PROBE_STARTED.get().expect("Git probe started");
+    let read = *READ_STARTED.get().expect("project read started");
+    let installed = *INSTALLED.get().expect("workspace installed");
+    let offset = |event: Instant| startup.checked_sub((drawn - event).as_micros()).unwrap();
+    let stages = serde_json::json!({
+        "launch_to_window": offset(window),
+        "window_to_probe": offset(probe) - offset(window),
+        "git_probe": offset(read) - offset(probe),
+        "project_read_and_install": offset(installed) - offset(read),
+        "wait_for_idle": offset(idle) - offset(installed),
+        "explicit_draw": startup - offset(idle),
+    });
     let size = flow.with_window(|window, _| window.viewport_size());
     let mut input = Vec::new();
     let mut cached = Vec::new();
@@ -314,7 +339,8 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
         "GITOK_RESULT {}",
         serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"), "viewport": format!("{size:?}"),
-            "fixture": fixture, "startup_us": startup, "palette_us": input,
+            "fixture": fixture, "startup_us": startup, "startup_stages_us": stages,
+            "palette_us": input,
             "cached_switch_us": cached, "fetch_draws_1s": frames, "idle_draws_9s": idle_frames,
         })
     );

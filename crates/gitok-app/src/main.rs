@@ -79,6 +79,10 @@ fn main() {
                 if check == Some(Check::Window) {
                     check::watch(window);
                 }
+                #[cfg(not(feature = "production"))]
+                if check == Some(Check::Flows) {
+                    app::flows::WINDOW_CREATED.get_or_init(std::time::Instant::now);
+                }
                 let gitok = cx.new(|cx| Gitok::new(folder, window, cx));
                 #[cfg(not(feature = "production"))]
                 if check == Some(Check::Flows) {

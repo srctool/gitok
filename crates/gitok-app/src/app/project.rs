@@ -174,6 +174,8 @@ impl Gitok {
         };
         let roots = self.project.saved.as_ref().map(|saved| saved.roots.clone());
         let started = Instant::now();
+        #[cfg(not(feature = "production"))]
+        super::flows::READ_STARTED.get_or_init(|| started);
         let asked = self.project.reading.as_ref();
         let asked = asked.filter(|reading| !reading.is_quiet && !is_quiet);
         let locks = self.project.problems.locks();
@@ -255,6 +257,8 @@ impl Gitok {
                         }
                         this.project.summaries = summaries;
                         this.install(workspace, window, cx);
+                        #[cfg(not(feature = "production"))]
+                        super::flows::INSTALLED.get_or_init(Instant::now);
                     }
                     Err(_) if is_quiet => {
                         this.project.has_failed_quietly = true;

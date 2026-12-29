@@ -46,6 +46,8 @@ impl Gitok {
         let choice = self.settings.git_program();
         self.git_check.verified = None;
         self.follow_auto_fetch(window, cx);
+        #[cfg(not(feature = "production"))]
+        super::flows::PROBE_STARTED.get_or_init(std::time::Instant::now);
         self.git_check.pending = Some(cx.spawn_in(window, async move |owner, cx| {
             let result = cx
                 .background_spawn(async move { gitok_core::probe_git(choice, retry) })

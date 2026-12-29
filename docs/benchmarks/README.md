@@ -60,3 +60,26 @@ Gitok Dev 0.2.1 pada commit `c8563a1`, profil Cargo `release` tanpa fitur `produ
 Ketiga proses melampaui batas startup satu detik. Median startup profil release mencapai 1,72 detik, dibandingkan 1,45 detik pada profil dev. Rentang pengukuran tumpang tindih. Tiga proses per profil belum cukup untuk menyimpulkan penyebab perbedaan. Pengukuran berikutnya perlu memisahkan waktu membuka jendela, pemeriksaan Git dan pembacaan proyek awal.
 
 Selama fetch, jumlah render otomatis dalam satu detik berturut-turut 0, 126 dan 0. Ketiganya mencatat nol render selama sembilan detik saat diam. Jumlah render komponen belum membuktikan berapa frame yang tampil di layar.
+
+## Rincian startup macOS
+
+Tiga pengukuran baru memakai profil release pada kode dasar `59213c9` dengan pencatatan tahap startup. Konfigurasi lain tetap sama. Data tersedia untuk [proses pertama](macos-stages-1.json), [kedua](macos-stages-2.json) dan [ketiga](macos-stages-3.json).
+
+```sh
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-stages-1.json docs/benchmarks/macos-stages-2.json docs/benchmarks/macos-stages-3.json
+```
+
+| Tahap startup (ms) | Minimum | Median | Maksimum |
+| --- | ---: | ---: | ---: |
+| Peluncuran hingga pembuatan jendela | 611,268 | 900,925 | 1152,554 |
+| Inisialisasi sebelum pemeriksaan Git | 0,782 | 0,793 | 1,339 |
+| Pemeriksaan Git | 214,321 | 282,515 | 368,785 |
+| Pembacaan dan pemasangan proyek | 193,379 | 292,935 | 517,042 |
+| Menunggu tes mendeteksi keadaan diam | 20,978 | 22,863 | 38,426 |
+| Render eksplisit | 0,896 | 0,898 | 0,901 |
+
+Startup total berkisar 1.059–1.839 ms dengan median 1.724 ms. Ketiga proses melampaui target satu detik. Tahap terlama pada setiap proses berlangsung sebelum callback pembuatan jendela. Angka ini mencakup peluncuran proses, inisialisasi aplikasi dan pembuatan jendela oleh GPUI. Waktu presentasi frame pertama di monitor belum diketahui.
+
+Pemeriksaan Git dihitung sejak penjadwalan pemeriksaan sampai pembacaan proyek dimulai. Tahap proyek berakhir ketika aplikasi selesai memasang workspace pertama. Keduanya mencakup waktu penjadwalan dan penggunaan program perantara Git. Sisa waktu hingga tes mendeteksi aplikasi diam dan menggambar ulang diukur terpisah.
+
+Setiap laporan menyimpan durasi dalam mikrodetik di `gui.startup_stages_us`. Jumlah seluruh tahap harus sama dengan `gui.startup_us` untuk setiap proses. Median tiap tahap dapat berasal dari proses yang berbeda. Laporan lama tetap bisa dirangkum secara terpisah.

@@ -199,6 +199,11 @@ impl Gitok {
             .flex_wrap()
             .gap_2()
             .child(open)
+            .child(
+                button("sessions", "Sessions…", true, cx).on_click(cx.listener(|app, _, w, cx| {
+                    app.sessions(w, cx);
+                })),
+            )
             .children([Mode::Clone, Mode::Init].map(|mode| {
                 button(mode.label(), mode.label(), true, cx).on_click(
                     cx.listener(move |this, _, window, cx| this.open_setup(mode, window, cx)),

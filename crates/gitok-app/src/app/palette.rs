@@ -42,6 +42,7 @@ enum Choice {
     Projects,
     Dashboard,
     Daily,
+    Sessions,
     AllChanges,
     Activity,
     Settings,
@@ -230,6 +231,7 @@ impl Gitok {
         }
         entries.push(Entry::new("Open folder", Choice::Open).key(&shortcuts::OpenFolder));
         entries.push(Entry::new("Projects", Choice::Projects));
+        entries.push(Entry::new("Workspace Sessions", Choice::Sessions));
         if self.project.workspace().is_some() {
             entries.push(Entry::new("Repository Dashboard", Choice::Dashboard));
             entries.push(Entry::new("Daily Summary", Choice::Daily));
@@ -382,6 +384,9 @@ impl Palette {
                     app.show_activity(window, owner);
                 }
                 Choice::AllChanges => app.open_all_changes(owner),
+                Choice::Sessions => {
+                    app.sessions(window, owner);
+                }
                 Choice::Daily => {
                     app.daily(window, owner);
                 }

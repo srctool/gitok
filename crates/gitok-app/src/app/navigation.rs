@@ -5,7 +5,9 @@
 //! yang sudah dibuang. Karena itu hasil yang terlambat tidak pernah muncul di
 //! repo atau tab yang lain.
 
+mod snapshot;
 mod trail;
+use snapshot::{FilePlace, Revision};
 
 use std::{
     collections::HashMap,
@@ -25,7 +27,7 @@ use super::{
 };
 use crate::{components::ListPlace, motion::Since, settings::Panel};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Page {
     #[default]
     Changes,
@@ -73,18 +75,20 @@ pub(super) struct Navigation {
 }
 
 /// Hanya simpan posisi, bukan data Git, fokus atau task pembacaan.
-struct Layout {
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Layout {
     page: Page,
     widths: Widths,
     top: usize,
-    file: Option<(Area, PathBuf, Option<DiffLinePosition>)>,
+    file: Option<FilePlace>,
+    revision: Option<Revision>,
     log_limit: usize,
     all_branches: bool,
     filter: Option<gitok_core::GraphFilter>,
     first_lane: usize,
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Widths {
     sidebar: Option<f32>,
     files: Option<f32>,
@@ -118,7 +122,8 @@ pub(super) struct Tab {
     pub(super) timeline: Option<Timeline>,
     /// File yang diff-nya sedang dibuka.
     pub(super) file: Option<OpenedFile>,
-    restore: Option<(Area, PathBuf, Option<DiffLinePosition>)>,
+    restore: Option<FilePlace>,
+    revision: Option<Revision>,
     /// Yang sudah dipindahkan git, tetapi belum terbaca di tempat barunya.
     moved: Vec<(Area, PathBuf)>,
     pub(super) arrivals: Vec<Arrival>,
@@ -143,6 +148,7 @@ impl Default for Tab {
             timeline: None,
             file: None,
             restore: None,
+            revision: None,
             moved: Vec::new(),
             arrivals: Vec::new(),
             all_changes: None,
@@ -207,23 +213,7 @@ impl Navigation {
         }
         self.remember_visit();
         if let Some(previous) = self.repo.take() {
-            let file = self.tab.file.as_ref().and_then(|file| match file.source {
-                Source::Area(area) => Some((area, file.change.path.clone(), line)),
-                Source::Commit(_) | Source::Compare(_) => None,
-            });
-            self.saved.insert(
-                previous,
-                Layout {
-                    page: self.page,
-                    widths: self.widths,
-                    top: self.place().top_row().unwrap_or_default(),
-                    file,
-                    log_limit: self.tab.log_limit,
-                    all_branches: self.tab.all_branches,
-                    filter: self.tab.filter.clone(),
-                    first_lane: self.tab.first_lane,
-                },
-            );
+            self.saved.insert(previous, self.snapshot(line));
         }
         self.reset();
         if let Some(layout) = self.saved.remove(&repo) {
@@ -234,6 +224,7 @@ impl Navigation {
             self.tab.filter = layout.filter;
             self.tab.first_lane = layout.first_lane;
             self.tab.restore = layout.file;
+            self.tab.revision = layout.revision;
             self.place().make_room(layout.top as isize);
         }
         self.tabs.follow(&repo);
@@ -406,20 +397,23 @@ impl Gitok {
         }
         self.panes.update(cx, |state, _| state.clear());
         self.file_panels.update(cx, |state, _| state.clear());
-        if let Some((area, path, line)) = self.navigation.tab.restore.take()
+        if let Some(revision) = self.navigation.tab.revision.take() {
+            self.resume_revision(revision, cx);
+        } else if let Some(file) = self.navigation.tab.restore.take()
+            && let Some(area) = file.area
             && let Some(change) = self
                 .selected_repo()
                 .and_then(|repo| repo.status())
                 .and_then(|s| {
                     s.changes(area)
                         .iter()
-                        .find(|change| change.path == path && !change.is_submodule)
+                        .find(|change| change.path == file.path && !change.is_submodule)
                 })
                 .cloned()
         {
             self.navigation.trail.restoring = true;
             self.open_file(Source::Area(area), change, cx);
-            if let (Some(line), Some(file)) = (line, &self.navigation.tab.file) {
+            if let (Some(line), Some(file)) = (file.line(), &self.navigation.tab.file) {
                 file.resume_at(line);
             }
             self.navigation.trail.restoring = false;

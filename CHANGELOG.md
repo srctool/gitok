@@ -10,6 +10,9 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- **Workspace Sessions** menyimpan proyek, tab, posisi review dan draf commit
+  dalam sesi bernama. Saat dibuka, Gitok mengikuti branch aktif di disk tanpa
+  checkout dan menawarkan pilihan jika draf berbeda.
 - **Merge preview** di Branches menampilkan file yang akan berubah dan
   kemungkinan konflik. Jika branch berubah saat ditinjau, Gitok meminta
   persetujuan ulang sebelum merge.

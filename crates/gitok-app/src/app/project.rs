@@ -21,6 +21,7 @@ pub(super) struct Project {
     /// Bisa berupa subfolder dari repo.
     folder: Option<PathBuf>,
     pub(super) saved: Option<SavedWorkspace>,
+    pub(super) resuming: Option<super::sessions::Pending>,
     workspace: Option<Workspace>,
     pub(super) summaries: Arc<[RepoSummary]>,
     reading: Option<Reading>,
@@ -116,7 +117,7 @@ impl Gitok {
         self.open_target(first, Some(saved), repo, window, cx);
     }
 
-    fn open_target(
+    pub(super) fn open_target(
         &mut self,
         folder: PathBuf,
         saved: Option<SavedWorkspace>,
@@ -306,6 +307,9 @@ impl Gitok {
     }
 
     fn install(&mut self, workspace: Workspace, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pending) = self.project.resuming.take() {
+            self.resume_session(pending, &workspace, window, cx);
+        }
         let before = self.shown_rows();
         let previous = self.navigation.repo().cloned();
         // Repo yang dipilih bisa hilang, misalnya submodule-nya dihapus.

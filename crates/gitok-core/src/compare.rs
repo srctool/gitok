@@ -39,7 +39,7 @@ impl Comparison {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChangeFilter {
     pub path: String,
     pub extension: String,

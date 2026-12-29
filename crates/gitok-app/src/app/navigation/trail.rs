@@ -128,6 +128,7 @@ impl Gitok {
         trail.restoring = true;
         if self.navigation.go_to(dest.repo) {
             self.navigation.tab.restore = None;
+            self.navigation.tab.revision = None;
             self.restore_layout(cx);
             self.clear_names(window, cx);
         }

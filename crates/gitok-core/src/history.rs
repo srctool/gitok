@@ -8,7 +8,7 @@ use crate::{
     status::{Change, ChangeKind, Snapshot},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RefKind {
     /// Branch yang sedang dipakai, atau HEAD itu sendiri bila terlepas.
     Head,
@@ -18,7 +18,7 @@ pub enum RefKind {
 }
 
 /// Nama yang menunjuk ke sebuah commit.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ref {
     pub kind: RefKind,
     pub name: String,
@@ -246,7 +246,7 @@ pub(crate) fn parse_change<'a>(
 
 /// Solo dan Hide memilih titik awal penelusuran, bukan membuang baris
 /// sesudah dibaca. Leluhur bersama tetap terlihat dari cabang yang tersisa.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GraphFilter {
     Solo(Ref),
     Hide(Ref),

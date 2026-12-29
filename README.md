@@ -282,6 +282,26 @@ dilacak ke tempat aman sebelum membatalkan. Untuk merge biasa, buat commit.
    gabungkan branch tugas. Hapus worktree hanya setelah pekerjaan tersimpan.
    Cadangkan sendiri file yang diabaikan Git sebelum menghapus folder.
 
+## Workspace Sessions
+
+Buka **Projects → Sessions…** atau cari **Workspace Sessions** di Command
+Palette. Beri nama sesi, misalnya *Kantor*, lalu pilih **Save session**.
+Pilih **Open** untuk kembali ke proyek atau workspace tersebut, beserta
+urutan tab repo, panel, filter History, posisi review dan draf commit.
+Gunakan **Update** untuk menyimpan ulang sesi atau **Delete** untuk
+menghapusnya. Keduanya meminta konfirmasi.
+
+Gitok membaca ulang status repo dan tidak menjalankan checkout. Jika branch
+berubah, Gitok menampilkan nama branch terbaru dan melepas filter lama.
+Commit yang masih tersedia dapat dibuka kembali berdasarkan hash. Diff
+yang sudah hilang dilewati. Operasi Git yang sedang berjalan saat sesi disimpan
+tidak dijalankan ulang.
+
+Draf disimpan sebagai teks biasa dalam `sessions.json` di folder pengaturan
+lokal. Hindari menyimpan rahasia dalam pesan commit. Bila draf saat ini berbeda,
+pilih **Open, keep drafts** untuk mempertahankannya atau **Open, replace drafts**
+untuk memakai draf yang tersimpan. Sesi hanya diperbarui saat Anda menyimpannya.
+
 ## Workspace untuk beberapa repo
 
 1. Buka **Projects → New workspace…** dan beri nama workspace.

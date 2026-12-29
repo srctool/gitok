@@ -52,6 +52,7 @@ mod repositories;
 mod resolver;
 mod revision;
 mod rules;
+mod sessions;
 mod setup;
 mod skeleton;
 mod stashes;

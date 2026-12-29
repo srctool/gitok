@@ -88,6 +88,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_SESSIONS").is_some() {
+            workspace_sessions(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_EXTERNAL_DIFF").is_some() {
             external_diff(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -183,6 +187,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         checkout_commit(&mut flow, &repos.root).await;
         create_projects(&mut flow, &repos).await;
         workspaces(&mut flow, &repos).await;
+        workspace_sessions(&mut flow, &repos).await;
         all_changes(&mut flow, &repos).await;
         workspace_sync(&mut flow, &repos).await;
         daily_summary(&mut flow).await;
@@ -3347,6 +3352,130 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
 
 /// Pratinjau tidak mengubah apa pun. Hook induk menolak commit setelah
 /// push anak berhasil. Rencana baru tidak boleh mengirim ulang anak.
+async fn workspace_sessions(flow: &mut Flow<'_>, repos: &Repos) {
+    let [a, b] = ["session-one", "session-two"].map(|name| repos.beside(name));
+    for repo in [&a, &b] {
+        fs::create_dir(repo).unwrap();
+        git(repo, &["init", "-qb", "main"]);
+        save(repo, "a.txt", "base\n");
+    }
+    fs::write(b.join("a.txt"), "local\n").unwrap();
+    let saved = flow.with(|app, _, _| {
+        app.chooser
+            .projects
+            .save_workspace(None, "Test workspace", &[a.clone(), b.clone()])
+            .unwrap()
+    });
+    flow.with(|app, w, cx| app.open_workspace(saved, w, cx));
+    flow.idle().await;
+    flow.select(&a);
+    flow.write(&a, "first draft");
+    flow.write(&b, "second draft");
+    let commit = gitok_core::log(&a, 1).unwrap().commits.remove(0);
+    flow.with(|app, _, cx| {
+        app.show_page(Page::History, cx);
+        app.open_details(commit.clone(), None, cx);
+    });
+    flow.with(|app, w, cx| app.open_repo_tab(&b, w, cx));
+    flow.with(|app, _, cx| app.show_page(Page::Changes, cx));
+    flow.open_file(Path::new("a.txt"));
+    flow.until("session diff", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| !f.parts.is_empty())
+    })
+    .await;
+    let dialog = flow.with(|app, w, cx| app.sessions(w, cx).unwrap());
+    flow.draw();
+    dialog
+        .update_in(flow.cx, |v, w, cx| {
+            v.name
+                .update(cx, |input, cx| input.set_value("Kantor", w, cx));
+            v.edit(super::sessions::Edit::New, cx);
+        })
+        .unwrap();
+    let note = flow.with_window(|_, cx| dialog.read(cx).note.clone().unwrap_or_default());
+    flow.check(
+        "a named session persists to disk",
+        note.contains("saved locally"),
+        note,
+    );
+    flow.press("escape");
+    flow.open_project(&repos.root).await;
+    flow.write(&a, "");
+    flow.write(&b, "newer draft");
+    git(&a, &["switch", "-c", "other"]);
+    let dialog = flow.with(|app, w, cx| app.sessions(w, cx).unwrap());
+    flow.draw();
+    dialog
+        .update_in(flow.cx, |v, w, cx| v.restore(0, false, w, cx))
+        .unwrap();
+    flow.idle().await;
+    flow.draw();
+    let state = flow.with(|app, _, _| {
+        app.navigation.repo() == Some(&b)
+            && app.navigation.tabs.0 == [a.clone(), b.clone()]
+            && app
+                .navigation
+                .tab()
+                .file
+                .as_ref()
+                .is_some_and(|f| f.change.path == Path::new("a.txt"))
+    });
+    let note = flow.error();
+    flow.check(
+        "session restores workspace, tab order and open diff",
+        state,
+        &note,
+    );
+    let drafts = flow.message(&a) == "first draft" && flow.message(&b) == "newer draft";
+    flow.check(
+        "session restores missing drafts and keeps newer edits",
+        drafts,
+        &note,
+    );
+    flow.check(
+        "changed branch is shown without checkout",
+        git(&a, &["branch", "--show-current"]) == "other" && note.contains("other"),
+        &note,
+    );
+    flow.select(&a);
+    flow.until("saved history review", |app| {
+        app.navigation.tab().commit.is_some()
+    })
+    .await;
+    let restored = flow.with(|app, _, _| {
+        app.navigation.page() == Page::History
+            && app
+                .navigation
+                .tab()
+                .commit
+                .as_ref()
+                .is_some_and(|c| c.commit.oid == commit.oid)
+    });
+    flow.check(
+        "session restores a pinned History commit",
+        restored,
+        "wrong revision",
+    );
+    fs::write(b.join("a.txt"), "base\n").unwrap();
+    let dialog = flow.with(|app, w, cx| app.sessions(w, cx).unwrap());
+    dialog
+        .update_in(flow.cx, |v, w, cx| v.restore(0, true, w, cx))
+        .unwrap();
+    flow.idle().await;
+    let missing = flow.with(|app, _, _| app.navigation.tab().file.is_none());
+    let replaced = flow.message(&b) == "second draft";
+    flow.check(
+        "explicit draft replacement skips a vanished diff",
+        missing && replaced,
+        "stale review or incorrect draft",
+    );
+    flow.open_project(&repos.root).await;
+}
+
 async fn external_diff(flow: &mut Flow<'_>, repos: &Repos) {
     use crate::settings::DiffTool;
     let repo = repos.beside("external-diff");

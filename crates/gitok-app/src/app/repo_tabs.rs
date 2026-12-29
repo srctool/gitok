@@ -13,7 +13,7 @@ use super::Gitok;
 use crate::components::{choice, hint, icon_button};
 
 #[derive(Default)]
-pub(super) struct RepoTabs(Vec<PathBuf>);
+pub(super) struct RepoTabs(pub(super) Vec<PathBuf>);
 
 impl RepoTabs {
     pub(super) fn follow(&mut self, path: &Path) {

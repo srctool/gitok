@@ -102,7 +102,7 @@ impl Branch {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChangeKind {
     Added,
     Modified,
@@ -199,7 +199,7 @@ impl Change {
 }
 
 /// Kelompok tempat sebuah perubahan berada.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Area {
     Conflicts,
     Staged,

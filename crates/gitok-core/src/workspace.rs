@@ -104,6 +104,29 @@ pub fn repository_root(folder: &Path) -> Result<PathBuf, GitError> {
     ))
 }
 
+/// Simpan identitas kedua direktori selama aksi menunggu. Path yang sama
+/// bisa menunjuk ke repo baru atau ke gitdir worktree lain.
+pub struct WorktreeGuard {
+    root: same_file::Handle,
+    git_dir: same_file::Handle,
+}
+
+impl WorktreeGuard {
+    pub fn capture(repo: &Path) -> Option<Self> {
+        Some(Self {
+            root: same_file::Handle::from_path(repo).ok()?,
+            git_dir: same_file::Handle::from_path(git::directory(repo)).ok()?,
+        })
+    }
+
+    pub fn matches(&self, repo: &Path) -> bool {
+        Self::capture(repo).is_some_and(|now| now.root == self.root && now.git_dir == self.git_dir)
+            && repository_root(repo).is_ok_and(|root| {
+                same_file::Handle::from_path(root).is_ok_and(|actual| actual == self.root)
+            })
+    }
+}
+
 impl Workspace {
     /// Buka proyek dari folder mana pun di dalam repo.
     pub fn open(folder: &Path) -> Result<Self, GitError> {

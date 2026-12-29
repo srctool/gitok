@@ -987,3 +987,85 @@ fn a_dropped_workspace_branch_can_be_reviewed_again() {
     all.finish(&lane, Ending::Stopped);
     assert!(matches!(receipt.get(), Some(Err(_))));
 }
+
+#[test]
+fn queued_writes_never_fall_back_to_the_parent_repository() {
+    for submodule in [false, true] {
+        let temp = repository();
+        let root = gitok_core::repository_root(temp.path()).unwrap();
+        let child = root.join("child");
+        if submodule {
+            let source = repository();
+            git(
+                &root,
+                &[
+                    "-c",
+                    "protocol.file.allow=always",
+                    "submodule",
+                    "add",
+                    "-q",
+                    source.path().to_str().unwrap(),
+                    "child",
+                ],
+            );
+            git(&root, &["commit", "-qm", "add child"]);
+            configure(&child);
+        } else {
+            fs::create_dir(&child).unwrap();
+            git(&child, &["init", "-qb", "main"]);
+            configure(&child);
+            save(&child, "child");
+        }
+        for (dir, content) in [(&root, "parent staged"), (&child, "child staged")] {
+            fs::write(dir.join("a.txt"), content).unwrap();
+            git(dir, &["add", "a.txt"]);
+            fs::write(dir.join("a.txt"), format!("{content} plus edits")).unwrap();
+        }
+        let snapshot = |dir: &Path| {
+            (
+                git(dir, &["rev-parse", "HEAD"]),
+                git(dir, &["write-tree"]),
+                fs::read(dir.join("a.txt")).unwrap(),
+            )
+        };
+        let parent_before = snapshot(&root);
+        let child_before = snapshot(&child);
+        let reviewed = status(&child);
+        for action in [
+            commit(),
+            Action::Stage(reviewed.unstaged.clone()),
+            Action::Unstage(reviewed.staged.clone()),
+            Action::Discard(reviewed.unstaged.clone()),
+        ] {
+            let mut job = Job::new(&root, child.clone(), action);
+            job.reviewed_identity = reviewed.identity.clone();
+            fs::rename(child.join(".git"), root.join("saved-git")).unwrap();
+            let result = job.run();
+            fs::rename(root.join("saved-git"), child.join(".git")).unwrap();
+            assert_eq!(snapshot(&root), parent_before);
+            assert_eq!(snapshot(&child), child_before);
+            assert!(
+                matches!(result,Err(GitError::Failed(reason)) if reason.contains("changed since review"))
+            );
+            if let Action::Commit { message, .. } = &job.action {
+                assert_eq!(message, "message");
+            }
+        }
+    }
+}
+
+#[test]
+fn queued_writes_refuse_a_replacement_at_the_same_path() {
+    let temp = repository();
+    let other = repository();
+    let root = gitok_core::repository_root(temp.path()).unwrap();
+    let job = Job::new(&root, root.clone(), commit());
+    fs::rename(root.join(".git"), root.join("saved-git")).unwrap();
+    fs::rename(other.path().join(".git"), root.join(".git")).unwrap();
+    fs::write(root.join("a.txt"), "replacement").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let before = git(&root, &["write-tree"]);
+    assert!(job.run().is_err());
+    assert_eq!(git(&root, &["write-tree"]), before);
+    assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "initial");
+}

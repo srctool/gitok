@@ -105,7 +105,9 @@ pub use submodule_sync::{
 };
 pub use versions::{FileContent, commit_versions, reviewed_line, versions};
 pub use watch::{Changed, News, Watch};
-pub use workspace::{Drift, RepoKind, RepoNode, RepoState, Workspace, repository_root};
+pub use workspace::{
+    Drift, RepoKind, RepoNode, RepoState, Workspace, WorktreeGuard, repository_root,
+};
 pub use worktree::{
     PullWorktree, Worktree, Worktrees, add_worktree, outermost, remove_worktree, worktrees,
 };

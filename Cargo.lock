@@ -2225,6 +2225,7 @@ dependencies = [
  "notify",
  "regex",
  "rustix",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",

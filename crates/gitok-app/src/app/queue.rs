@@ -614,6 +614,7 @@ pub(super) struct Job {
     pub(super) deleted: OnceLock<gitok_core::Commit>,
     pub(super) reviewed_identity: Option<Arc<String>>,
     reviewed_changes: Option<ReviewedChanges>,
+    worktrees: Vec<(PathBuf, Option<Arc<gitok_core::WorktreeGuard>>)>,
 }
 
 /// Yang selesai sebelum ini tidak menampilkan keterangan proses, karena hanya
@@ -658,6 +659,25 @@ impl Job {
     }
 
     pub(super) fn new(project: &Path, repo: PathBuf, action: Action) -> Self {
+        let targets = match &action {
+            Action::Clone(_) | Action::Init => vec![],
+            Action::Initialize(node) => match &node.kind {
+                gitok_core::RepoKind::Submodule { parent, .. } => vec![parent],
+                gitok_core::RepoKind::Root => vec![&repo],
+            },
+            Action::UpdateSubmodule { parent, .. } if !repo.join(".git").exists() => vec![parent],
+            Action::UpdateSubmodule { parent, .. } => vec![parent, &repo],
+            _ => vec![&repo],
+        };
+        let worktrees = targets
+            .into_iter()
+            .map(|path| {
+                (
+                    path.clone(),
+                    gitok_core::WorktreeGuard::capture(path).map(Arc::new),
+                )
+            })
+            .collect();
         Self {
             project: project.to_owned(),
             repo,
@@ -671,6 +691,7 @@ impl Job {
             deleted: OnceLock::new(),
             reviewed_identity: None,
             reviewed_changes: None,
+            worktrees,
         }
     }
 
@@ -685,6 +706,10 @@ impl Job {
     /// Langkah berikutnya dari permintaan yang sama. Keterangan prosesnya
     /// berganti tanpa hilang dulu.
     fn followed_by(&self, repo: PathBuf, action: Action) -> Self {
+        let mut next = Self::new(&self.project, repo, action);
+        if self.repo == next.repo {
+            next.worktrees.clone_from(&self.worktrees);
+        }
         Self {
             asked: self.asked,
             locks: if matches!(
@@ -700,7 +725,7 @@ impl Job {
                 OnceLock::new()
             },
             is_batch: self.is_batch,
-            ..Self::new(&self.project, repo, action)
+            ..next
         }
     }
 
@@ -794,6 +819,13 @@ impl Job {
         if self.locks.get().is_none() {
             let locks = locks::reserve(self)?;
             let _ = self.locks.set(Arc::new(locks));
+        }
+        for (path, guard) in &self.worktrees {
+            if !guard.as_ref().is_some_and(|guard| guard.matches(path)) {
+                return Err(GitError::Failed(operations_text::changed_since_review(
+                    path,
+                )));
+            }
         }
         if let Some(review) = &self.reviewed_changes {
             let now = gitok_core::RepoStatus::read_at_root(&self.repo)?;

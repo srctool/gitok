@@ -1,5 +1,7 @@
 mod diagnostics;
+mod signature;
 pub use diagnostics::redact as redact_diagnostic;
+pub use signature::{Signature, SignatureProblem, verify_signature};
 
 use std::{
     ffi::OsStr,

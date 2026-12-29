@@ -185,6 +185,7 @@ impl Target {
             }
             Self::Commit(commit) => {
                 let target = commit.clone();
+                let oid = commit.oid.clone();
                 let mut menu = menu
                     .item(item(
                         &owner,
@@ -192,7 +193,13 @@ impl Target {
                         review_text::OPEN_COMMIT,
                         move |app, _, cx| app.open_details(target.clone(), None, cx),
                     ))
-                    .item(copy(review_text::COPY_COMMIT_ID, commit.oid.clone()));
+                    .item(copy(review_text::COPY_COMMIT_ID, commit.oid.clone()))
+                    .item(item(
+                        &owner,
+                        cx,
+                        crate::i18n::signature::VERIFY,
+                        move |app, _, cx| app.verify_signature(&oid, cx),
+                    ));
                 for reference in &commit.refs {
                     for filter in [
                         gitok_core::GraphFilter::Solo(reference.clone()),

@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_SIGNATURE").is_some() {
+            signature(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_ACTIONS").is_some() {
             action_history(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -251,6 +255,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         pull_worktree(&mut flow, &repos).await;
         pull_composer(&mut flow, &repos).await;
         action_history(&mut flow, &repos).await;
+        signature(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -8780,5 +8785,34 @@ async fn action_history(flow: &mut Flow<'_>, repos: &Repos) {
         w.close_dialog(cx);
         app.settings.set_github_cli(old).unwrap();
     });
+    flow.open_project(&repos.root).await;
+}
+
+async fn signature(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("signature");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "file", "base");
+    flow.open_project(&repo).await;
+    let commit = gitok_core::log(&repo, 1).unwrap().commits.remove(0);
+    let oid = commit.oid.clone();
+    flow.with(|app, _, cx| {
+        app.show_page(Page::History, cx);
+        app.verify_signature(&oid, cx);
+    });
+    flow.until("signature check", |app| {
+        app.signature_label(&oid, false) == Some("Unsigned")
+    })
+    .await;
+    flow.draw();
+    flow.with(|app, _, cx| app.open_details(commit, None, cx));
+    flow.idle().await;
+    flow.draw();
+    let status = flow.with(|app, _, _| app.signature_label(&oid, true));
+    flow.check(
+        "history and details share the same signature result",
+        status == Some("Unsigned") && head(&repo) == oid,
+        format_args!("{status:?}"),
+    );
     flow.open_project(&repos.root).await;
 }

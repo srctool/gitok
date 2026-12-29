@@ -1,6 +1,8 @@
 //! Tab History: daftar commit, dan isi satu commit.
 
 mod graph;
+mod signature;
+pub(super) use signature::Signatures;
 
 use crate::i18n::review as review_text;
 use crate::i18n::{controls, history as history_text};
@@ -560,6 +562,24 @@ impl Gitok {
                                     .child("·")
                                     .child(hint(copy, review_text::COPY_THE_FULL_HASH)),
                             )
+                            .when(
+                                opened.stash.is_none() && opened.comparison.is_none(),
+                                |view| {
+                                    let oid = commit.oid.clone();
+                                    view.child(
+                                        h_flex()
+                                            .gap_2()
+                                            .flex_wrap()
+                                            .child(
+                                                link("verify", crate::i18n::signature::VERIFY, cx)
+                                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                                        app.verify_signature(&oid, cx)
+                                                    })),
+                                            )
+                                            .children(self.signature_label(&commit.oid, true)),
+                                    )
+                                },
+                            )
                             .children(body.map(|body| {
                                 div()
                                     .id("body")
@@ -685,6 +705,10 @@ fn render_row(
     };
     let (owner, target) = (owner.clone(), commit.clone());
     let menu = MenuTarget::Commit(commit.clone()).menu(&owner);
+    let signature = owner
+        .read_with(cx, |app, _| app.signature_label(&commit.oid, false))
+        .ok()
+        .flatten();
     let label = history_text::commit_label(&commit.subject, &commit.author, &commit.time);
     components::open_row(ix, false, label, cx)
         .child(row_hint(summary(commit)))
@@ -697,6 +721,7 @@ fn render_row(
                 .when(commit.is_merge(), |this| this.text_color(dim))
                 .child(commit.subject.clone()),
         )
+        .children(signature.map(|s| div().text_size(theme::SMALL).child(s)))
         .when(!commit.refs.is_empty(), |this| {
             this.child(
                 h_flex()

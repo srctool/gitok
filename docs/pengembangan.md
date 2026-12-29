@@ -211,6 +211,26 @@ Pengaturannya juga terpisah. Lokasinya:
 | Windows | `%APPDATA%\Gitok` | `%APPDATA%\Gitok Dev` |
 | Linux | `~/.config/gitok` | `~/.config/gitok-dev` |
 
+Format `settings.json` memakai `schema_version` bernilai `1`. Gitok membaca
+berkas tanpa penanda sebagai versi 0 dan mempertahankan kolom tambahan.
+Migrasi ditulis saat pengaturan disimpan. Versi lebih baru memerlukan Gitok
+yang mendukungnya dan tidak ditimpa.
+
+Saat pertama menyimpan, Gitok membuat `settings.json.bak` berisi pengaturan
+yang sama. Pada penyimpanan berikutnya, Gitok menyalin berkas utama yang valid
+ke cadangan sebelum mengganti berkas utama. Setiap berkas ditulis secara atomik.
+Jika JSON utama rusak, Gitok membaca cadangan yang valid dan mempertahankannya
+saat memulihkan berkas utama. Jika berkas utama tidak ada, Gitok memulai
+dengan pengaturan bawaan. Paket portable menggunakan folder `data` di samping
+program.
+
+Jalankan tes migrasi dengan folder sementara di kedua kanal.
+
+```sh
+cargo test -p gitok-app --locked --bin gitok settings::format
+cargo test -p gitok-app --locked --bin gitok --features production settings::format
+```
+
 Gitok Dev tidak mengecek versi baru. Untuk mencoba penandanya, arahkan ke repo
 yang punya tag seperti `v9.9.9`:
 

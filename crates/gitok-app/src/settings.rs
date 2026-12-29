@@ -10,7 +10,9 @@ use gitok_core::{Agent, PullStrategy};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{platform::programs::Kind, storage};
+use crate::platform::programs::Kind;
+
+mod format;
 
 const FILE: &str = "settings.json";
 
@@ -162,6 +164,7 @@ impl MessageStyle {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Content {
+    schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
     github_cli: Option<PathBuf>,
     github_sources: std::collections::BTreeMap<PathBuf, (String, String)>,
@@ -317,19 +320,8 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// Baca dari `folder`. Bila isinya tidak bisa dipakai, yang berlaku adalah
-    /// bawaan, dan alasannya ikut dikembalikan.
     pub(crate) fn load(folder: Option<PathBuf>) -> (Self, Option<String>) {
-        let (content, problem) = match folder.as_deref().map(|folder| storage::read(folder, FILE)) {
-            Some(Ok(content)) => (content, None),
-            Some(Err(error)) => (
-                Content::default(),
-                Some(format!(
-                    "Your settings could not be read, so the defaults are used. {error}"
-                )),
-            ),
-            None => (Content::default(), None),
-        };
+        let (content, problem) = folder.as_deref().map(format::load).unwrap_or_default();
         (Self { folder, content }, problem)
     }
 
@@ -576,9 +568,9 @@ impl Settings {
 
     /// Yang gagal disimpan tidak berlaku, supaya tidak berubah lagi sendiri
     /// saat Gitok dibuka kembali.
-    fn save(&mut self, content: Content) -> Result<(), String> {
+    fn save(&mut self, mut content: Content) -> Result<(), String> {
         let saved = match &self.folder {
-            Some(folder) => storage::write(folder, FILE, &content),
+            Some(folder) => format::save(folder, &mut content),
             None => Err(io::Error::other("The settings folder is unknown.")),
         };
         saved.map_err(|error| format!("Your choice could not be saved. {error}"))?;
@@ -811,7 +803,12 @@ mod tests {
         settings.set_git_program(None).unwrap();
         assert_eq!(load(&folder).0.git_program(), None);
         // Tidak ada file sementara yang tertinggal.
-        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        let mut files = fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        files.sort();
+        assert_eq!(files, [FILE, "settings.json.bak"]);
     }
 
     #[test]

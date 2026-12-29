@@ -137,6 +137,13 @@ isi sebelum penghapusan. Perubahan lokal yang belum masuk commit tidak ikut.
 Pengaturan mencakup autofetch, program Git, strategi pull, tema, ukuran font,
 dan aplikasi terminal atau editor yang dibuka dari Gitok.
 
+Gitok menyimpan `settings.json` dan satu cadangan `settings.json.bak` di
+[folder pengaturan tiap kanal](docs/pengembangan.md#dev-dan-production).
+Jika berkas utama rusak, Gitok memberi tahu Anda saat memakai cadangan.
+Periksa kembali pilihan Anda, lalu simpan perubahan pengaturan untuk
+memulihkan berkas utama. Jika kedua berkas rusak, tutup Gitok dan pindahkan
+keduanya ke tempat aman sebelum memulai lagi dengan pengaturan bawaan.
+
 Secara bawaan, Auto Commit memakai **No AI**. Saat Anda memilih Claude,
 OpenCode, atau Hermes di **Settings → Agent**, Gitok memeriksa program
 dengan `--help` tanpa mengirim isi repo. Saat Anda meminta pesan dengan AI,

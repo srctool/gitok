@@ -84,6 +84,7 @@ jobs:
       - name: Test
         run: |
           cargo test -p gitok-app --features production --test channel --locked
+          cargo test -p gitok-app --features production --bin gitok --locked settings::
           cargo test -p gitok-app --locked --no-fail-fast
       # Memindahkan file sungguhan, jadi tidak ikut dalam tes biasa.
       - name: Test the system Trash

@@ -83,8 +83,8 @@ pub use index::{commit, commit_with_oid, stage, unstage};
 pub use ongoing::Ongoing;
 pub use proposal::{Proposal, Scope};
 pub use remote::{
-    PullRequestLink, PullStrategy, Pulled, PushConfig, PushReceipt, PushTarget, RemoteEntry,
-    add_remote, check_push, fetch, fetch_unasked, pull, push, remotes, remove_remote,
+    PullRequestLink, PullStrategy, Pulled, PushCheckpoint, PushConfig, PushReceipt, PushTarget,
+    RemoteEntry, add_remote, check_push, fetch, fetch_unasked, pull, push, remotes, remove_remote,
     set_push_choice, set_remote_url,
 };
 pub use replay::{Operation, RebaseAction, Replay};

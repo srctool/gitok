@@ -24,6 +24,7 @@ pub(super) struct Destination {
     pub(super) branch: String,
     address: String,
     address_id: u64,
+    recovery_id: [u8; 32],
     github: Option<String>,
     pull_request: Option<PullRequestLink>,
     tracking_ref: Option<String>,
@@ -311,6 +312,7 @@ fn resolve(
         branch: dst.into(),
         address,
         address_id: STATE.hash_one(urls),
+        recovery_id: <sha2::Sha256 as sha2::Digest>::digest(urls.as_bytes()).into(),
         track: merges.is_empty() && same && specs.is_empty() && tracking_ref.is_some(),
         tracking_ref,
         separate_url: remote.push.is_some(),
@@ -326,6 +328,56 @@ pub enum PushReceipt {
     Found,
     Missing,
     Unknown,
+}
+
+/// Bukti tujuan lintas proses. Jangan simpan URL, kredensial, atau
+/// fingerprint RandomState yang hanya berlaku selama satu proses.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PushCheckpoint {
+    branch: String,
+    commit: String,
+    remote: String,
+    destination: String,
+    manual: bool,
+    address: [u8; 32],
+}
+
+impl PushCheckpoint {
+    pub fn capture(target: &super::PushTarget) -> Option<Self> {
+        let route = target.push_config.destination().ok()?;
+        Some(Self {
+            branch: target.branch.clone(),
+            commit: target.commit.clone(),
+            remote: route.remote.clone(),
+            destination: route.branch.clone(),
+            manual: route.manual,
+            address: route.recovery_id,
+        })
+    }
+
+    /// Hanya baca. Jangan mengirim ulang meskipun hasil belum diketahui.
+    pub fn verify(&self, repo: &Path) -> PushReceipt {
+        if !matches!(self.commit.len(), 40 | 64)
+            || !self.commit.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return PushReceipt::Unknown;
+        }
+        let manual = self
+            .manual
+            .then_some((self.remote.as_str(), self.destination.as_str()));
+        let Ok(push_config) = PushConfig::read_for(repo, &self.branch, manual) else {
+            return PushReceipt::Unknown;
+        };
+        let target = super::PushTarget {
+            branch: self.branch.clone(),
+            commit: self.commit.clone(),
+            push_config,
+        };
+        if Self::capture(&target).as_ref() != Some(self) {
+            return PushReceipt::Unknown;
+        }
+        check_push(repo, &target).unwrap_or(PushReceipt::Unknown)
+    }
 }
 
 pub fn check_push(repo: &Path, target: &super::PushTarget) -> Result<PushReceipt, GitError> {

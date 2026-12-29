@@ -20,7 +20,9 @@ pub struct PushTarget {
 }
 
 mod destination;
-pub use destination::{PullRequestLink, PushConfig, PushReceipt, check_push, set_push_choice};
+pub use destination::{
+    PullRequestLink, PushCheckpoint, PushConfig, PushReceipt, check_push, set_push_choice,
+};
 
 /// Akhir dari pull yang tidak gagal.
 #[derive(Clone, Debug, PartialEq, Eq)]

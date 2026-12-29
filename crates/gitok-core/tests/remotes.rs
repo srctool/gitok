@@ -1186,3 +1186,43 @@ fn rejected_fork_push_compares_the_actual_destination_and_ff_only_uses_the_team(
         head(&fork)
     );
 }
+
+#[test]
+fn interrupted_push_verification_never_replays_or_follows_a_changed_url() {
+    use gitok_core::{PushCheckpoint, PushReceipt::*};
+    let store = Remotes::new(&["team", "other"]);
+    let (_, repo) = store.pair("team");
+    save(&repo, "work", "mine");
+    let capture = || PushCheckpoint::capture(&status(&repo).branch.push_target().unwrap()).unwrap();
+    let json = serde_json::to_string(&capture()).unwrap();
+    assert!(!json.contains("team.git"));
+    let pending: PushCheckpoint = serde_json::from_str(&json).unwrap();
+    let original = head(&repo);
+    let before = git(&repo, &["ls-remote", "origin", "main"]);
+    assert_eq!(pending.verify(&repo), Missing);
+    assert_eq!(git(&repo, &["ls-remote", "origin", "main"]), before);
+    push(&repo).unwrap();
+    assert_eq!(pending.verify(&repo), Found);
+    git(&repo, &["remote", "set-url", "origin", &store.url("other")]);
+    assert_eq!(pending.verify(&repo), Unknown);
+    git(
+        &repo,
+        &["remote", "set-url", "origin", &store.url("offline")],
+    );
+    assert_eq!(capture().verify(&repo), Unknown);
+    git(
+        &repo,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://user:dummy_pass@example.invalid/team.git",
+        ],
+    );
+    assert!(
+        !serde_json::to_string(&capture())
+            .unwrap()
+            .contains("dummy_pass")
+    );
+    assert_eq!(head(&repo), original);
+}

@@ -42,11 +42,51 @@ pub fn stage(repo: &Path, changes: &[Change]) -> Result<(), GitError> {
         }
     }
     with_paths(repo, &["add", "--all"], changes)
+        .map_err(|error| index_failure(repo, changes, true, error))
 }
 
 /// Keluarkan dari area stage. Isi file di folder kerja tidak berubah.
 pub fn unstage(repo: &Path, changes: &[Change]) -> Result<(), GitError> {
     with_paths(repo, &["reset", "--quiet"], changes)
+        .map_err(|error| index_failure(repo, changes, false, error))
+}
+
+/// Kode keluar Git tidak menyatakan file mana yang berhasil ditulis.
+/// Laporkan keadaan yang terbaca sekarang, tanpa mengulangi perintah.
+fn index_failure(repo: &Path, changes: &[Change], staging: bool, error: GitError) -> GitError {
+    if changes.len() < 2 || !matches!(error, GitError::Failed(_)) {
+        return error;
+    }
+    let now = crate::RepoStatus::read_at_root(repo).ok();
+    let (mut staged, mut unstaged, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+    for file in changes {
+        let Some(status) = &now else {
+            unknown.push(file);
+            continue;
+        };
+        let index = status.staged.iter().find(|entry| entry.path == file.path);
+        let working = status.unstaged.iter().find(|entry| entry.path == file.path);
+        if status.conflicts.iter().any(|entry| entry.path == file.path) {
+            unknown.push(file);
+        } else if staging && index.is_some() && working.is_none() || !staging && index == Some(file)
+        {
+            staged.push(file);
+        } else if staging && working == Some(file) && index.is_none()
+            || !staging && index.is_none() && working.is_some()
+        {
+            unstaged.push(file);
+        } else {
+            unknown.push(file);
+        }
+    }
+    GitError::Failed(crate::discard::outcome(
+        format!("{error}\nReview the current files and index before retrying."),
+        [
+            ("Staged".into(), staged),
+            ("Unstaged".into(), unstaged),
+            ("Unverified".into(), unknown),
+        ],
+    ))
 }
 
 /// Commit isi area stage. Hook dan tanda tangan berlaku seperti di terminal.

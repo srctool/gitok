@@ -1141,3 +1141,31 @@ fn queued_commit_accepts_only_the_result_of_the_requested_stage() {
         }
     }
 }
+
+#[test]
+fn corrupt_index_stops_the_queue_without_rebuilding_or_committing() {
+    let temp = repository();
+    let repo = gitok_core::repository_root(temp.path()).unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    fs::write(repo.join("a.txt"), "new work").unwrap();
+    let shown = status(&repo);
+    let mut all = Operations::default();
+    let mut stage = Job::new(&repo, repo.clone(), Action::Stage(shown.unstaged.clone()));
+    stage.review_changes(&shown);
+    let lane = all.enqueue(stage).unwrap();
+    let mut save = Job::new(&repo, repo.clone(), commit());
+    save.review_changes(&shown);
+    assert!(all.enqueue(save).is_none());
+    fs::write(repo.join(".git/index"), "damaged").unwrap();
+    let errors = work(&mut all, lane, |job| {
+        assert!(matches!(job.action, Action::Stage(_)))
+    });
+    assert_eq!(errors.len(), 1);
+    assert!(
+        errors[0].contains("did not rebuild") && errors[0].ends_with("[commit]"),
+        "{errors:?}"
+    );
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(fs::read(repo.join(".git/index")).unwrap(), b"damaged");
+    assert_eq!(fs::read(repo.join("a.txt")).unwrap(), b"new work");
+}

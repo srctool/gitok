@@ -171,3 +171,77 @@ fn a_failed_index_write_keeps_the_index_and_working_file() {
         assert!(common::status(repo.path()).staged.is_empty());
     }
 }
+
+#[test]
+fn a_partial_write_reports_only_confirmed_results_and_preserves_the_rest() {
+    let _guard = PROGRAM.lock().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let real = gitok_core::find_program("git").unwrap();
+    for (i, (op, reason)) in [
+        ("add", "No space left on device"),
+        ("restore", "Permission denied"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let repo =
+            common::repository(&[("a", b"original"), ("b", b"original"), ("c", b"original")]);
+        let dir = repo.path();
+        let before = common::git(dir, &["rev-parse", "HEAD"]);
+        for path in ["a", "b", "c"] {
+            common::write(dir, path, "edited");
+        }
+        let changes = common::status(dir).unstaged;
+        let git = real.display();
+        let fake = script(
+            tools.path(),
+            &format!("partial-{i}"),
+            &format!(
+                r#"#!/bin/sh
+if [ "$4" = --literal-pathspecs ] && [ "$5" = {op} ]; then
+    cat >/dev/null
+    '{git}' -C "$3" {op} -- a || exit 1
+    printf truncated > "$3/b"
+    echo 'fatal: {reason}' >&2
+    exit 1
+fi
+exec '{git}' "$@"
+"#
+            ),
+            &format!(
+                r#"@echo off
+if "%~4"=="--literal-pathspecs" if "%~5"=="{op}" (
+    "{git}" -C "%~3" {op} -- a
+    echo truncated>"%~3/b"
+    echo fatal: {reason} >&2
+    exit /b 1
+)
+"{git}" %*
+"#
+            ),
+        );
+        gitok_core::set_git_program(Some(fake));
+        let result = if op == "add" {
+            gitok_core::stage(dir, &changes)
+        } else {
+            gitok_core::discard(dir, &changes, &common::NoTrash)
+        };
+        gitok_core::set_git_program(None);
+        let error = result.unwrap_err().to_string();
+        assert_eq!(common::git(dir, &["rev-parse", "HEAD"]), before);
+        assert_eq!(fs::read(dir.join("c")).unwrap(), b"edited");
+        assert!(fs::read(dir.join("b")).unwrap().starts_with(b"truncated"));
+        let expected = if op == "add" {
+            "Staged: a."
+        } else {
+            "Restored: a."
+        };
+        assert!(
+            error.contains(reason)
+                && error.contains(expected)
+                && error.contains("Unverified: b.")
+                && error.contains("c."),
+            "{error}"
+        );
+    }
+}

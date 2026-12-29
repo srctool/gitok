@@ -42,8 +42,12 @@ pub fn discard(repo: &Path, changes: &[Change], trash: &impl Trash) -> Result<()
             change.path.display()
         )));
     }
-    let now = RepoStatus::read(repo)?.unstaged;
-    let now: HashMap<_, _> = now.iter().map(|change| (&change.path, change)).collect();
+    let before = RepoStatus::read_at_root(repo)?;
+    let now: HashMap<_, _> = before
+        .unstaged
+        .iter()
+        .map(|change| (&change.path, change))
+        .collect();
     if let Some(change) = changes.iter().find(|change| {
         now.get(&change.path) != Some(change)
             || (change.kind != ChangeKind::Deleted && change.snapshot.content.is_none())
@@ -96,14 +100,36 @@ pub fn discard(repo: &Path, changes: &[Change], trash: &impl Trash) -> Result<()
     let Err(error) = restored else { return Ok(()) };
     // Git mengerjakan file yang lain walau salah satunya gagal. Bila keadaannya
     // tidak bisa dibaca, jangan mengaku sudah mengembalikan apa pun.
-    let after = RepoStatus::read(repo).map(|status| status.unstaged);
-    let (left, done): (Vec<_>, Vec<_>) = existing.iter().partition(|change| {
-        after.as_ref().map_or(true, |after| {
-            after.iter().any(|other| other.path == change.path)
-        })
+    let after = RepoStatus::read_at_root(repo).ok().filter(|status| {
+        status.branch.head == before.branch.head && status.branch.oid == before.branch.oid
     });
+    let (mut done, mut left, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+    for file in &existing {
+        let Some(status) = &after else {
+            unknown.push(file);
+            continue;
+        };
+        let staged = |status: &RepoStatus| {
+            status
+                .staged
+                .iter()
+                .find(|entry| entry.path == file.path)
+                .cloned()
+        };
+        if staged(status) != staged(&before)
+            || status.conflicts.iter().any(|entry| entry.path == file.path)
+        {
+            unknown.push(file);
+            continue;
+        }
+        match status.unstaged.iter().find(|entry| entry.path == file.path) {
+            None => done.push(file),
+            Some(now) if now == file => left.push(file),
+            Some(_) => unknown.push(file),
+        }
+    }
     Err(GitError::Failed(outcome(
-        error.to_string(),
+        format!("{error}\nReview the current files and index before retrying."),
         [
             (
                 format!("Already in the {}", trash.name()),
@@ -111,6 +137,7 @@ pub fn discard(repo: &Path, changes: &[Change], trash: &impl Trash) -> Result<()
             ),
             ("Restored".into(), done),
             ("Not restored".into(), left),
+            ("Unverified".into(), unknown),
         ],
     )))
 }
@@ -182,7 +209,10 @@ fn refuse_replacing(repo: &Path, created: &[Change], existing: &[Change]) -> Res
 }
 
 /// `problem`, diikuti daftar file untuk setiap nasib yang ada isinya.
-fn outcome<const N: usize>(problem: String, fates: [(String, Vec<&Change>); N]) -> String {
+pub(crate) fn outcome<const N: usize>(
+    problem: String,
+    fates: [(String, Vec<&Change>); N],
+) -> String {
     let fates = fates
         .into_iter()
         .filter(|(_, changes)| !changes.is_empty())

@@ -251,7 +251,16 @@ fn unavailable(error: std::io::Error) -> GitError {
 /// tidak punya terminal untuk itu, jadi yang tersisa hanya pesan galatnya.
 fn advice(message: &str) -> Option<&'static str> {
     let has = |parts: &[&str]| parts.iter().any(|part| message.contains(part));
-    if has(&["terminal prompts disabled", "Authentication failed for"]) {
+    if has(&[
+        "index file corrupt",
+        "index file smaller than expected",
+        "bad index file signature",
+        "index file is too small",
+    ]) {
+        Some(
+            "Git cannot read the index. Back up the repository, including the index and working files, before repairing it. Gitok did not rebuild the index.",
+        )
+    } else if has(&["terminal prompts disabled", "Authentication failed for"]) {
         Some(
             "Gitok cannot ask for a password. Set up a Git credential helper or sign in once from \
              a terminal, then retry.",

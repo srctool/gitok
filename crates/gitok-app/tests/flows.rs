@@ -71,6 +71,27 @@ fn main() -> ExitCode {
         Some("guide-gh") => {
             let request = std::io::read_to_string(io::stdin()).unwrap();
             let endpoint = env::args().nth(4).unwrap_or_default();
+            if request.contains("query { viewer { login } }") {
+                println!(
+                    "{}",
+                    serde_json::json!({"data":{"viewer":{"login":"tester"}}})
+                );
+                return ExitCode::SUCCESS;
+            }
+            if endpoint.starts_with("repos/team/app/actions/runs?") {
+                println!(
+                    "{}",
+                    serde_json::json!({"total_count":1,"workflow_runs":[{"id":123,"name":"CI","status":"completed","conclusion":"failure","run_attempt":2,"created_at":"today","head_branch":"main","head_sha":"a".repeat(40)}]})
+                );
+                return ExitCode::SUCCESS;
+            }
+            if endpoint.starts_with("repos/team/app/actions/runs/123/attempts/2/jobs?") {
+                println!(
+                    "{}",
+                    serde_json::json!({"total_count":1,"jobs":[{"id":9,"name":"Build","status":"completed","conclusion":"failure","steps":[{"number":2,"name":"Compile","conclusion":"failure"}]}]})
+                );
+                return ExitCode::SUCCESS;
+            }
             let marker = program.with_file_name("pr-attempt");
             if request.contains("fromOwner") {
                 assert!(!request.contains("Unsent title"));

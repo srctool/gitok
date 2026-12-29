@@ -165,4 +165,5 @@ mod tests {
     }
 }
 
+pub(crate) mod dashboard;
 pub(crate) mod pull_composer;

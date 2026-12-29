@@ -17,6 +17,7 @@ mod compare_files;
 mod compose_all;
 mod context_menu;
 mod daily;
+mod dashboard;
 mod dialog;
 mod diff;
 mod diff_theme;

@@ -234,11 +234,26 @@ impl Gitok {
                     )
             })
             .when(has_source, |panel| {
-                panel.child(h_flex().px_6().pb_1().child(
-                    button("open-hosting", controls::GITHUB_ISSUES_PRS, true, cx).on_click(
-                        cx.listener(|app, _, window, cx| app.open_hosting(false, window, cx)),
-                    ),
-                ))
+                panel.child(
+                    h_flex()
+                        .px_6()
+                        .pb_1()
+                        .gap_2()
+                        .child(
+                            button("actions", crate::i18n::dashboard::TITLE, true, cx).on_click(
+                                cx.listener(|app, _, window, cx| {
+                                    app.actions_dashboard(window, cx);
+                                }),
+                            ),
+                        )
+                        .child(
+                            button("open-hosting", controls::GITHUB_ISSUES_PRS, true, cx).on_click(
+                                cx.listener(|app, _, window, cx| {
+                                    app.open_hosting(false, window, cx)
+                                }),
+                            ),
+                        ),
+                )
             })
             .child(
                 v_flex()

@@ -1,7 +1,9 @@
 //! Pembacaan layanan hosting. Satu provider terikat pada satu repo.
 //! Panggil dari thread latar, satu halaman per permintaan.
 mod github;
-pub use github::{GitHubProvider, PublishedPull, PullDraft, PullPreview};
+pub use github::{
+    ActionJob, ActionRun, FailedStep, GitHubProvider, PublishedPull, PullDraft, PullPreview,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {

@@ -1,5 +1,7 @@
 //! gh menangani autentikasi. Jangan teruskan stderr, token, atau isi
 //! respons yang gagal ke pesan kesalahan pengguna.
+mod actions;
+pub use actions::{ActionJob, ActionRun, FailedStep};
 mod composer;
 use super::*;
 use crate::{Cancel, RemoteEntry, environment, process};
@@ -98,6 +100,10 @@ impl GitHubProvider {
     }
 
     fn api(&self, path: &str, body: Option<Value>) -> Result<Vec<u8>, Error> {
+        self.request(path, body, "Accept: application/vnd.github.diff")
+    }
+
+    fn request(&self, path: &str, body: Option<Value>, accept: &str) -> Result<Vec<u8>, Error> {
         if self.cancel.is_requested() {
             return Err(Error::Cancelled);
         }
@@ -122,14 +128,7 @@ impl GitHubProvider {
             cmd.args(["--input", "-", "--method", "POST"]);
             body.to_string().into_bytes()
         } else {
-            cmd.args([
-                "--method",
-                "GET",
-                "-H",
-                VERSION,
-                "-H",
-                "Accept: application/vnd.github.diff",
-            ]);
+            cmd.args(["--method", "GET", "-H", VERSION, "-H", accept]);
             vec![]
         };
         environment::own_group(&mut cmd);

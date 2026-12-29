@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_ACTIONS").is_some() {
+            action_history(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_COMPOSER").is_some() {
             pull_composer(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -244,9 +248,9 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         file_history(&mut flow, &repos).await;
         editing_history(&mut flow, &repos).await;
         cleanup_branches(&mut flow, &repos).await;
-        workspace_branches(&mut flow, &repos).await;
         pull_worktree(&mut flow, &repos).await;
         pull_composer(&mut flow, &repos).await;
+        action_history(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -291,6 +295,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         checkout_commit(&mut flow, &repos.root).await;
         create_projects(&mut flow, &repos).await;
         workspaces(&mut flow, &repos).await;
+        workspace_branches(&mut flow, &repos).await;
         workspace_sessions(&mut flow, &repos).await;
         all_changes(&mut flow, &repos).await;
         workspace_sync(&mut flow, &repos).await;
@@ -8732,6 +8737,45 @@ async fn pull_composer(flow: &mut Flow<'_>, repos: &Repos) {
             && draft.body == "Fixes #42",
         marker.exists(),
     );
+    flow.with(|app, w, cx| {
+        w.close_dialog(cx);
+        app.settings.set_github_cli(old).unwrap();
+    });
+    flow.open_project(&repos.root).await;
+}
+
+async fn action_history(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("ci-history");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "file", "base");
+    git(
+        &repo,
+        &["remote", "add", "origin", "https://github.com/team/app.git"],
+    );
+    let remote = gitok_core::remotes(&repo).unwrap().remove(0);
+    flow.open_project(&repo).await;
+    let fake = PathBuf::from(env::var_os(FAKE_PROGRAMS).unwrap())
+        .with_file_name(format!("guide-gh{}", env::consts::EXE_SUFFIX));
+    let (view, old) = flow.with(|app, w, cx| {
+        let old = app.settings.github_cli().map(Path::to_owned);
+        app.settings.set_github_cli(Some(fake)).unwrap();
+        app.settings.set_github_source(&repo, &remote).unwrap();
+        (app.actions_dashboard(w, cx).unwrap(), old)
+    });
+    for step in 0..2 {
+        let start = Instant::now();
+        while !flow.with_window(|_, cx| view.read(cx).loaded()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let ok = flow.with_window(|_, cx| view.update(cx, |v, cx| v.check_step(step, cx)));
+        flow.check(
+            "Actions selects the specified attempt and failed step",
+            ok,
+            step,
+        );
+    }
     flow.with(|app, w, cx| {
         w.close_dialog(cx);
         app.settings.set_github_cli(old).unwrap();

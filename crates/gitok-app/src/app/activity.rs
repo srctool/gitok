@@ -86,7 +86,7 @@ impl Activity {
     #[cfg(not(feature = "production"))]
     pub(super) fn last_failed(&self, repo: &std::path::Path, step: &str) -> bool {
         self.0.front().is_some_and(|event| {
-            event.repo == repo && event.step == step && event.result == EventResult::Failed
+            event.repo == repo && event.operation == step && event.result == EventResult::Failed
         })
     }
 
@@ -107,8 +107,7 @@ impl Activity {
                 text::sync_step(i + 1, plan.steps.len(), label)
             }
             Action::DeleteBranch(b) => text::delete_branch(&b.name),
-            Action::Replay(plan, _) => crate::i18n::replay::label(plan.operation()).into(),
-            action => action.name().into(),
+            action => action.label().into(),
         };
         let state = match result {
             Ok(

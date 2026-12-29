@@ -355,7 +355,12 @@ impl Gitok {
         let left = [
             (
                 operations_text::CANCELLED_WHILE_WAITING,
-                finished.dropped.join(", "),
+                finished
+                    .dropped
+                    .iter()
+                    .map(|key| crate::i18n::jobs::label(key))
+                    .collect::<Vec<_>>()
+                    .join(", "),
             ),
             (
                 operations_text::NOT_PUSHED_YET,

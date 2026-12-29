@@ -8,6 +8,7 @@ pub(crate) mod controls;
 pub(crate) mod discard;
 pub(crate) mod history;
 pub(crate) mod hosting;
+pub(crate) mod jobs;
 pub(crate) mod navigation;
 pub(crate) mod operations;
 pub(crate) mod platform;

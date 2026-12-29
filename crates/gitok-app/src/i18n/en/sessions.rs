@@ -31,7 +31,15 @@ pub(crate) fn recovery_read_error(error: impl Display) -> String {
 pub(crate) fn interrupted(jobs: &[String], changed: &[String]) -> String {
     let mut text = format!(
         "Gitok closed during {}. Check the current Git status. No operation was replayed.",
-        jobs.join(", ")
+        jobs.iter()
+            .map(|saved| {
+                match saved.split_once(" · ") {
+                    Some((key, path)) => format!("{} · {path}", super::jobs::label(key)),
+                    None => super::jobs::label(saved).to_owned(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     if !changed.is_empty() {
         text.push_str(&format!("\nHEAD changed in {}.", changed.join(", ")));
@@ -42,6 +50,19 @@ pub(crate) fn interrupted(jobs: &[String], changed: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_jobs_keep_legacy_names_and_paths_with_separators() {
+        let jobs = [
+            "commit".into(),
+            "Interactive rebase · /東京 · β".into(),
+            "unknown · /repo".into(),
+        ];
+        assert_eq!(
+            interrupted(&jobs, &[]),
+            "Gitok closed during commit, Interactive rebase · /東京 · β, unknown · /repo. Check the current Git status. No operation was replayed."
+        );
+    }
 
     #[test]
     fn restored_session_distinguishes_saved_and_current_branches() {

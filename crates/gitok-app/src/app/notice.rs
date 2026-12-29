@@ -199,6 +199,7 @@ impl Gitok {
                 push,
             } => {
                 let name = repo.file_name().unwrap_or_default().to_string_lossy();
+                let step = crate::i18n::jobs::label(step);
                 let details = operation_details(&name, step, &text);
                 let summary = push.as_ref().map(|check| check.summary());
                 let shown = if expanded {

@@ -64,7 +64,7 @@ impl Gitok {
         let mut repos = BTreeMap::<_, Vec<_>>::new();
         for job in self.operations.active() {
             let name = self.repo_name(&job.repo);
-            repos.entry(name).or_default().push(job.action.name());
+            repos.entry(name).or_default().push(job.action.label());
         }
         let mut lines = repos
             .into_iter()

@@ -816,6 +816,7 @@ async fn select_lines(flow: &mut Flow<'_>, repos: &Repos) {
         }
         flow.pause(PAUSE).await;
         flow.idle().await;
+        flow.wait_for_lines_to_close().await;
         let index = git(&repo, &["show", ":lines.txt"]);
         let expected = if area == Area::Unstaged {
             "start\nfirst\nthird\nend"
@@ -3950,6 +3951,11 @@ async fn workspace_sessions(flow: &mut Flow<'_>, repos: &Repos) {
         missing && replaced,
         "stale review or incorrect draft",
     );
+    // Tunggu sampai lapisan dialog dilepas sebelum mengklik All Changes.
+    let closing = dialog.downgrade();
+    drop(dialog);
+    flow.until("session dialog dismissal", |_| closing.upgrade().is_none())
+        .await;
     flow.open_project(&repos.root).await;
 }
 
@@ -7378,6 +7384,18 @@ impl Flow<'_> {
             }
             if started.elapsed() > PATIENCE {
                 check::fail("Lines button did not appear in the diff");
+            }
+            self.pause(PAUSE).await;
+        }
+    }
+
+    // Dialog yang sedang menutup masih bisa menutupi sasaran klik atau drop
+    // meskipun pekerjaan Git selesai dan has_active_dialog sudah false.
+    async fn wait_for_lines_to_close(&mut self) {
+        let started = Instant::now();
+        while self.control_center(APPLY_LINES).is_some() {
+            if started.elapsed() > PATIENCE {
+                check::fail("line selection dialog did not close");
             }
             self.pause(PAUSE).await;
         }

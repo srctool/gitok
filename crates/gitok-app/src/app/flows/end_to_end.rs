@@ -49,6 +49,7 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
     flow.stage_first_and_third();
     flow.pause(PAUSE).await;
     flow.idle().await;
+    flow.wait_for_lines_to_close().await;
     let partial = "start\nfirst\nthird\nend";
     let index = git(&repo, &["show", ":measure.txt"]);
     flow.check(

@@ -190,6 +190,11 @@ pub(crate) const BATCH_STOP_HINT: &str =
     "Select repositories. The batch stops on the first failure.";
 pub(crate) const ALL: &str = "All";
 pub(crate) const NONE: &str = "None";
+pub(crate) const UPDATE_INSTALLATION_CHANGED: &str = "The installation folder has changed.";
+pub(crate) const UPDATE_RECONFIRM: &str =
+    "The release changed. Review the new package and select Update again.";
+pub(crate) const UPDATE_WITHDRAWN: &str =
+    "This update is no longer available. Gitok will check again later.";
 pub(crate) const DOWNLOAD_UPDATE: &str = "Download, verify and restart Gitok";
 pub(crate) const DOWNLOADING_UPDATE: &str = "Downloading and verifying…";
 pub(crate) const INSTALLING_UPDATE: &str = "Installing update and restarting Gitok…";

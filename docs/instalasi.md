@@ -142,6 +142,11 @@ untuk autentikasi HTTPS. Lihat [panduan panel GitHub](../README.md#issues-dan-pu
 Pada instalasi yang dikenali, klik **Update** di sidebar dan konfirmasikan
 restart. Gitok memerlukan koneksi ke GitHub dan akses tulis ke folder
 aplikasi. Selesaikan operasi yang aktif dan simpan draf commit lebih dulu.
+Gitok memeriksa ulang rilis setelah konfirmasi. Jika paket berubah,
+Gitok membatalkan unduhan dan memperbarui penanda. Periksa versi lalu
+klik **Update** lagi untuk menyetujui paket baru. Jika paket ditarik,
+penanda menghilang dan Gitok memeriksa lagi setelah sepuluh menit.
+
 Gitok mengunduh paket ke folder sementara di samping aplikasi, memeriksa
 ukuran, SHA-256, format executable dan versi production, lalu membuka versi
 baru. Draf yang belum disimpan menghalangi pemasangan. Jika penggantian

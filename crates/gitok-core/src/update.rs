@@ -3,7 +3,7 @@
 
 mod download;
 mod install;
-pub use install::{Installation, Prepared};
+pub use install::{Installation, PrepareError, Prepared};
 mod package;
 pub use download::latest_package;
 pub use package::{Package, Target};

@@ -26,6 +26,20 @@ pub struct Installation {
     program: PathBuf,
 }
 
+/// Metadata yang berubah membatalkan persetujuan sebelumnya, bahkan bila
+/// nomor versi tetap sama. Pemanggil dapat memperbarui penanda tanpa mengunduh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrepareError {
+    ReleaseChanged(Option<Package>),
+    Failed(&'static str),
+}
+
+impl From<&'static str> for PrepareError {
+    fn from(message: &'static str) -> Self {
+        Self::Failed(message)
+    }
+}
+
 impl Installation {
     /// Jangan mengubah paket milik Flatpak, dpkg, RPM, atau build cargo.
     pub fn detect() -> Option<Self> {
@@ -114,6 +128,19 @@ impl Installation {
     }
 
     pub fn prepare(&self, package: Package, current: Version) -> Result<Prepared, &'static str> {
+        self.prepare_confirmed(package, current)
+            .map_err(|error| match error {
+                PrepareError::ReleaseChanged(_) => "The release changed. Check for updates again.",
+                PrepareError::Failed(message) => message,
+            })
+    }
+
+    /// Periksa lagi paket yang disetujui sebelum meminta berkas rilis.
+    pub fn prepare_confirmed(
+        &self,
+        package: Package,
+        current: Version,
+    ) -> Result<Prepared, PrepareError> {
         self.prepare_with(package, current, &download::fetch)
     }
 
@@ -122,12 +149,13 @@ impl Installation {
         package: Package,
         current: Version,
         transfer: &download::Fetch<'_>,
-    ) -> Result<Prepared, &'static str> {
+    ) -> Result<Prepared, PrepareError> {
         if package.target != self.target || package.version <= current {
-            return Err(INVALID);
+            return Err(INVALID.into());
         }
-        if download::latest_with(current, self.target, transfer)? != Some(package) {
-            return Err("The release changed. Check for updates again.");
+        let latest = download::latest_with(current, self.target, transfer)?;
+        if latest != Some(package) {
+            return Err(PrepareError::ReleaseChanged(latest));
         }
         let stage = tempfile::Builder::new()
             .prefix(".gitok-update-")
@@ -139,7 +167,7 @@ impl Installation {
         package.download(&archive, transfer)?;
         let prepared = self.unpack(stage, &archive, package.version)?;
         if prior != prepared.prior {
-            return Err(CHANGED);
+            return Err(CHANGED.into());
         }
         Ok(prepared)
     }
@@ -714,12 +742,26 @@ mod tests {
         let offer = Package::select(initial.as_bytes(), current, install.target)
             .unwrap()
             .unwrap();
-        let result = install.prepare_with(offer, current, &|url, output, _, _| {
-            assert!(url.ends_with("/releases/latest"));
-            output.write_all(changed.as_bytes()).unwrap();
-            Ok(())
-        });
-        assert!(result.err().unwrap().contains("release changed"));
+        let newer = release_metadata(
+            install.target,
+            "1.0.2".parse().unwrap(),
+            3,
+            &"cc".repeat(32),
+        );
+        let withdrawn = release_metadata(install.target, current, 3, &"dd".repeat(32));
+        for metadata in [changed, newer, withdrawn] {
+            let latest = Package::select(metadata.as_bytes(), current, install.target).unwrap();
+            assert_ne!(latest, Some(offer));
+            let result = install.prepare_with(offer, current, &|url, output, _, _| {
+                assert!(url.ends_with("/releases/latest"));
+                output.write_all(metadata.as_bytes()).unwrap();
+                Ok(())
+            });
+            assert_eq!(result.err(), Some(PrepareError::ReleaseChanged(latest)));
+            verify(&install, "old");
+        }
+        let offline = install.prepare_with(offer, current, &|_, _, _, _| Err("offline"));
+        assert_eq!(offline.err(), Some(PrepareError::Failed("offline")));
         verify(&install, "old");
     }
 
@@ -747,7 +789,7 @@ mod tests {
                 }
                 Ok(())
             });
-            assert!(result.err().unwrap().contains(error));
+            assert!(matches!(result, Err(PrepareError::Failed(reason)) if reason.contains(error)));
             verify(&install, "old");
             assert!(!fs::read_dir(&install.folder).unwrap().any(|entry| {
                 entry

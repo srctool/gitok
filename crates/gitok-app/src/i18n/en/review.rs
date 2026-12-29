@@ -160,7 +160,17 @@ pub(crate) const WATCH_FOLDER_TITLE: &str = "Watch folder";
 pub(crate) const SCAN_WARNING: &str = "Scan warning";
 pub(crate) const WATCHING: &str = "Watching";
 pub(crate) const LAST_FETCH_UNKNOWN: &str = "Last fetch unknown";
-pub(crate) const FETCHED_RECENTLY: &str = "Fetched less than a minute ago";
+pub(crate) fn fetched_ago(seconds: u64) -> String {
+    match seconds {
+        0..60 => "Fetched less than a minute ago".into(),
+        60..3600 => format!("Fetched {} min ago", seconds / 60),
+        _ => format!("Fetched {} h ago", seconds / 3600),
+    }
+}
+
+pub(crate) fn fetch_problem(problem: &str) -> String {
+    format!("Auto Fetch could not reach this remote. {problem}")
+}
 pub(crate) const CHECK_REMOTE_HINT: &str =
     "Check the remote for new commits without changing your files";
 pub(crate) const BACK_TO_COMMIT_GRAPH: &str = "Back to commit graph";
@@ -214,4 +224,16 @@ pub(crate) fn delete_branch_description(branch: &str) -> String {
 
 pub(crate) fn rename_description(old: &str) -> String {
     format!("{old} gets a new name. Its commits and history stay the same.")
+}
+
+#[test]
+fn fetch_age_changes_units_at_whole_minutes_and_hours() {
+    for (seconds, expected) in [
+        (59, "Fetched less than a minute ago"),
+        (60, "Fetched 1 min ago"),
+        (3599, "Fetched 59 min ago"),
+        (3600, "Fetched 1 h ago"),
+    ] {
+        assert_eq!(fetched_ago(seconds), expected);
+    }
 }

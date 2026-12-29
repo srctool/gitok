@@ -1,6 +1,6 @@
 //! Membuang perubahan yang belum di-stage, setelah disetujui.
 
-use crate::i18n::review as review_text;
+use crate::i18n::{discard as discard_text, review as review_text};
 use gitok_core::{Area, Change, ChangeKind, Hunk};
 use gpui_kit::{Context, Window};
 
@@ -57,13 +57,9 @@ impl Gitok {
             let lines = hunk.text.lines().filter(|line| line.starts_with(sign));
             lines.count()
         };
-        let lines = part_size(count('+'), count('-'));
         let question = Question {
             title: review_text::CONFIRM_DISCARD_PART.into(),
-            description: format!(
-                "This part of {} ({lines}) will be undone and cannot be brought back.",
-                change.path.display()
-            ),
+            description: discard_text::part(&change.path, count('+'), count('-')),
             button: review_text::DISCARD,
         };
         let action = Action::DiscardHunk(change.clone(), hunk);
@@ -82,81 +78,28 @@ pub(super) fn discardable(changes: &[Change]) -> Vec<Change> {
     found.cloned().collect()
 }
 
-/// Misalnya "2 lines added, 1 removed".
-fn part_size(added: usize, removed: usize) -> String {
-    let lines = |count: usize| match count {
-        1 => "1 line".to_owned(),
-        _ => format!("{count} lines"),
-    };
-    match (added, removed) {
-        (0, _) => format!("{} removed", lines(removed)),
-        (_, 0) => format!("{} added", lines(added)),
-        _ => format!("{} added, {removed} removed", lines(added)),
-    }
-}
-
 /// Jelaskan persis apa yang hilang dan apa yang masih bisa diambil lagi.
 fn question(changes: &[Change], staged: &[Change]) -> Question {
-    let files = |count: usize| match count {
-        1 => "1 file".to_owned(),
-        _ => format!("{count} files"),
-    };
     if let [change] = changes {
-        let path = change.path.display();
         if change.is_created() {
             return Question {
-                title: format!("Move this file to the {}?", trash::NAME),
-                description: format!(
-                    "{path} is new, so Git has no earlier version of it. You can still get it \
-                     back from the {}.",
-                    trash::NAME
-                ),
+                title: discard_text::move_title(trash::NAME),
+                description: discard_text::move_file(&change.path, trash::NAME),
                 button: trash::MOVE,
             };
         }
-        let version = if staged.iter().any(|other| other.path == change.path) {
-            "the staged version"
-        } else {
-            "the last commit"
-        };
+        let has_staged = staged.iter().any(|other| other.path == change.path);
         return Question {
             title: review_text::CONFIRM_DISCARD_FILE.into(),
-            description: format!(
-                "{path} goes back to {version}. What you changed since then cannot be brought \
-                 back."
-            ),
+            description: discard_text::restore_file(&change.path, has_staged),
             button: review_text::DISCARD,
         };
     }
     let created = changes.iter().filter(|change| change.is_created()).count();
     let existing = changes.len() - created;
-    let mut parts = Vec::new();
-    if existing > 0 {
-        parts.push(format!(
-            "{} back to the staged version, or to the last commit if nothing is staged. What you \
-             changed since then cannot be brought back.",
-            match existing {
-                1 => "1 file goes".to_owned(),
-                _ => format!("{existing} files go"),
-            }
-        ));
-    }
-    if created > 0 {
-        parts.push(format!(
-            "{} to the {}.",
-            match created {
-                1 => "1 new file moves".to_owned(),
-                _ => format!("{created} new files move"),
-            },
-            trash::NAME
-        ));
-    }
-    if !staged.is_empty() {
-        parts.push(review_text::STAGED_KEPT.into());
-    }
     Question {
-        title: format!("Discard changes to {}?", files(changes.len())),
-        description: parts.join(" "),
+        title: discard_text::title(changes.len()),
+        description: discard_text::summary(existing, created, !staged.is_empty(), trash::NAME),
         button: crate::i18n::navigation::DISCARD_ALL,
     }
 }
@@ -173,13 +116,6 @@ mod tests {
             is_submodule: false,
             snapshot: Default::default(),
         }
-    }
-
-    #[test]
-    fn the_size_of_a_part_is_readable() {
-        assert_eq!(part_size(1, 0), "1 line added");
-        assert_eq!(part_size(0, 2), "2 lines removed");
-        assert_eq!(part_size(2, 1), "2 lines added, 1 removed");
     }
 
     #[test]

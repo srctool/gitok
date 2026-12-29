@@ -7,6 +7,7 @@ use super::{
 };
 use crate::i18n::controls;
 use crate::i18n::operations as operations_text;
+use crate::i18n::sessions as messages;
 use crate::i18n::workspace as workspace_text;
 use crate::{
     components::{button, primary_button},
@@ -59,7 +60,7 @@ pub(super) struct Pending {
 }
 
 fn read(folder: &Path) -> Result<Vec<Session>, String> {
-    storage::read(folder, FILE).map_err(|e| format!("Could not read sessions. {e}"))
+    storage::read(folder, FILE).map_err(messages::read_error)
 }
 
 fn write(
@@ -87,7 +88,7 @@ fn write(
         }
         list.insert(0, new);
     }
-    storage::write(folder, FILE, &list).map_err(|e| format!("Could not save sessions. {e}"))?;
+    storage::write(folder, FILE, &list).map_err(messages::save_error)?;
     Ok(list)
 }
 
@@ -143,15 +144,12 @@ impl Gitok {
         s.tabs.retain(|p| valid(p));
         for (path, branch) in &s.branches {
             let Some(status) = ws.find(path).and_then(|r| r.status()) else {
-                notes.push(format!("Unavailable repository · {}", path.display()));
+                notes.push(messages::unavailable(path));
                 continue;
             };
             let actual = status.branch.label();
             if &actual != branch {
-                notes.push(format!(
-                    "{} now uses {actual} (saved on {branch}).",
-                    path.display()
-                ));
+                notes.push(messages::changed_branch(path, &actual, branch));
                 if let Some(layout) = s.layouts.get_mut(path) {
                     layout.branch_changed();
                 }
@@ -162,7 +160,7 @@ impl Gitok {
                 if self.drafts.message(path, cx).as_ref() != message
                     && !self.drafts.fill(path, expected, message, window, cx)
                 {
-                    notes.push(format!("Kept the current draft in {}.", path.display()));
+                    notes.push(messages::kept_draft(path));
                 }
             }
         }

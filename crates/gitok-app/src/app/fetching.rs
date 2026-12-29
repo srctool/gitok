@@ -78,11 +78,7 @@ impl Fetching {
         else {
             return review_text::LAST_FETCH_UNKNOWN.into();
         };
-        match age.as_secs() {
-            0..60 => review_text::FETCHED_RECENTLY.into(),
-            s if s < 3600 => format!("Fetched {} min ago", s / 60),
-            s => format!("Fetched {} h ago", s / 3600),
-        }
+        review_text::fetched_ago(age.as_secs())
     }
 
     fn has_reached(&mut self, repo: &Path, upstream: Option<String>) {
@@ -153,7 +149,7 @@ impl Gitok {
     pub(super) fn fetch_hint(&self, repo: &Path) -> SharedString {
         match self.project.fetching.problem(repo) {
             None => review_text::CHECK_REMOTE_HINT.into(),
-            Some(problem) => format!("Auto Fetch could not reach this remote. {problem}").into(),
+            Some(problem) => review_text::fetch_problem(problem).into(),
         }
     }
 

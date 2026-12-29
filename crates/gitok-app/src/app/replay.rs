@@ -6,6 +6,7 @@ use super::{
 use crate::components::{button, choice, primary_button};
 use crate::i18n::controls;
 use crate::i18n::operations as operations_text;
+use crate::i18n::replay as messages;
 use gitok_core::{Ongoing, Operation, Replay};
 use gpui_kit::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -43,7 +44,7 @@ impl Gitok {
         let Some(repo) = self.selected_repo() else {
             return;
         };
-        let title = format!("History · {}", repo.name());
+        let title = messages::history(&repo.name());
         let target = match op {
             Operation::Continue | Operation::Abort => None,
             _ => {
@@ -183,29 +184,18 @@ impl Render for Preview {
                 .oid
                 .as_deref()
                 .and_then(|s| s.get(..7))
-                .unwrap_or("unborn");
+                .unwrap_or(messages::UNBORN);
             let name = match state.ongoing {
                 Some(Ongoing::CherryPick { .. }) => "cherry-pick",
                 Some(Ongoing::Revert { .. }) => "revert",
                 _ => "rebase",
             };
             let text = match self.op {
-                Operation::CherryPick => {
-                    format!("Apply this commit to {branch} ({tip}) as a new commit.")
-                }
-                Operation::Revert => {
-                    format!("Create a new commit on {branch} ({tip}) reversing this change.")
-                }
-                Operation::Rebase => format!(
-                    "Rewrite {branch} ({tip}) starting at the selected commit. The proposed order runs from top to bottom."
-                ),
-                Operation::Continue => format!(
-                    "Continue the {name} at {tip} with {} staged files.",
-                    state.staged.len()
-                ),
-                Operation::Abort => format!(
-                    "Abort the {name} at {tip} and restore the previous state. Staged changes and conflict resolutions can be lost."
-                ),
+                Operation::CherryPick => messages::cherry_pick(&branch, tip),
+                Operation::Revert => messages::revert(&branch, tip),
+                Operation::Rebase => messages::rebase(&branch, tip),
+                Operation::Continue => messages::continue_operation(name, tip, state.staged.len()),
+                Operation::Abort => messages::abort(name, tip),
             };
             body = body.child(text);
             let mut rows = v_flex()
@@ -269,7 +259,7 @@ impl Render for Preview {
                                 .min_w_0()
                                 .truncate()
                                 .text_color(cx.theme().danger)
-                                .child(format!("Drop {}", commit.subject)),
+                                .child(messages::drop_commit(&commit.subject)),
                         )
                         .child(
                             button(("restore", ix), operations_text::RESTORE, true, cx).on_click(

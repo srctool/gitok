@@ -1,6 +1,7 @@
 //! Snapshot lokal selama operasi. Kunci terpisah dari JSON yang diganti atomik.
 //! Proses lain hanya dapat mengambil snapshot setelah pemiliknya berhenti.
 use super::{Gitok, Pending, Session, folders, storage};
+use crate::i18n::sessions as messages;
 use gitok_core::Workspace;
 use gpui_kit::{Context, Window};
 use serde::{Deserialize, Serialize};
@@ -173,7 +174,7 @@ impl Gitok {
             Live::start(&folder.join("recovery"), saved).map(|live| self.recovery.0.push(live))
         };
         if let Err(error) = result {
-            self.notice = Some(format!("Could not save recovery data. {error}").into());
+            self.notice = Some(messages::recovery_save_error(error).into());
         }
     }
 
@@ -194,7 +195,7 @@ impl Gitok {
             Ok(Some(saved)) => saved,
             Ok(None) => return,
             Err(error) => {
-                self.notice = Some(format!("Could not read recovery data. {error}").into());
+                self.notice = Some(messages::recovery_read_error(error).into());
                 return;
             }
         };
@@ -220,14 +221,8 @@ impl Gitok {
             window,
             cx,
         );
-        let mut text = format!(
-            "Gitok closed during {}. Check the current Git status. No operation was replayed.",
-            saved.jobs.join(", ")
-        );
-        if !changed.is_empty() {
-            changed.sort();
-            text.push_str(&format!("\nHEAD changed in {}.", changed.join(", ")));
-        }
+        changed.sort();
+        let mut text = messages::interrupted(&saved.jobs, &changed);
         if let Some(note) = &self.notice {
             text.push('\n');
             text.push_str(&note.text);

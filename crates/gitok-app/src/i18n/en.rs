@@ -3,13 +3,17 @@ use jiff::Timestamp;
 
 pub(crate) mod activity;
 pub(crate) mod controls;
+pub(crate) mod discard;
 pub(crate) mod navigation;
 pub(crate) mod operations;
 pub(crate) mod preferences;
 pub(crate) mod progress;
+pub(crate) mod remotes;
+pub(crate) mod replay;
 pub(crate) mod repositories;
 pub(crate) mod review;
 pub(crate) mod rules;
+pub(crate) mod sessions;
 pub(crate) mod success;
 pub(crate) mod workspace;
 

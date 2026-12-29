@@ -3,6 +3,7 @@
 
 use crate::i18n::controls;
 use crate::i18n::operations as operations_text;
+use crate::i18n::remotes as messages;
 use gitok_core::{RemoteEntry, RepoNode, repository_url};
 use gpui_kit::{
     AnyElement, App, Context, Focusable as _, IntoElement, ParentElement as _,
@@ -40,7 +41,8 @@ fn addresses(remote: &RemoteEntry) -> String {
     let mut text = format!("{} → {}", remote.name, visible(&remote.fetch));
     if let Some(push) = &remote.push {
         for url in push.lines() {
-            text.push_str(&format!("\nPush → {}", visible(url)));
+            text.push('\n');
+            text.push_str(&messages::push_address(visible(url)));
         }
     }
     text
@@ -78,11 +80,8 @@ impl Gitok {
                 return;
             }
             let question = Question {
-                title: format!("Change the address of {}?", remote.name),
-                description: format!(
-                    "Current address\n{}\n\nNew address\n{url}\n\nBranches will keep tracking this remote. Separate push addresses stay unchanged.",
-                    visible(&remote.fetch)
-                ),
+                title: messages::change_title(&remote.name),
+                description: messages::change_description(visible(&remote.fetch), visible(url)),
                 button: operations_text::CHANGE_ADDRESS,
             };
             self.confirm(question, repo, action, window, cx);
@@ -121,10 +120,7 @@ impl Gitok {
         };
         let question = Question {
             title: operations_text::CONFIRM_REMOVE_REMOTE.into(),
-            description: format!(
-                "{}\n\nGit will remove its remote-tracking branches and unset their upstream links. Local branches, files and the server repository stay intact.",
-                addresses(remote)
-            ),
+            description: messages::remove_description(&addresses(remote)),
             button: crate::i18n::review::REMOVE,
         };
         self.confirm(
@@ -171,7 +167,7 @@ impl Gitok {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(format!("Editing {}", remote.name)),
+                            .child(messages::editing(&remote.name)),
                     )
                     .child(cancel)
             }
@@ -309,7 +305,7 @@ fn render_row(
                 .truncate()
                 .text_size(theme::SMALL)
                 .text_color(cx.theme().muted_foreground)
-                .child(format!("Push → {urls}")),
+                .child(messages::push_address(&urls)),
         );
     }
     if busy {
@@ -321,7 +317,7 @@ fn render_row(
         let target = remote.clone();
         let path = repo.to_owned();
         let label = if active {
-            "✓ Issues & PRs"
+            messages::ACTIVE_SOURCE
         } else {
             operations_text::USE_FOR_ISSUES_PRS
         };
@@ -332,10 +328,7 @@ fn render_row(
                 cx.notify();
             });
         });
-        row = row.child(components::hint(
-            source,
-            format!("GitHub source for Issues and PRs: {slug}"),
-        ));
+        row = row.child(components::hint(source, messages::github_source(&slug)));
     }
     let sender = owner.clone();
     let destination = remote.clone();
@@ -384,5 +377,11 @@ mod tests {
         let text = addresses(&entry);
         assert!(!text.contains("secret"));
         assert!(text.contains("git@host:x.git"));
+        assert_eq!(text.lines().count(), 3);
+        let new = "https://example.org/next.git";
+        let change = messages::change_description(visible(&entry.fetch), visible(new));
+        assert!(change.contains(new));
+        assert!(!change.contains("secret"));
+        assert!(!messages::remove_description(&text).contains("secret"));
     }
 }

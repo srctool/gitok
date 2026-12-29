@@ -120,3 +120,58 @@ Jalankan `python3 scripts/benchmark.py --version-probe > versi.json` untuk mengu
 | Python langsung di luar Cargo | 15,971 | 6,690 |
 
 Program tes bergantian membalik urutan pasangan. Peluncuran pertama tiap seri selalu memakai lingkungan bawaan Cargo dan memakan 1.089 serta 636 ms. Python menjalankan pengukuran langsung setelah seluruh pasangan selesai. Cache OS dipertahankan. Data belum memisahkan pengaruh urutan dari lingkungan proses. Ulangi dengan kondisi awal berbeda sebelum menarik kesimpulan.
+
+## Urutan peluncuran dan pengaruh Cargo di macOS
+
+Pengujian ini memakai Gitok Dev release pada kode dasar `3f52430` dengan pengaturan urutan tambahan. Seluruh seri memakai biner dengan isi yang sama. Cache OS dipertahankan. Jalankan dari root proyek dengan direktori target standar.
+
+```sh
+cargo test --locked --release -p gitok-app --test flows --no-run
+python3 scripts/benchmark.py --version-probe --first standalone > standalone.json
+python3 scripts/benchmark.py --version-probe --first fixture > fixture.json
+python3 scripts/benchmark.py --version-probe --first direct > direct.json
+```
+
+Untuk [enam seri](macos-order.json), ulangi tiga perintah Python dalam urutan terbalik setelah putaran pertama. Setiap seri berisi enam peluncuran langsung oleh Python dan enam pasangan oleh program tes. Program tes bergantian membalik urutan di setiap pasangan.
+
+- `standalone` menjalankan enam sampel Python sebelum memanggil Cargo. Pasangan pertama kemudian diawali dengan lingkungan bawaan. Gunakan `--binary PATH` bila biner release berada di lokasi lain. Skrip memeriksa lokasi, versi dan isi biner setelah Cargo berjalan.
+- `fixture` memulai pasangan pertama dengan lingkungan repo sementara. `direct` memakai lingkungan bawaan Cargo lebih dahulu. Keduanya menjalankan sampel Python setelah program tes selesai.
+
+| Urutan awal | Python pertama (ms) | Proses pertama dari program tes (ms) | Median 11 proses berikutnya dari program tes (ms) |
+| --- | ---: | ---: | ---: |
+| standalone | 1.167,171 | 598,710 | 11,465 |
+| fixture | 8,003 | 565,887 | 7,589 |
+| direct | 8,198 | 860,983 | 5,636 |
+| direct | 7,251 | 499,153 | 6,687 |
+| fixture | 7,594 | 778,733 | 6,933 |
+| standalone | 6,694 | 673,494 | 7,111 |
+
+Peluncuran pertama dari program tes tetap lambat dengan kedua lingkungan. Median gabungan 66 peluncuran berikutnya adalah 7,001 ms. Dua kontrol membantu mempersempit penyebabnya.
+
+1. [Program tes tanpa Cargo](macos-harness.json). Setelah satu kali `cargo test --locked --release -p gitok-app --test flows --no-run`, salin lokasi executable flows yang dicetak Cargo ke variabel shell `FLOWS`. Jalankan `GITOK_BENCHMARK_VERSION=direct "$FLOWS" run` lalu ulangi dengan nilai fixture, fixture dan direct. Waktu peluncuran Gitok pertama di setiap seri berturut-turut 491, 7, 6 dan 6 ms.
+2. [Peluncuran langsung sebelum dan sesudah Cargo](macos-rebuild.json). Tiga kali, ukur dua pemanggilan `target/release/gitok --version`, ulangi perintah Cargo dengan `--no-run`, lalu ukur dua pemanggilan lagi. Periksa inode dan waktu modifikasi dengan `stat` serta isi dengan `git hash-object target/release/gitok` sebelum dan sesudah Cargo. Inode berubah di semua percobaan sementara isi dan waktu modifikasi tetap sama. Setelah Cargo, peluncuran pertama memakan 508–605 ms dan kedua 9–11 ms.
+
+Pada mesin ini, menjalankan Cargo kembali sebelum setiap sampel menambah biaya peluncuran yang juga terlihat tanpa GUI. Pengukuran belum menjelaskan mekanisme internal macOS yang menyebabkan jeda itu.
+
+## GUI dengan biner yang dipakai ulang
+
+Setelah membangun program tes satu kali seperti di atas, pakai lokasi executable flows yang dicetak Cargo. Pastikan program tes dan `target/release/gitok` berasal dari build yang sama. Mode ini tidak membangun ulang kode. Nilai `base` menunjukkan HEAD saat pengukuran, sedangkan `binary_blob` mengidentifikasi isi biner Gitok yang dipakai.
+
+```sh
+for n in 1 2 3; do
+    python3 scripts/benchmark.py --reuse-release "$FLOWS" > "reuse-$n.json" || exit 1
+done
+python3 scripts/benchmark.py --summary reuse-1.json reuse-2.json reuse-3.json
+```
+
+Pada [proses pertama](macos-reuse-1.json), [kedua](macos-reuse-2.json) dan [ketiga](macos-reuse-3.json), biner Gitok sudah pernah dijalankan dengan `--version`. Cache OS tetap dipertahankan. Program tes tetap membuat repo dan salinan program perantara Git baru setiap kali dijalankan.
+
+| Tahap (ms) | Minimum | Median | Maksimum |
+| --- | ---: | ---: | ---: |
+| Peluncuran hingga main | 7,117 | 9,531 | 29,331 |
+| Pembuatan aplikasi hingga callback run | 96,187 | 384,522 | 661,249 |
+| Pemeriksaan Git | 204,124 | 285,828 | 904,095 |
+| Pembacaan dan pemasangan proyek | 218,125 | 348,362 | 596,390 |
+| Startup total | 604,851 | 1.458,524 | 2.625,218 |
+
+Median waktu sebelum main jauh lebih kecil dibandingkan 459,498 ms pada seri sebelumnya yang menjalankan Cargo setiap kali. Hanya satu proses memenuhi target startup total. Pengukuran ini tidak menguji startup dingin. Untuk menilai kontribusi perantara Git, bandingkan hasil dengan skenario yang memakai Git langsung pada proyek dan pengaturan sementara yang sama.

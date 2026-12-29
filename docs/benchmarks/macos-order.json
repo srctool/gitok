@@ -1,0 +1,260 @@
+[
+  {
+    "timestamp": "2026-12-29T10:00:27+07:00",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "git": "git version 2.51.0",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "profile": "release",
+    "cache": "OS caches retained",
+    "os_version": "27.2.1",
+    "model": "Mac15,6",
+    "memory_bytes": 19327352832,
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      598710,
+      8916,
+      7754,
+      26736,
+      25722,
+      22426
+    ],
+    "fixture_us": [
+      10694,
+      8932,
+      9679,
+      27440,
+      25146,
+      11465
+    ],
+    "standalone_us": [
+      1167171,
+      6791,
+      6357,
+      6724,
+      6632,
+      6630
+    ],
+    "first": "standalone",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125"
+  },
+  {
+    "timestamp": "2026-12-29T10:00:32+07:00",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "git": "git version 2.51.0",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "profile": "release",
+    "cache": "OS caches retained",
+    "os_version": "27.2.1",
+    "model": "Mac15,6",
+    "memory_bytes": 19327352832,
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      8747,
+      7005,
+      6980,
+      7642,
+      7528,
+      7684
+    ],
+    "fixture_us": [
+      565887,
+      6970,
+      7589,
+      7820,
+      7820,
+      7502
+    ],
+    "standalone_us": [
+      8003,
+      9367,
+      8682,
+      8716,
+      8963,
+      7564
+    ],
+    "first": "fixture",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125"
+  },
+  {
+    "timestamp": "2026-12-29T10:00:35+07:00",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "git": "git version 2.51.0",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "profile": "release",
+    "cache": "OS caches retained",
+    "os_version": "27.2.1",
+    "model": "Mac15,6",
+    "memory_bytes": 19327352832,
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      860983,
+      5801,
+      5667,
+      5636,
+      5203,
+      5621
+    ],
+    "fixture_us": [
+      7920,
+      6377,
+      5230,
+      5207,
+      5174,
+      5907
+    ],
+    "standalone_us": [
+      8198,
+      6922,
+      7039,
+      6845,
+      7029,
+      7211
+    ],
+    "first": "direct",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125"
+  },
+  {
+    "timestamp": "2026-12-29T10:00:38+07:00",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "git": "git version 2.51.0",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "profile": "release",
+    "cache": "OS caches retained",
+    "os_version": "27.2.1",
+    "model": "Mac15,6",
+    "memory_bytes": 19327352832,
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      499153,
+      6787,
+      5814,
+      6745,
+      6742,
+      6314
+    ],
+    "fixture_us": [
+      7768,
+      6865,
+      6664,
+      6577,
+      6392,
+      6687
+    ],
+    "standalone_us": [
+      7251,
+      7252,
+      7266,
+      7788,
+      8335,
+      8495
+    ],
+    "first": "direct",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125"
+  },
+  {
+    "timestamp": "2026-12-29T10:00:40+07:00",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "git": "git version 2.51.0",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "profile": "release",
+    "cache": "OS caches retained",
+    "os_version": "27.2.1",
+    "model": "Mac15,6",
+    "memory_bytes": 19327352832,
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      11175,
+      9407,
+      7815,
+      6933,
+      6384,
+      6103
+    ],
+    "fixture_us": [
+      778733,
+      8057,
+      8211,
+      6542,
+      6365,
+      6001
+    ],
+    "standalone_us": [
+      7594,
+      7215,
+      7300,
+      7060,
+      7135,
+      7532
+    ],
+    "first": "fixture",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125"
+  },
+  {
+    "timestamp": "2026-12-29T10:00:43+07:00",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "git": "git version 2.51.0",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "profile": "release",
+    "cache": "OS caches retained",
+    "os_version": "27.2.1",
+    "model": "Mac15,6",
+    "memory_bytes": 19327352832,
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      673494,
+      6809,
+      6057,
+      6768,
+      7111,
+      6531
+    ],
+    "fixture_us": [
+      8354,
+      7239,
+      7246,
+      7127,
+      7160,
+      6997
+    ],
+    "standalone_us": [
+      6694,
+      6122,
+      5658,
+      5704,
+      5928,
+      5685
+    ],
+    "first": "standalone",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125"
+  }
+]

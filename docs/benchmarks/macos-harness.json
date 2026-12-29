@@ -1,0 +1,106 @@
+[
+  {
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      490662,
+      8542,
+      7050,
+      6103,
+      6063,
+      5021
+    ],
+    "fixture_us": [
+      10542,
+      9332,
+      6531,
+      6406,
+      5415,
+      5236
+    ],
+    "first": "direct",
+    "profile": "release",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "via_cargo": false
+  },
+  {
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      6398,
+      5929,
+      5794,
+      6043,
+      6179,
+      6023
+    ],
+    "fixture_us": [
+      6976,
+      6038,
+      6164,
+      5805,
+      6155,
+      6416
+    ],
+    "first": "fixture",
+    "profile": "release",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "via_cargo": false
+  },
+  {
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      5487,
+      5196,
+      4920,
+      4771,
+      5218,
+      4967
+    ],
+    "fixture_us": [
+      6089,
+      5000,
+      5104,
+      4744,
+      4771,
+      4981
+    ],
+    "first": "fixture",
+    "profile": "release",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "via_cargo": false
+  },
+  {
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "os": "macos",
+    "arch": "aarch64",
+    "direct_us": [
+      5872,
+      5396,
+      5656,
+      5100,
+      4994,
+      4733
+    ],
+    "fixture_us": [
+      5295,
+      5739,
+      5481,
+      5415,
+      5176,
+      4829
+    ],
+    "first": "direct",
+    "profile": "release",
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125",
+    "base": "3f52430cfc4408085307621beae5e61237862854",
+    "via_cargo": false
+  }
+]

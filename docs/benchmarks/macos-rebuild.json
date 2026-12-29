@@ -1,0 +1,44 @@
+[
+  {
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125",
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "file_identity_changed": true,
+    "mtime_changed": false,
+    "before_us": [
+      526037,
+      8776
+    ],
+    "after_us": [
+      508406,
+      9356
+    ]
+  },
+  {
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125",
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "file_identity_changed": true,
+    "mtime_changed": false,
+    "before_us": [
+      7587,
+      7977
+    ],
+    "after_us": [
+      525393,
+      10238
+    ]
+  },
+  {
+    "binary_blob": "9ed1bcfb607d9683c725c69dc4591c4dbdd99125",
+    "version": "Gitok Dev 0.2.1 (local.gitok.dev)",
+    "file_identity_changed": true,
+    "mtime_changed": false,
+    "before_us": [
+      10425,
+      9702
+    ],
+    "after_us": [
+      605150,
+      11142
+    ]
+  }
+]

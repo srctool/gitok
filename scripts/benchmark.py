@@ -132,15 +132,65 @@ def summary(paths):
             print(f"| {label} | {cells} |")
 
 
+def standalone(binary, expected=None):
+    samples = []
+    for _ in range(6):
+        start = time.perf_counter_ns()
+        version = subprocess.check_output([binary, "--version"])
+        samples.append((time.perf_counter_ns() - start) // 1000)
+        line = version.decode().strip()
+        if expected is None:
+            expected = line
+        if line != expected:
+            raise RuntimeError("unexpected Gitok version")
+    return samples, expected
+
+
+def version_probe(command, first, executable):
+    if first == "standalone":
+        # Reject a stale build if Cargo replaces the binary after our samples.
+        binary = executable.resolve(strict=True)
+        samples, version = standalone(binary)
+        before = output("git", "hash-object", binary)
+    command.extend(["--release", "--", "run"])
+    data = json.loads(subprocess.check_output(
+        command, env=dict(os.environ, GITOK_BENCHMARK_VERSION=first), text=True))
+    actual = data.pop("binary")
+    if first == "standalone":
+        if (not binary.samefile(actual) or version != data["version"]
+                or before != output("git", "hash-object", actual)):
+            raise RuntimeError("release binary changed or differs from Cargo build, repeat the probe")
+    else:
+        samples, _ = standalone(actual, data["version"])
+    return dict(data, profile="release", standalone_us=samples, first=first,
+                cache="OS caches retained", binary_blob=output("git", "hash-object", actual))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--release", action="store_true", help="use optimized Gitok Dev")
+    mode.add_argument("--reuse-release", type=Path, metavar="FLOWS",
+                      help="run a prebuilt release flows executable without invoking Cargo")
     mode.add_argument("--version-probe", action="store_true",
                       help="compare release --version launches inside and outside Cargo")
     mode.add_argument("--summary", nargs="+", type=Path, metavar="JSON",
                       help="summarize reports from the same configuration without running Gitok")
+    parser.add_argument("--first", choices=("direct", "fixture", "standalone"),
+                        help="first launch condition for --version-probe (default: direct)")
+    parser.add_argument("--binary", type=Path,
+                        help="prebuilt release executable for --first standalone")
     args = parser.parse_args()
+    if args.first and not args.version_probe:
+        parser.error("--first requires --version-probe")
+    if args.binary and args.first != "standalone":
+        parser.error("--binary requires --first standalone")
+    if args.reuse_release:
+        args.reuse_release = args.reuse_release.resolve()
+        if not args.reuse_release.is_file():
+            parser.error("missing release flows executable")
+    if args.binary:
+        args.binary = args.binary.resolve()
     if args.summary:
         try:
             summary(args.summary)
@@ -148,6 +198,10 @@ def main():
             parser.error(str(error))
         return
     os.chdir(Path(__file__).resolve().parents[1])
+    if args.version_probe:
+        binary = args.binary or Path("target/release") / ("gitok.exe" if os.name == "nt" else "gitok")
+        if args.first == "standalone" and not binary.is_file():
+            parser.error("build Gitok Dev with cargo build --locked --release -p gitok-app first")
     report = dict(timestamp=datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                   platform=platform.platform(), cpu=platform.processor(), cores=os.cpu_count(),
                   git=output("git", "--version"), rust=output("rustc", "--version"),
@@ -160,25 +214,19 @@ def main():
                       memory_bytes=int(output("sysctl", "-n", "hw.memsize")))
     command = ["cargo", "test", "--locked", "-p", "gitok-app", "--test", "flows"]
     if args.version_probe:
-        command.extend(["--release", "--", "run"])
-        data = json.loads(subprocess.check_output(
-            command, env=dict(os.environ, GITOK_BENCHMARK_VERSION="1"), text=True))
-        binary = data.pop("binary")
-        samples = []
-        for _ in data["direct_us"]:
-            start = time.perf_counter_ns()
-            version = subprocess.check_output([binary, "--version"])
-            samples.append((time.perf_counter_ns() - start) // 1000)
-            if version.decode().strip() != data["version"]:
-                raise RuntimeError("unexpected Gitok version")
-        report.update(data, profile="release", standalone_us=samples,
-                      cache="OS caches retained, standalone after paired runs",
-                      binary_blob=output("git", "hash-object", binary))
+        report.update(version_probe(command, args.first or "direct", binary))
         print(json.dumps(report, indent=2))
         return
-    if args.release:
-        command.append("--release")
-    command.extend(["--", "run"])
+    if args.reuse_release:
+        binary = Path("target/release") / ("gitok.exe" if os.name == "nt" else "gitok")
+        if not binary.is_file():
+            parser.error("missing target/release Gitok Dev executable")
+        command = [args.reuse_release, "run", binary.resolve()]
+        report.update(profile="release", launcher="prebuilt flows")
+    else:
+        if args.release:
+            command.append("--release")
+        command.extend(["--", "run"])
     with subprocess.Popen(command, env=dict(os.environ, GITOK_BENCHMARK="1"),
                           stdout=subprocess.PIPE, text=True) as child:
         for line in child.stdout:
@@ -190,6 +238,8 @@ def main():
                 print(line, end="", file=sys.stderr)
         if child.wait() or "gui" not in report or "idle" not in report:
             raise RuntimeError("incomplete GUI benchmark")
+    if args.reuse_release:
+        report["binary_blob"] = output("git", "hash-object", binary)
     validate_stages(report["gui"])
     print(json.dumps(report, indent=2))
 

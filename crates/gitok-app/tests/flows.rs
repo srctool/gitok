@@ -130,8 +130,10 @@ fn main() -> ExitCode {
         let mut direct = Vec::new();
         let mut fixture = Vec::new();
         let mut version = None;
+        let fixture_first = env::var("GITOK_BENCHMARK_VERSION").as_deref() == Ok("fixture");
         for round in 0..6 {
-            for isolated in [round % 2 != 0, round % 2 == 0] {
+            let first = fixture_first ^ (round % 2 != 0);
+            for isolated in [first, !first] {
                 let mut app = Command::new(&gitok);
                 app.arg("--version");
                 if isolated {

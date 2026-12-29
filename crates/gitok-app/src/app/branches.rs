@@ -234,6 +234,12 @@ fn render_row(
                     });
                 })
             });
+            #[cfg(not(feature = "production"))]
+            let switch = if !branch.is_remote {
+                super::flows::measure(switch, super::flows::SWITCH_LOCAL)
+            } else {
+                switch
+            };
             let tip = if branch.is_remote {
                 "Create a local branch that follows this one, and switch to it"
             } else {

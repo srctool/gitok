@@ -48,6 +48,7 @@ use crate::{
     settings::{AUTO_FETCH, Appearance, FontSize, Panel, Pull, Scheme, Settings},
 };
 
+mod end_to_end;
 #[cfg(feature = "visual-tests")]
 mod visual;
 
@@ -150,6 +151,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             all_changes(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_E2E").is_some() {
+            end_to_end::run(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_LINES").is_some() {
             select_lines(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -224,6 +229,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         agent_selection(&mut flow, &repos).await;
         settings(&mut flow).await;
         select_lines(&mut flow, &repos).await;
+        end_to_end::run(&mut flow, &repos).await;
         overwrite_review(&mut flow, &repos).await;
         motion(&mut flow, &repos).await;
         // Terakhir, karena jendela lain bisa menutupi yang ini.
@@ -235,6 +241,9 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
 }
 
 // Pusat kontrol repo, file, stage, Commit, Push dan indikator masalah dan Minimize.
+pub(super) const CHANGE_ROW: usize = 1;
+pub(super) const STAGE_FILE: usize = 2;
+pub(super) const COMMIT_BUTTON: usize = 3;
 pub(super) const RESOLVE_CONFLICT: usize = 7;
 pub(super) const COMPARE_PUSH: usize = 8;
 pub(super) const GIT_SETTINGS: usize = 9;
@@ -249,7 +258,9 @@ pub(super) const OTHER_TAB: usize = 17;
 pub(super) const CLOSE_TAB: usize = 18;
 pub(super) const INCOMING: usize = 19;
 pub(super) const OUTGOING: usize = 20;
-const CONTROL_COUNT: usize = 21;
+pub(super) const SWITCH_LOCAL: usize = 21;
+pub(super) const SYNC: usize = 22;
+const CONTROL_COUNT: usize = 23;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {
@@ -414,7 +425,7 @@ async fn measure_path(flow: &mut Flow<'_>, repos: &Repos) {
         let before = head(repo);
         let mut points = [None; 5];
         for (ix, slot) in points.iter_mut().enumerate() {
-            if ix == 3 {
+            if ix == COMMIT_BUTTON {
                 flow.write(repo, "Measure commit");
             }
             CENTERS.with(|c| *c.borrow_mut() = Some([None; CONTROL_COUNT]));
@@ -713,17 +724,10 @@ async fn select_lines(flow: &mut Flow<'_>, repos: &Repos) {
                 .is_some_and(|f| f.parts.len() == 1)
         })
         .await;
-        flow.draw();
-        flow.click_control(OPEN_LINES);
+        flow.click_lines().await;
         flow.pause(Duration::from_millis(350)).await;
         if area == Area::Unstaged {
-            flow.press("enter");
-            flow.press("down");
-            flow.press("down");
-            flow.press("space");
-            flow.press("tab");
-            flow.press("tab");
-            flow.press("enter");
+            flow.stage_first_and_third();
         } else {
             flow.click_control(FIRST_LINE);
             flow.click_control(APPLY_LINES);
@@ -7273,12 +7277,39 @@ impl Flow<'_> {
         })
     }
 
-    fn click_control(&mut self, index: usize) {
+    /// Pilih baris tambahan pertama dan ketiga, lalu aktifkan Apply.
+    fn stage_first_and_third(&mut self) {
+        for key in ["enter", "down", "down", "space", "tab", "tab", "enter"] {
+            self.press(key);
+        }
+    }
+
+    fn control_center(&mut self, index: usize) -> Option<(f32, f32)> {
         CENTERS.with(|c| *c.borrow_mut() = Some([None; CONTROL_COUNT]));
         self.draw();
-        let (x, y) = CENTERS
-            .with(|c| c.borrow_mut().take().unwrap()[index])
-            .expect("visible recovery action");
+        CENTERS.with(|c| c.borrow_mut().take().unwrap()[index])
+    }
+
+    /// Data hunk dapat tersedia satu frame sebelum tombolnya ikut digambar.
+    async fn click_lines(&mut self) {
+        let started = Instant::now();
+        loop {
+            if let Some((x, y)) = self.control_center(OPEN_LINES) {
+                self.left_click(x, y);
+                self.draw();
+                return;
+            }
+            if started.elapsed() > PATIENCE {
+                check::fail("Lines button did not appear in the diff");
+            }
+            self.pause(PAUSE).await;
+        }
+    }
+
+    fn click_control(&mut self, index: usize) {
+        let (x, y) = self
+            .control_center(index)
+            .unwrap_or_else(|| check::fail(format_args!("control {index} is not visible")));
         self.left_click(x, y);
         self.draw();
     }

@@ -710,7 +710,7 @@ fn render_row(
                 stage_button(*area, change, owner, cx).track_focus(&place.buttons.of(ix, cx));
             #[cfg(not(feature = "production"))]
             let toggle = if change.path == std::path::Path::new("measure.txt") {
-                super::flows::measure(toggle, 2)
+                super::flows::measure(toggle, super::flows::STAGE_FILE)
             } else {
                 toggle
             };
@@ -746,7 +746,7 @@ fn render_row(
                 });
             #[cfg(not(feature = "production"))]
             let line = if change.path == std::path::Path::new("measure.txt") {
-                super::flows::measure(line, 1)
+                super::flows::measure(line, super::flows::CHANGE_ROW)
             } else {
                 line
             };

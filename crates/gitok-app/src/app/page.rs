@@ -367,10 +367,10 @@ impl Gitok {
                     }))
                 });
             #[cfg(not(feature = "production"))]
-            let button = if remote.id == "push" {
-                super::flows::measure(button, 4)
-            } else {
-                button
+            let button = match remote.id {
+                "push" => super::flows::measure(button, 4),
+                "sync" => super::flows::measure(button, super::flows::SYNC),
+                _ => button,
             };
             buttons.push(hint(button, tip));
             buttons.extend(preview);
@@ -495,7 +495,7 @@ impl Gitok {
                     let count = status.staged.len();
                     let commit = counted_button("commit", "Commit", count, blocked.is_none(), cx);
                     #[cfg(not(feature = "production"))]
-                    let commit = super::flows::measure(commit, 3);
+                    let commit = super::flows::measure(commit, super::flows::COMMIT_BUTTON);
                     let commit = commit.when(blocked.is_none(), |this| {
                         this.on_click(cx.listener(|this, _, window, cx| this.commit(window, cx)))
                     });

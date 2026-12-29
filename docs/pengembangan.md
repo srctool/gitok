@@ -69,6 +69,24 @@ Windows, serta Linux dengan X11 dan Wayland:
 cargo test -p gitok-app --test flows -- run
 ```
 
+Untuk menjalankan hanya [alur GUI dari membuka repo hingga mencoba ulang Sync](../crates/gitok-app/src/app/flows/end_to_end.rs), gunakan perintah berikut di Bash.
+
+```sh
+GITOK_CHECK_E2E=1 cargo test --locked -p gitok-app --test flows -- run
+```
+
+Skenario ini juga berjalan dalam rangkaian lengkap di atas. Tes membuka repo
+dengan menjatuhkan file ke jendela, memilih baris pertama dan ketiga dari
+tiga baris tambahan, lalu memeriksa isi indeks, commit, dan file kerja.
+Setelah baris kedua masuk commit terpisah, tes berpindah dari `main` ke
+`topic` dan kembali ke `main` melalui tombol **Switch**.
+
+Hook `pre-receive` pada remote lokal sementara menolak push saat **Sync**.
+Tes memeriksa pesan penolakan, kegagalan push di Activity, dua commit lokal
+yang belum terkirim, dan posisi branch di kedua repo. Setelah hook dilepas,
+klik **Sync** kedua harus menerbitkan commit yang sama dan mengembalikan
+penghitung ahead dan behind ke nol.
+
 Untuk [regresi visual](../crates/gitok-app/tests/visual/README.md) di macOS,
 jalankan `GITOK_VISUAL=check cargo test --locked -p gitok-app --features visual-tests --test flows -- run`.
 Tes membandingkan 12 tampilan Gitok Dev dengan gambar referensi.

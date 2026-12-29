@@ -85,7 +85,10 @@ fn main() {
             shortcuts::install(cx);
             #[cfg(not(feature = "production"))]
             app::flows::OPEN_STARTED.get_or_init(std::time::Instant::now);
-            let window = gpui_kit::open_window(window::options(cx), cx, move |window, cx| {
+            let options = window::options(cx);
+            #[cfg(not(feature = "production"))]
+            app::flows::OPTIONS_READY.get_or_init(std::time::Instant::now);
+            let window = gpui_kit::open_window(options, cx, move |window, cx| {
                 if check == Some(Check::Window) {
                     check::watch(window);
                 }

@@ -69,6 +69,10 @@ Windows, serta Linux dengan X11 dan Wayland:
 cargo test -p gitok-app --test flows -- run
 ```
 
+Untuk [regresi visual](../crates/gitok-app/tests/visual/README.md) di macOS,
+jalankan `GITOK_VISUAL=check cargo test --locked -p gitok-app --features visual-tests --test flows -- run`.
+Tes membandingkan 12 tampilan Gitok Dev dengan gambar referensi.
+
 Untuk menguji **All Changes** dengan dua repo dan file bernama sama,
 jalankan `GITOK_CHECK_ALL_CHANGES=1 cargo test -p gitok-app --test flows --locked -- run`
 di Bash. Tes memakai dua branch berbeda dan memeriksa isi staging,

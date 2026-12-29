@@ -66,6 +66,12 @@ LAUNCH_STAGES = {
 }
 
 
+WINDOW_STAGES = {
+    "options": "Pembuatan opsi jendela",
+    "open_to_callback": "Pembukaan jendela GPUI hingga callback",
+}
+
+
 def validate_breakdown(stages, labels, total):
     if (not isinstance(stages, dict) or stages.keys() != labels.keys()
             or any(type(value) is not int or value < 0 for value in stages.values())
@@ -79,6 +85,9 @@ def validate_stages(gui):
     if "launch_stages_us" in gui:
         validate_breakdown(gui["launch_stages_us"], LAUNCH_STAGES,
                            gui["startup_stages_us"]["launch_to_window"])
+    if "window_stages_us" in gui:
+        validate_breakdown(gui["window_stages_us"], WINDOW_STAGES,
+                           gui["launch_stages_us"]["open_window"])
 
 
 def summary(paths):
@@ -89,7 +98,7 @@ def summary(paths):
         metadata = {k: v for k, v in run.items() if k not in ("timestamp", "gui", "idle")}
         gui = run["gui"]
         validate_stages(gui)
-        stages = ("startup_stages_us" in gui, "launch_stages_us" in gui)
+        stages = ("startup_stages_us" in gui, "launch_stages_us" in gui, "window_stages_us" in gui)
         return metadata, gui["version"], gui["viewport"], gui["fixture"], stages
 
     first = runs[0]
@@ -121,6 +130,7 @@ def summary(paths):
     for field, labels, title in [
         ("startup_stages_us", STAGES, "Tahap startup"),
         ("launch_stages_us", LAUNCH_STAGES, "Rincian peluncuran hingga jendela"),
+        ("window_stages_us", WINDOW_STAGES, "Rincian jendela"),
     ]:
         if field not in gui[0]:
             continue
@@ -195,6 +205,9 @@ def compare_startup(command, binary, launch, fixed=False):
         if launch:
             medians[mode]["launch_to_main"] = statistics.median(
                 run["launch_stages_us"]["launch_to_main"] for run in group)
+        if "window_stages_us" in group[0]:
+            for key in WINDOW_STAGES:
+                medians[mode][key] = statistics.median(run["window_stages_us"][key] for run in group)
         for key in ("git_probe", "project_read_and_install"):
             medians[mode][key] = statistics.median(stage[key] for stage in stages)
     return dict(cache=f"shared fixture, fresh settings, {condition}, OS caches retained",

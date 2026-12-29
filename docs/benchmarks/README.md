@@ -235,3 +235,15 @@ python3 scripts/benchmark.py --reuse-release "$FLOWS" --compare-launch --fixed-b
 | Peluncuran hingga main (ms) | 834,62 | 15,65 | 7,68–29,13 |
 
 Jeda sebelum main tidak muncul lagi pada awal pasangan berikutnya. Di Mac ini, jeda tersebut berkaitan dengan pemakaian pertama berkas baru. Proses pertama juga menghabiskan 2.339 ms setelah masuk main, sehingga jeda sebelum main hanya menjelaskan sebagian durasi startup. Dari waktu setelah main tersebut, 893 ms terpakai untuk opsi dan pembukaan jendela, 642 ms hingga callback run GPUI, 405 ms untuk pemeriksaan Git dan 233 ms untuk membaca serta memasang proyek. Pengujian ini belum menentukan penyebab di tingkat OS.
+
+### Waktu pembuatan opsi jendela dan pembukaan GPUI
+
+[Kontrol delapan peluncuran di macOS](macos-window.json) mengulang `--compare-launch --fixed-binary` pada kode dasar `bf1119b` dengan pencatatan tambahan. Opsi jendela dibuat sebelum pemanggilan `gpui_kit::open_window`. Tahap pembukaan berakhir ketika callback GPUI mulai berjalan. Keduanya diukur sebelum Gitok membuat entitas aplikasi dan sebelum frame pertama tampil.
+
+| Metrik | Proses pertama | Median proses 2–8 | Rentang proses 2–8 |
+| --- | ---: | ---: | ---: |
+| Pembuatan opsi (ms) | 0,078 | 0,070 | 0,057–0,146 |
+| Pembukaan hingga callback (ms) | 259,249 | 42,801 | 37,233–61,468 |
+| Startup total (ms) | 2.600,454 | 484,392 | 398,794–594,413 |
+
+Pada setiap proses, jumlah `options` dan `open_to_callback` di `window_stages_us` sama dengan `launch_stages_us.open_window`. Pembuatan opsi selalu di bawah 0,15 ms. Variasi pada tahap gabungan ini terutama terjadi selama pembukaan jendela. Pengujian ini memakai cache OS yang dipertahankan.

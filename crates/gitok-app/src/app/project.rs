@@ -52,6 +52,21 @@ struct Reading {
 }
 
 impl Project {
+    /// Keadaan stabil untuk gambar referensi tanpa bergantung pada waktu respons Git.
+    #[cfg(all(feature = "visual-tests", not(feature = "production")))]
+    pub(super) fn visual_loading() -> Self {
+        Self {
+            folder: Some("project".into()),
+            reading: Some(Reading {
+                since: Instant::now() - QUIET,
+                is_quiet: false,
+                _task: Task::ready(()),
+                _redraw: Task::ready(()),
+            }),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn folder(&self) -> Option<&PathBuf> {
         self.folder.as_ref()
     }

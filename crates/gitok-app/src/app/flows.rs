@@ -48,6 +48,9 @@ use crate::{
     settings::{AUTO_FETCH, Appearance, FontSize, Panel, Pull, Scheme, Settings},
 };
 
+#[cfg(feature = "visual-tests")]
+mod visual;
+
 /// Berisi lama jeda dan potongan perintah git yang harus diperlambat.
 const SLOW_GIT: &str = "GITOK_SLOW_GIT";
 /// Berisi lama jeda, kode keluar, dan jawaban agent tiruan.
@@ -87,6 +90,15 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             core_repo: root.join("libs/core"),
             root,
         };
+        if env::var_os("GITOK_VISUAL").is_some() {
+            #[cfg(feature = "visual-tests")]
+            {
+                visual::run(&mut flow).await;
+                process::exit(i32::from(flow.failures > 0));
+            }
+            #[cfg(not(feature = "visual-tests"))]
+            check::fail("enable --features visual-tests for GITOK_VISUAL");
+        }
         if env::var_os("GITOK_BENCHMARK").is_some() {
             benchmark(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -265,6 +277,7 @@ pub(crate) static GPUI_STARTED: OnceLock<Instant> = OnceLock::new();
 pub(crate) static RUN_ENTERED: OnceLock<Instant> = OnceLock::new();
 pub(crate) static KIT_READY: OnceLock<Instant> = OnceLock::new();
 pub(crate) static OPEN_STARTED: OnceLock<Instant> = OnceLock::new();
+pub(crate) static OPTIONS_READY: OnceLock<Instant> = OnceLock::new();
 pub(crate) static WINDOW_CREATED: OnceLock<Instant> = OnceLock::new();
 pub(super) static PROBE_STARTED: OnceLock<Instant> = OnceLock::new();
 pub(super) static READ_STARTED: OnceLock<Instant> = OnceLock::new();
@@ -288,6 +301,11 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
     let run = offset(*RUN_ENTERED.get().unwrap());
     let kit = offset(*KIT_READY.get().unwrap());
     let open = offset(*OPEN_STARTED.get().unwrap());
+    let options = offset(*OPTIONS_READY.get().unwrap());
+    let window_stages = serde_json::json!({
+        "options": options - open,
+        "open_to_callback": offset(window) - options,
+    });
     let launch_stages = serde_json::json!({
         "launch_to_main": main,
         "prepare": gpui - main,
@@ -319,7 +337,7 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
             "GITOK_RESULT {}",
             serde_json::json!({
                 "mode": mode, "version": env!("CARGO_PKG_VERSION"), "git": verified.version,
-                "startup_us": startup, "startup_stages_us": stages, "launch_stages_us": launch_stages,
+                "startup_us": startup, "startup_stages_us": stages, "launch_stages_us": launch_stages, "window_stages_us": window_stages,
             })
         );
         return;
@@ -378,7 +396,7 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
         serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"), "viewport": format!("{size:?}"),
             "fixture": fixture, "startup_us": startup, "startup_stages_us": stages,
-            "launch_stages_us": launch_stages, "palette_us": input,
+            "launch_stages_us": launch_stages, "window_stages_us": window_stages, "palette_us": input,
             "cached_switch_us": cached, "fetch_draws_1s": frames, "idle_draws_9s": idle_frames,
         })
     );

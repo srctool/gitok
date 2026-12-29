@@ -11,6 +11,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
 };
 
+pub(super) const NOT_INSTALLED: &str = "Git not found. Install Git or choose its location.";
+
 #[derive(Default)]
 pub(super) struct GitCheck {
     pub(super) verified: Option<GitProgram>,
@@ -58,9 +60,7 @@ impl Gitok {
                     Ok(program) => app.git_verified(program, window, cx),
                     Err(error) => {
                         let reason = match error {
-                            GitError::NotInstalled => {
-                                "Git not found. Install Git or choose its location.".into()
-                            }
+                            GitError::NotInstalled => NOT_INSTALLED.into(),
                             _ => error.to_string(),
                         };
                         app.git_check.problem = Some(reason);

@@ -46,6 +46,12 @@ kata yang berubah. Gunakan **Full Screen** untuk menyembunyikan panel lain
 dalam mode **Unified** atau **Side by side**. Tekan **Esc** sekali untuk
 memulihkan panel dan sekali lagi untuk menutup pratinjau.
 
+Gunakan **Diff Theme** di toolbar **Changes**, perbandingan revisi atau
+**Compare Files**. Pilihan awal **Follow app** mengikuti tema aplikasi.
+Pilih **Light**, **Dark**, **Paper** atau **Midnight** untuk mengganti warna
+area diff saja. Pilihan ini berlaku untuk semua tampilan diff teks dan
+tersimpan saat Gitok ditutup. Posisi baca tetap sama saat tema berubah.
+
 Untuk membuka kedua versi di aplikasi lain, pilih **Settings → External Diff Tool**.
 Gitok mencari Meld (`meld`), KDiff3 (`kdiff3`), atau VS Code (`code --diff`) di PATH.
 **Choose executable…** menerima program lain yang bisa membuka dua path file.

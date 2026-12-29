@@ -19,6 +19,7 @@ mod context_menu;
 mod daily;
 mod dialog;
 mod diff;
+mod diff_theme;
 mod discard;
 mod discovery;
 mod drafts;

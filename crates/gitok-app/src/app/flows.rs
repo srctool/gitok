@@ -88,6 +88,12 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_DIFF_THEME").is_some() {
+            compare_files(&mut flow, &repos).await;
+            word_changes(&mut flow, &repos).await;
+            compare_revisions(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_COMPARE_FILES").is_some() {
             compare_files(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -1755,6 +1761,13 @@ async fn compare_revisions(flow: &mut Flow<'_>, repos: &Repos) {
     }
     flow.with(|this, _, cx| this.toggle_full_screen(cx));
     flow.draw();
+    let view = flow.with(|app, _, _| app.navigation.tab().file.as_ref().unwrap().view.clone());
+    // Full Screen menjadwalkan pemulihan posisi setelah ukuran panel stabil.
+    for _ in 0..3 {
+        flow.pause(PAUSE).await;
+        flow.draw();
+    }
+    check_diff_theme(flow, &view);
     let lines = flow.with(|this, _, cx| {
         let file = this.navigation.tab().file.as_ref().unwrap();
         file.view
@@ -1789,6 +1802,61 @@ async fn compare_revisions(flow: &mut Flow<'_>, repos: &Repos) {
         format_args!("{labels:?}"),
     );
     flow.open_project(&repos.root).await;
+}
+
+fn check_diff_theme(
+    flow: &mut Flow<'_>,
+    view: &gpui_kit::Entity<gpui_kit::component::diff::DiffState>,
+) {
+    use gpui_kit::component::diff::DiffSide;
+    let original = flow.with(|app, _, cx| {
+        (
+            app.settings.diff_theme(),
+            cx.theme().background,
+            view.read(cx).top_visible_line(DiffSide::Modified),
+        )
+    });
+    for scheme in [
+        Scheme::Midnight,
+        Scheme::Paper,
+        Scheme::Dark,
+        Scheme::Light,
+        Scheme::System,
+    ] {
+        super::diff_theme::PAINTED.set(None);
+        flow.with(|app, w, cx| {
+            app.choose_diff_theme(scheme, cx);
+            w.refresh();
+        });
+        flow.draw();
+        let ok = flow.with(|app, _, cx| {
+            let scoped = super::diff_theme::palette(scheme, cx);
+            let expected = match scheme {
+                Scheme::System => original.1,
+                Scheme::Paper => gpui_kit::rgb(0xfffaf0).into(),
+                Scheme::Midnight => gpui_kit::rgb(0x0c1222).into(),
+                Scheme::Light => gpui_kit::rgb(0xfbfbfc).into(),
+                Scheme::Dark => gpui_kit::rgb(0x141518).into(),
+            };
+            original.2.is_some()
+                && app.settings.diff_theme() == scheme
+                && cx.theme().background == original.1
+                && super::diff_theme::PAINTED.get() == Some(expected)
+                && scoped.success != scoped.danger
+                && scoped.highlight_theme.appearance == scoped.mode
+                && view.read(cx).top_visible_line(DiffSide::Modified) == original.2
+        });
+        flow.check(
+            "diff theme paints locally and preserves the reading position",
+            ok,
+            format_args!(
+                "{scheme:?} · painted {:?} · original {:?}",
+                super::diff_theme::PAINTED.get(),
+                original.2
+            ),
+        );
+    }
+    flow.with(|app, _, cx| app.choose_diff_theme(original.0, cx));
 }
 
 async fn word_changes(flow: &mut Flow<'_>, repos: &Repos) {
@@ -1854,6 +1922,7 @@ async fn word_changes(flow: &mut Flow<'_>, repos: &Repos) {
                     .map(|p| p.line())
             })
         };
+        check_diff_theme(flow, &view);
         let before = top(flow);
         flow.with(|this, window, cx| {
             this.focus.focus(window, cx);
@@ -3458,6 +3527,8 @@ async fn compare_files(flow: &mut Flow<'_>, repos: &Repos) {
             positions == [Some(2), Some(110), Some(2)],
             format_args!("{positions:?}"),
         );
+        let view = flow.with_window(|_, cx| dialog.read(cx).view.clone());
+        check_diff_theme(flow, &view);
         flow.check(
             "comparison leaves both files unchanged",
             fs::read_to_string(&paths[0]).unwrap() == text("left")

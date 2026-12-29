@@ -959,7 +959,11 @@ impl Gitok {
                 div()
                     .size_full()
                     .relative()
-                    .child(self.render_diff(opened, cx))
+                    .child(super::diff_theme::surface(
+                        self.render_diff(opened, cx),
+                        self.settings.diff_theme(),
+                        cx,
+                    ))
                     .when(
                         has_files && opened.view.read(cx).mode() == DiffMode::Split,
                         |body| {
@@ -1101,6 +1105,12 @@ impl Gitok {
                             )
                         },
                     )
+                    .when(has_files, |bar| {
+                        bar.child(super::diff_theme::picker(
+                            cx.weak_entity(),
+                            self.settings.diff_theme(),
+                        ))
+                    })
                     .children(self.review_controls(opened, cx))
                     .when(has_files, |bar| {
                         let (label, next) = if self.settings.split_diff() {

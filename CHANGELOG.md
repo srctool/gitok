@@ -10,6 +10,8 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ### Ditambahkan
 
+- **Diff Theme** di Changes, perbandingan revisi dan Compare Files menyimpan
+  tema khusus untuk area diff tanpa mengubah tema aplikasi atau posisi baca.
 - **Compare Files** di halaman awal membandingkan dua file teks berdampingan
   tanpa membuka proyek. File dapat berasal dari repo berbeda atau dari luar Git.
 - **Workspace Sessions** menyimpan proyek, tab, posisi review dan draf commit

@@ -60,7 +60,14 @@ fn compare(left: &Path, right: &Path) -> Result<Vec<DiffFile>, String> {
         return Ok(vec![]);
     }
     // Nama asli hanya untuk label. Karakter khusus tidak boleh menjadi header patch.
-    let mut patch = String::from("diff --git a/local b/local\n--- a/local\n+++ b/local\n");
+    let ext = right
+        .extension()
+        .or_else(|| left.extension())
+        .and_then(|e| e.to_str())
+        .filter(|e| e.len() <= 16 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or("txt");
+    let name = format!("local.{ext}");
+    let mut patch = format!("diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n");
     if a == b {
         let count = a.lines().count();
         patch.push_str(&format!("@@ -1,{count} +1,{count} @@\n"));
@@ -81,6 +88,7 @@ fn compare(left: &Path, right: &Path) -> Result<Vec<DiffFile>, String> {
 }
 
 pub(super) struct LocalFiles {
+    owner: gpui_kit::WeakEntity<Gitok>,
     paths: [Option<PathBuf>; 2],
     pub(super) view: Entity<DiffState>,
     pub(super) loading: Option<Task<()>>,
@@ -103,7 +111,9 @@ impl Gitok {
                 .with_inline_max_line_length(diff::WORD_LIMIT)
                 .with_min_collapsed_lines(MAX_LINES + 1)
         });
+        let owner = cx.weak_entity();
         let files = cx.new(|_| LocalFiles {
+            owner,
             paths: [None, None],
             view,
             loading: None,
@@ -225,6 +235,10 @@ impl Render for LocalFiles {
             });
         let ready = self.paths.iter().all(Option::is_some);
         let files = self.view.read(cx).files();
+        let scheme = self
+            .owner
+            .read_with(cx, |app, _| app.settings.diff_theme())
+            .unwrap_or_default();
         let changed = files.iter().any(DiffFile::has_changes);
         v_flex()
             .gap_2()
@@ -235,6 +249,7 @@ impl Render for LocalFiles {
                     .gap_2()
                     .flex_wrap()
                     .child(div().flex_1().child(self.message.clone()))
+                    .child(super::diff_theme::picker(self.owner.clone(), scheme))
                     .when(ready, |bar| {
                         bar.child(button("swap-files", "Swap", true, cx).on_click(cx.listener(
                             |v, _, _, cx| {
@@ -253,11 +268,16 @@ impl Render for LocalFiles {
             .when(!files.is_empty(), |body| {
                 body.child(
                     div().h(w.viewport_size().height * 0.60).w_full().child(
-                        Diff::new(&self.view)
-                            .header_visible(false)
-                            .sticky_header(false)
-                            .soft_wrap(true)
-                            .size_full(),
+                        super::diff_theme::surface(
+                            Diff::new(&self.view)
+                                .header_visible(false)
+                                .sticky_header(false)
+                                .soft_wrap(true)
+                                .syntax_highlight(true)
+                                .size_full(),
+                            scheme,
+                            cx,
+                        ),
                     ),
                 )
             })
@@ -287,6 +307,17 @@ mod tests {
         assert_eq!(pair("", "new")[0].additions(), 1);
         assert_eq!(pair("old", "")[0].deletions(), 1);
         assert!(pair("a", "a\n")[0].has_changes());
+    }
+
+    #[test]
+    fn language_detection_uses_the_extension_without_parsing_the_path_as_a_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = dir.path().join("old.rs");
+        let right = dir.path().join("new name.rs");
+        fs::write(&left, "fn before() {}").unwrap();
+        fs::write(&right, "fn after() {}").unwrap();
+        let files = compare(&left, &right).unwrap();
+        assert_eq!(files[0].language().as_ref(), "rust");
     }
 
     #[test]

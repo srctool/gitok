@@ -169,6 +169,7 @@ struct Content {
     sidebar_width: Option<f32>,
     files_width: Option<f32>,
     split_diff: bool,
+    diff_theme: Scheme,
     reviews: Vec<Review>,
     changelists: Vec<Changelists>,
     /// [`Agent::id`]; `None` berarti tanpa AI.
@@ -390,6 +391,17 @@ impl Settings {
     pub(crate) fn set_appearance(&mut self, appearance: Appearance) -> Result<(), String> {
         self.save(Content {
             appearance,
+            ..self.content.clone()
+        })
+    }
+
+    pub(crate) fn diff_theme(&self) -> Scheme {
+        self.content.diff_theme
+    }
+
+    pub(crate) fn set_diff_theme(&mut self, diff_theme: Scheme) -> Result<(), String> {
+        self.save(Content {
+            diff_theme,
             ..self.content.clone()
         })
     }
@@ -708,6 +720,7 @@ mod tests {
         let (mut settings, _) = load(temp.path());
         assert_eq!(settings.appearance(), Appearance::default());
         assert!(!settings.split_diff());
+        assert_eq!(settings.diff_theme(), Scheme::System);
         assert_eq!(settings.width(Panel::Sidebar), 210.);
         assert_eq!(settings.width(Panel::Files), 250.);
         let appearance = Appearance {
@@ -716,12 +729,14 @@ mod tests {
         };
         settings.set_appearance(appearance).unwrap();
         settings.set_split_diff(true).unwrap();
+        settings.set_diff_theme(Scheme::Paper).unwrap();
         settings.set_width(Panel::Sidebar, 254.5).unwrap();
         settings.set_width(Panel::Files, 314.).unwrap();
         let (mut saved, problem) = load(temp.path());
         assert_eq!(problem, None);
         assert_eq!(saved.appearance(), appearance);
         assert!(saved.split_diff());
+        assert_eq!(saved.diff_theme(), Scheme::Paper);
         assert_eq!(saved.width(Panel::Sidebar), 254.5);
         assert_eq!(saved.width(Panel::Files), 314.);
         saved.set_width(Panel::Sidebar, -1.).unwrap();

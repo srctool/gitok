@@ -217,6 +217,9 @@ fn update_check_finds_the_highest_release_tag() {
         update::check(url, version("0.1.0")),
         Ok(Some(version("0.10.0")))
     );
+    // Tag nonkanonis akan mengarah ke URL yang berbeda setelah diformat.
+    git(&repo, &["tag", "v02.0.0"]);
     assert_eq!(update::check(url, version("0.10.0")), Ok(None));
+    assert_eq!(update::check(url, version("1.0.0")), Ok(None));
     assert!(update::check("/does/not/exist", version("0.1.0")).is_err());
 }

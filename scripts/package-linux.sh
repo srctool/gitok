@@ -20,10 +20,16 @@ cargo build --release --locked -p gitok-app --features production
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 program="$CARGO_TARGET_DIR/release/gitok"
 expected="Gitok $version (local.gitok)"
-test "$("$program" --version)" = "$expected"
+verify_program() {
+    LC_ALL=C readelf -h "$1" > "$stage/elf-header"
+    grep -Eq 'Class:[[:space:]]+ELF64$' "$stage/elf-header"
+    grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64$' "$stage/elf-header"
+    test "$("$1" --version)" = "$expected"
+}
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
+verify_program "$program"
 notices="$stage/notices"
 python3 scripts/license-inventory.py --package-notices "$notices" --binary "$program"
 copy_notices() {
@@ -190,7 +196,11 @@ rpm2cpio "$rpm" > "$check/package.cpio"
 (cd "$check/rpm" && cpio --quiet -id < "$check/package.cpio")
 verify_notices "$check/rpm/$license_dir"
 cmp "$icon" "$check/rpm/usr/$icons/local.gitok.png"
-test "$("$check/$root/gitok" --version)" = "$expected"
+verify_program "$check/$root/gitok"
+verify_program "$check/deb/usr/bin/gitok"
+verify_program "$check/rpm/usr/bin/gitok"
+test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+test "$(rpm -qp --qf '%{ARCH}' "$rpm")" = x86_64
 dpkg-deb --contents "$deb" > "$check/deb.list"
 grep -q './usr/bin/gitok' "$check/deb.list"
 test "$(dpkg-deb -f "$deb" Version)" = "$version"
@@ -200,6 +210,7 @@ image_path="$PWD/$appimage"
 (cd "$check" && "$image_path" --appimage-extract >/dev/null)
 extracted="$check/squashfs-root/$license_dir"
 verify_notices "$extracted"
+verify_program "$check/squashfs-root/usr/bin/gitok"
 cmp "$stage/LIBRARIES.txt" "$extracted/LIBRARIES.txt"
 diff -qr "$runtime_docs" "$extracted/type2-runtime"
 diff -qr "$appdir/usr/lib" "$check/squashfs-root/usr/lib"
@@ -207,6 +218,7 @@ test "$("$appimage" --appimage-extract-and-run --version)" = "$expected"
 flatpak install --user -y "$flatpak"
 installed=$(flatpak info --user --show-location "$flatpak_id")
 verify_notices "$installed/files/share/licenses/gitok"
+verify_program "$installed/files/bin/gitok"
 test "$(identify -format '%wx%h' "$installed/files/$icons/$flatpak_id.png")" = 512x512
 # flatpak run membutuhkan bus sistem. Di lingkungan tanpa systemd, nyalakan dulu.
 if [ ! -S /run/dbus/system_bus_socket ]; then

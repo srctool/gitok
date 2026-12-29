@@ -29,10 +29,21 @@ function Get-GitokVersionOutput([string]$Program) {
     return $stdout.Trim()
 }
 
-function Get-PeSubsystem([string]$Program) {
+function Assert-GitokPe([string]$Program, [string]$Architecture) {
     $bytes = [System.IO.File]::ReadAllBytes($Program)
     $pe = [BitConverter]::ToInt32($bytes, 0x3C)
-    return [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
+    $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+    $expectedMachine = switch ($Architecture) {
+        'x64' { 0x8664 }
+        'arm64' { 0xAA64 }
+        default { throw "Unsupported architecture $Architecture" }
+    }
+    if ([BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or $machine -ne $expectedMachine) {
+        throw "Expected a Windows $Architecture executable in $Program"
+    }
+    if ([BitConverter]::ToUInt16($bytes, $pe + 24 + 68) -ne 2) {
+        throw 'Paket Windows harus berupa aplikasi GUI, tanpa jendela konsol.'
+    }
 }
 
 function Find-InnoSetup {
@@ -65,8 +76,9 @@ function Assert-GitokPackage([string]$Program, [string]$Version) {
     if ($info.ProductVersion -ne $Version) {
         throw "ProductVersion di paket: $($info.ProductVersion)"
     }
-    if ((Get-PeSubsystem $Program) -ne 2) {
-        throw 'Paket Windows harus berupa aplikasi GUI, tanpa jendela konsol.'
+    Assert-GitokPe $Program $arch
+    if ((Get-FileHash -LiteralPath $Program).Hash -ne (Get-FileHash -LiteralPath $built).Hash) {
+        throw "Unexpected Gitok binary in $Program"
     }
     $expected = "Gitok $Version (local.gitok)"
     $actual = Get-GitokVersionOutput $Program

@@ -81,3 +81,35 @@ Jika Anda hanya perlu membuka repo, gunakan **Open on GitHub**.
 Gitok tidak meminta token untuk operasi Git lokal. Bila Anda sendiri
 mengonfigurasi `gh` sebagai credential helper Git, Git dapat memanggilnya
 untuk autentikasi HTTPS. Lihat [panduan panel GitHub](../README.md#issues-dan-pull-request-github).
+
+## Update dan rollback
+
+Penanda **Update available** membuka halaman rilis. Pilih versi stabil dan
+format yang sama dengan instalasi saat ini. Gitok Dev memakai konfigurasi
+terpisah dan diperbarui dari kode sumber.
+
+| Instalasi | Paket | Folder konfigurasi Gitok |
+| --- | --- | --- |
+| macOS Apple silicon atau Intel | macos-universal.zip atau DMG | `~/Library/Application Support/local.gitok` |
+| Windows x64 | windows-x64.zip atau setup.exe | `%APPDATA%\Gitok` |
+| Windows portable x64 | windows-x64-portable.zip | `data` di samping Gitok.exe |
+| Linux x86_64 | tar.gz, AppImage, DEB amd64 atau RPM x86_64 | `$XDG_CONFIG_HOME/gitok` atau `~/.config/gitok` |
+| Linux Flatpak | linux-x86_64.flatpak | `~/.var/app/io.github.srctool.Gitok/config/gitok` secara default |
+
+1. Tutup Gitok. Salin seluruh folder konfigurasi ke lokasi terpisah.
+   Simpan paket versi lama sampai versi baru berhasil digunakan.
+2. Unduh paket baru ke folder lain. Bila unduhan terputus, biarkan aplikasi
+   lama di tempatnya. Unduh ulang sebelum mencoba ekstraksi.
+3. Untuk arsip, ekstrak ke folder kosong. Periksa nama dan versi lewat
+   `--version` pada executable dari sumber tepercaya. Hasil production
+   berbentuk `Gitok X.Y.Z (local.gitok)`. Di macOS executable berada di
+   `Gitok.app/Contents/MacOS/gitok`. Pada Windows portable, pastikan berkas
+   `portable` ada dan salin cadangan `data` ke folder baru.
+4. Pindahkan aplikasi lama ke lokasi cadangan sebelum menempatkan pengganti.
+   Untuk installer dan manajer paket, gunakan metode pemasangan semula.
+   Hindari opsi penghapusan data pengguna.
+5. Jika pemasangan gagal, kembalikan aplikasi lama atau pasang kembali
+   paket versi sebelumnya. Bila versi baru sempat mengubah pengaturan,
+   tutup aplikasi, simpan folder konfigurasi yang berubah secara terpisah,
+   dan pulihkan salinan langkah pertama. Periksa proyek dan pengaturan
+   setelah membuka versi lama.

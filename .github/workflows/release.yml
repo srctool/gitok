@@ -10,6 +10,10 @@ on:
         type: choice
         default: all
         options: [all, linux, windows, macos]
+      rollback:
+        description: Test manual rollback with a second local build on main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -130,6 +134,9 @@ jobs:
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         run: ./scripts/package-macos.sh
+      - name: Test manual update and rollback
+        if: github.ref == 'refs/heads/main' && inputs.rollback
+        run: bash scripts/ci-rollback.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref_type == 'tag'
         with:
@@ -168,6 +175,9 @@ jobs:
       - name: Package
         shell: pwsh
         run: ./scripts/package-windows.ps1
+      - name: Test manual update and rollback
+        if: github.ref == 'refs/heads/main' && inputs.rollback
+        run: bash scripts/ci-rollback.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref_type == 'tag'
         with:
@@ -207,6 +217,9 @@ jobs:
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         run: ./scripts/package-linux.sh
+      - name: Test manual update and rollback
+        if: github.ref == 'refs/heads/main' && inputs.rollback
+        run: bash scripts/ci-rollback.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref_type == 'tag'
         with:

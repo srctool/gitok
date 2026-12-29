@@ -72,8 +72,9 @@ Hasilnya:
 - `dist/Gitok-X.Y.Z-linux-x86_64.rpm`
 - `dist/Gitok-X.Y.Z-linux-x86_64.flatpak`
 
-Zip macOS dan zip Windows tanpa installer, serta `.tar.gz` Linux, dipakai untuk
-update di dalam aplikasi: unduh, ekstrak, lalu ganti aplikasi di lokasinya.
+Penanda update membuka halaman rilis GitHub. Pengguna mengunduh dan
+mengganti aplikasi secara manual. Gunakan ZIP macOS, ZIP Windows atau
+`.tar.gz` Linux sesuai [panduan pemulihan](instalasi.md#update-dan-rollback).
 `.dmg`, installer Windows, AppImage, `.deb`, `.rpm`, dan Flatpak untuk pasang
 manual. Paket Windows portable menyimpan pengaturannya di folder `data` di
 samping programnya.
@@ -85,6 +86,28 @@ jalankan aplikasinya, lalu coba buka repo, stage, dan commit.
 
 Installer Windows dibuat dengan Inno Setup 6. Paket Linux membutuhkan `rpm`, `rpm2cpio`, `cpio`, ImageMagick,
 `flatpak`, `flatpak-builder`, `elfutils`, dan `dbus`.
+
+## Uji rollback
+
+Untuk menjalankan simulasi di ketiga runner, gunakan
+`gh workflow run release.yml --ref main -f rollback=true`. Setelah paket
+pertama lulus, runner menambah nomor patch hanya di checkout sementara
+dan membuat paket kedua dari kode yang sama. Simulasi memeriksa
+penggantian berkas, tanpa menguji migrasi skema antarversi.
+Tidak ada tag, artefak unggahan atau rilis dari jalur main.
+
+Untuk dua versi berbeda gunakan build lokal tepercaya di OS yang sesuai.
+Skrip mengeksekusi kedua program dengan `--version` di direktori sementara.
+
+```sh
+python3 scripts/check-rollback.py dist/Gitok-0.2.0-macos-universal.zip dist/Gitok-0.2.1-macos-universal.zip
+```
+
+Gunakan dua arsip tar.gz di Linux atau dua ZIP x64 di Windows.
+Tambahkan `--portable` untuk dua ZIP portable. Uji ini mencakup arsip
+terpotong, kegagalan penggantian, pemasangan versi baru dan pemulihan versi
+lama sambil membandingkan settings.json. Installer dan manajer paket
+memerlukan pengujian pemulihan tersendiri.
 
 ## Bila rilis bermasalah
 

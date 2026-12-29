@@ -24,7 +24,9 @@ impl FromStr for Version {
     fn from_str(text: &str) -> Result<Self, ()> {
         let mut parts = text.split('.').map(|part| {
             // `u64::from_str` menerima "+1"; tag versi tidak.
-            if part.bytes().all(|byte| byte.is_ascii_digit()) {
+            if (part == "0" || !part.starts_with('0'))
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+            {
                 part.parse::<u64>().map_err(|_| ())
             } else {
                 Err(())
@@ -108,6 +110,9 @@ mod tests {
             "1.2.3-beta",
             "+1.2.3",
             "1..3",
+            "01.2.3",
+            "1.02.3",
+            "1.2.03",
         ] {
             assert!(invalid.parse::<Version>().is_err(), "{invalid}");
         }

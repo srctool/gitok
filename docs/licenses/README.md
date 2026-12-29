@@ -167,7 +167,11 @@ utuh, sehingga font yang dikompresi atau diubah bisa luput.
 
 Pada 29 Desember 2026 paket lokal macOS universal 0.2.1 lulus pemeriksaan
 ZIP, DMG dan tanda tangan ad hoc. Tidak ditemukan salinan utuh dari 14
-berkas font dependensi. Hasil ini hanya berlaku untuk build lokal tersebut.
+berkas font dependensi. [Verifikasi GitHub Actions](https://github.com/srctool/gitok/actions/runs/52522557556)
+pada 6d3c6c3 lulus untuk dua paket macOS dan tiga paket Windows. Ekspor
+Flatpak menolak ikon 1024×1024. Setelah perbaikan ukuran ikon menjadi
+512×512, [kelima paket Linux](https://github.com/srctool/gitok/actions/runs/52528640791)
+lulus pada 39218e1. Tidak ada paket yang diterbitkan oleh kedua pengujian.
 Lihat [prosedur verifikasi lintas OS](../rilis.md) untuk menguji semua paket.
 
 ## Pustaka statis AppImage

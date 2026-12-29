@@ -170,6 +170,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             let program = format!("{}{}", Agent::Claude.id(), env::consts::EXE_SUFFIX);
             fs::rename(repos.beside(&program), repos.beside("bin").join(program)).unwrap();
             guided_message(&mut flow, &repos).await;
+            issue_branches(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_LISTS").is_some() {
@@ -221,6 +222,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
+        issue_branches(&mut flow, &repos).await;
         commit_groups(&mut flow, &repos).await;
         appearance(&mut flow, &repos).await;
         palette(&mut flow, &repos).await;
@@ -2880,6 +2882,87 @@ async fn changelists(flow: &mut Flow<'_>, repos: &Repos) {
             && git(&repo, &["diff", "--name-only", "HEAD^", "HEAD"]) == "README.md",
         format_args!("{log:?} {left:?} {draft:?}"),
     );
+    flow.open_project(&repos.root).await;
+}
+
+async fn issue_branches(flow: &mut Flow<'_>, repos: &Repos) {
+    let mut paths = vec![];
+    for slug in ["org/upstream", "user/fork"] {
+        let repo = repos.beside(&slug.replace('/', "-"));
+        fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "-qb", "main"]);
+        save(&repo, "file", "first");
+        git(&repo, &["branch", "start"]);
+        save(&repo, "file", "second");
+        git(
+            &repo,
+            &[
+                "remote",
+                "add",
+                "upstream",
+                &format!("https://github.com/{slug}.git"),
+            ],
+        );
+        let remote = gitok_core::remotes(&repo).unwrap().remove(0);
+        flow.open_project(&repo).await;
+        let panel = flow.with(|app, window, cx| {
+            app.settings.set_github_source(&repo, &remote).unwrap();
+            app.hosting_panel(
+                &remote,
+                std::sync::Arc::new(super::hosting::fixture::Fixture),
+                gitok_core::Cancel::default(),
+                false,
+                window,
+                cx,
+            )
+            .unwrap()
+        });
+        for step in 0..=2 {
+            let start = Instant::now();
+            while !flow.with_window(|_, cx| {
+                if step == 2 {
+                    panel.read(cx).bases_ready()
+                } else {
+                    panel.read(cx).loaded()
+                }
+            }) && start.elapsed() < PATIENCE
+            {
+                flow.pause(PAUSE).await
+            }
+            flow.draw();
+            flow.with_window(|window, cx| {
+                panel.update(cx, |p, cx| match step {
+                    0 => {
+                        assert!(p.check_step(0, cx));
+                    }
+                    1 => p.begin_branch(window, cx),
+                    _ => {
+                        p.edit_issue_branch(window, cx);
+                        p.submit_branch(window, cx);
+                    }
+                })
+            });
+        }
+        flow.idle().await;
+        let branch = git(&repo, &["branch", "--show-current"]);
+        let error = flow.error();
+        flow.check(
+            "issue branch uses the edited name and chosen base",
+            branch == "feat/1-edited" && head(&repo) == git(&repo, &["rev-parse", "start"]),
+            format_args!("{branch:?} {error}"),
+        );
+        paths.push((repo, slug));
+        flow.pause(Duration::from_millis(350)).await;
+    }
+    let saved = Settings::load(folders::settings()).0;
+    for (repo, slug) in paths {
+        let link = saved.linked_issue(&repo, "feat/1-edited");
+        flow.check(
+            "equal issue numbers retain their original repository",
+            link == Some(format!("{slug}#1")) && saved.linked_issue(&repo, "main").is_none(),
+            format_args!("{link:?}"),
+        );
+    }
     flow.open_project(&repos.root).await;
 }
 

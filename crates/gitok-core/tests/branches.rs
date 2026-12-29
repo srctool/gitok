@@ -355,3 +355,30 @@ fn preview_distinguishes_remote_from_same_named_local_branch_and_tag() {
     assert_eq!(done.incoming, 0);
     assert!(done.changed.is_empty());
 }
+
+#[test]
+fn issue_branch_uses_the_selected_base_without_overwrite_or_tracking() {
+    let dir = repository(&[("a", b"old")]);
+    let repo = dir.path();
+    git(repo, &["branch", "base"]);
+    let base = entry(repo, "base");
+    save(repo, "a", "new");
+    let main = git(repo, &["rev-parse", "HEAD"]);
+    for invalid in ["--force", "@{-1}", "bad..name", "main"] {
+        assert!(gitok_core::create_branch_from(repo, invalid, &base).is_err());
+    }
+    write(repo, "a", "unsaved");
+    assert!(gitok_core::create_branch_from(repo, "feat/1-login", &base).is_err());
+    assert_eq!(git(repo, &["rev-parse", "HEAD"]), main);
+    assert!(!names(repo).contains(&"feat/1-login".to_owned()));
+    assert_eq!(std::fs::read(repo.join("a")).unwrap(), b"unsaved");
+    git(repo, &["restore", "a"]);
+    gitok_core::create_branch_from(repo, "feat/1-login", &base).unwrap();
+    assert_eq!(
+        git(repo, &["rev-parse", "HEAD"]),
+        git(repo, &["rev-parse", "base"])
+    );
+    assert!(status(repo).branch.upstream.is_none());
+    git(repo, &["branch", "-d", "base"]);
+    assert!(gitok_core::create_branch_from(repo, "feat/2", &base).is_err());
+}

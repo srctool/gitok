@@ -545,6 +545,24 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let link = match action {
+            Action::IssueBranch {
+                name, slug, number, ..
+            } => self.settings.link_issue(repo, name, slug, *number),
+            Action::RenameBranch { branch, to } => {
+                self.settings.move_issue_link(repo, &branch.name, Some(to))
+            }
+            Action::DeleteBranch(branch) if !branch.is_remote => {
+                self.settings.move_issue_link(repo, &branch.name, None)
+            }
+            Action::CreateBranch(name) | Action::RecoverBranch { name, .. } => {
+                self.settings.move_issue_link(repo, name, None)
+            }
+            _ => Ok(()),
+        };
+        if let Err(error) = link {
+            self.notice = Some(error.into());
+        }
         match action {
             Action::Commit { message, .. } => self.drafts.committed(repo, message, window, cx),
             Action::CheckoutCommit { oid, .. } if self.reviewing(repo, oid) => {

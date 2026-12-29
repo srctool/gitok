@@ -129,7 +129,9 @@ pub(super) fn incomplete(
                 NOTHING_TO_PUSH,
             ),
         ]),
-        Action::RecoverBranch { name, .. } | Action::CreateBranch(name) => {
+        Action::RecoverBranch { name, .. }
+        | Action::CreateBranch(name)
+        | Action::IssueBranch { name, .. } => {
             let exists = match listing {
                 Some(Listing::Branches(all)) => all.iter().any(|other| other.local_name() == name),
                 _ => false,

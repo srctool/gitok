@@ -197,6 +197,8 @@ struct Content {
     github_cli: Option<PathBuf>,
     templates: std::collections::BTreeMap<PathBuf, CommitTemplates>,
     title_limits: std::collections::BTreeMap<PathBuf, usize>,
+    issue_links:
+        std::collections::BTreeMap<PathBuf, std::collections::BTreeMap<String, (String, u64)>>,
     github_sources: std::collections::BTreeMap<PathBuf, (String, String)>,
     appearance: Appearance,
     sidebar_width: Option<f32>,
@@ -428,6 +430,44 @@ impl Settings {
             next.templates.remove(repo);
         } else {
             next.templates.insert(repo.to_owned(), templates.clone());
+        }
+        self.save(next)
+    }
+
+    pub(crate) fn linked_issue(&self, repo: &Path, branch: &str) -> Option<String> {
+        let (slug, number) = self.content.issue_links.get(repo)?.get(branch)?;
+        Some(format!("{slug}#{number}"))
+    }
+
+    pub(crate) fn link_issue(
+        &mut self,
+        repo: &Path,
+        branch: &str,
+        slug: &str,
+        number: u64,
+    ) -> Result<(), String> {
+        let mut next = self.content.clone();
+        next.issue_links
+            .entry(repo.to_owned())
+            .or_default()
+            .insert(branch.to_owned(), (slug.to_owned(), number));
+        self.save(next)
+    }
+    pub(crate) fn move_issue_link(
+        &mut self,
+        repo: &Path,
+        branch: &str,
+        to: Option<&str>,
+    ) -> Result<(), String> {
+        let mut next = self.content.clone();
+        let Some(map) = next.issue_links.get_mut(repo) else {
+            return Ok(());
+        };
+        let Some(link) = map.remove(branch) else {
+            return Ok(());
+        };
+        if let Some(to) = to {
+            map.insert(to.to_owned(), link);
         }
         self.save(next)
     }

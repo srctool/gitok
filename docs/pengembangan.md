@@ -379,3 +379,9 @@ Jalankan `GITOK_CHECK_GUIDE=1 cargo test -p gitok-app --test flows --locked -- r
 Di kolom pencarian GitHub, ketik `#`, `#123`, atau `#judul`. Gitok mencari hingga sepuluh hasil dari sumber yang dipilih di Remotes. Hanya isi kolom pencarian yang dipakai untuk kueri. Tanpa akses GitHub, masukkan referensi manual ke footer, misalnya `Refs: owner/repo#123, PROJ-42`.
 
 Pilih **Refs** untuk menyebut issue atau PR. **Fixes**, **Closes**, dan **Resolves** hanya tersedia untuk issue. [GitHub menutup issue ketika commit masuk ke branch default](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue). Auto Commit mempertahankan pilihan di blok footer. Jika usulan baru menyertakan perintah penutupan yang bertentangan di luar footer, Gitok mempertahankan draf lama agar bisa ditinjau.
+
+### Branch dari issue
+
+Di detail issue, pilih **Create branch from issue**, repo tujuan yang terbuka, dan branch asal. Sunting nama lalu pilih **Create and switch locally**. Gitok tidak melakukan push. **Guided message** menawarkan referensi lengkap seperti `Refs: org/upstream#123` walaupun branch dibuat di fork. Pemetaan disimpan di pengaturan lokal per path repo dan nama branch. Penggantian nama dan penghapusan melalui Gitok memperbarui pemetaan. Bila branch dihapus lalu dibuat lagi di luar Gitok, periksa kembali saran sebelum menggunakannya.
+
+Tes `GITOK_CHECK_GUIDE=1` mencakup dua repo dengan nomor issue sama. Uji Git terpisah dapat dijalankan dengan `cargo test --locked -p gitok-core --test branches issue_branch`.

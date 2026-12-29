@@ -52,6 +52,17 @@ pub(crate) fn loaded(login: &str, count: usize, updated: &str) -> String {
     format!("@{login} · {} loaded · Updated {updated}", number(count))
 }
 
+pub(crate) const ISSUE_BRANCH: &str = "Create branch from issue";
+pub(crate) const TARGET_REPO: &str = "Destination repository";
+pub(crate) const BASE_BRANCH: &str = "Start from";
+pub(crate) const BRANCH_NAME: &str = "New branch name";
+pub(crate) const CREATE_LOCAL: &str = "Create and switch locally";
+pub(crate) const BASE_UNAVAILABLE: &str =
+    "No branch available. Check the repository or select another destination.";
+pub(crate) fn branch_link(slug: &str, n: u64) -> String {
+    format!("Suggested commit footer · Refs: {slug}#{n}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

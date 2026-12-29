@@ -52,8 +52,8 @@ mod worktree;
 pub use agent::{Agent, AgentError};
 pub use agent_worktree::edit_worktree_file;
 pub use branches::{
-    BranchEntry, MergePreview, Merged, branches, checkout_commit, create_branch, delete_branch,
-    merge, merge_reviewed, preview_merge, rename_branch, switch,
+    BranchEntry, MergePreview, Merged, branches, checkout_commit, create_branch,
+    create_branch_from, delete_branch, merge, merge_reviewed, preview_merge, rename_branch, switch,
 };
 pub use cancel::Cancel;
 pub use compare::{ChangeFilter, Comparison, PointerComparison};

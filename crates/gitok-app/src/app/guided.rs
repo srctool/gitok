@@ -167,6 +167,7 @@ pub(super) struct Guide {
     pub(super) options: [Entity<TextareaState>; 5],
     editing: bool,
     branch: String,
+    linked: Option<String>,
     ticket: Option<String>,
     lookup: references::Lookup,
     bang: bool,
@@ -245,6 +246,7 @@ impl Gitok {
                 copy_name: cx.new(|cx| InputState::new(window, cx)),
                 editing: false,
                 lookup,
+                linked: self.settings.linked_issue(repo, &branch),
                 ticket: template.ticket(&branch),
                 branch,
                 bang: msg.bang,
@@ -416,7 +418,7 @@ impl Render for Guide {
                 body = body.child(self.reference_picker(cx));
             }
             if i == 4
-                && let Some(ticket) = self.ticket.clone()
+                && let Some(ticket) = self.linked.clone().or_else(|| self.ticket.clone())
                 && !self.fields[4]
                     .read(cx)
                     .value()

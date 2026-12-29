@@ -1,7 +1,7 @@
-//! Pembaca GitHub hanya hidup selama dialog terbuka. Tidak ada fetch Git,
-//! checkout, atau penyimpanan data akun di disk.
+//! GitHub stays read-only. An explicit action can create a local branch.
 #[cfg(not(feature = "production"))]
 pub(super) mod fixture;
+mod issue_branch;
 use super::{Gitok, listing::Listing};
 use crate::i18n::operations as operations_text;
 use crate::i18n::{controls, hosting as messages};
@@ -126,6 +126,7 @@ enum Request {
 }
 
 pub(super) struct Panel {
+    plan: Option<issue_branch::Plan>,
     slug: String,
     provider: Arc<dyn HostingProvider>,
     cancel: Cancel,
@@ -238,6 +239,7 @@ impl Gitok {
             })
             .detach();
             Panel {
+                plan: None,
                 slug: slug.clone(),
                 provider,
                 cancel,
@@ -288,6 +290,7 @@ pub(super) fn current(app: &Gitok, repo: &Path, source: &(String, String)) -> bo
 
 impl Panel {
     fn clear(&mut self) {
+        self.plan = None;
         self.generation += 1;
         self.list_epoch += 1;
         self.task = None;
@@ -444,6 +447,7 @@ impl Render for Panel {
                             cx.listener(|view, _, _, cx| {
                                 view.generation += 1;
                                 view.task = None;
+                                view.plan = None;
                                 view.detail = None;
                                 view.thread = None;
                                 view.diff = None;
@@ -468,6 +472,16 @@ impl Render for Panel {
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                         ),
                 );
+            if self.tab == Tab::Issues && self.thread.is_some() && !self.stale {
+                if self.plan.is_some() {
+                    return body.child(self.branch_form(cx));
+                }
+                body = body.child(
+                    button("issue-branch", messages::ISSUE_BRANCH, true, cx).on_click(
+                        cx.listener(|panel, _, window, cx| panel.begin_branch(window, cx)),
+                    ),
+                );
+            }
             if *is_diff {
                 if let Some(diff) = &self.diff {
                     list = list

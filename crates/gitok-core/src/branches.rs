@@ -175,6 +175,25 @@ pub fn create_branch(repo: &Path, name: &str) -> Result<(), GitError> {
     git::write(repo, arguments, Vec::new())
 }
 
+/// Create and switch in a single Git operation, without inheriting the base upstream.
+pub fn create_branch_from(repo: &Path, name: &str, base: &BranchEntry) -> Result<(), GitError> {
+    ongoing::refuse(repo)?;
+    refuse_to_strand(repo, None)?;
+    if name.starts_with('-') || name.starts_with("@{") || name == "HEAD" {
+        return Err(GitError::Failed("Choose a valid new branch name.".into()));
+    }
+    git::read(repo, ["check-ref-format", &format!("refs/heads/{name}")])?;
+    let namespace = if base.is_remote { "remotes" } else { "heads" };
+    let target = format!("refs/{namespace}/{}", base.name);
+    git::read(repo, ["check-ref-format", &target])?;
+    git::read(repo, ["show-ref", "--verify", "--quiet", &target])?;
+    git::write(
+        repo,
+        ["switch", "--quiet", "--no-track", "--create", name, &target],
+        Vec::new(),
+    )
+}
+
 /// Akhir dari merge yang tidak gagal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Merged {

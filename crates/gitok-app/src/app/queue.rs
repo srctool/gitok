@@ -69,6 +69,12 @@ pub(super) enum Action {
         oid: String,
     },
     CreateBranch(String),
+    IssueBranch {
+        name: String,
+        base: Box<BranchEntry>,
+        slug: String,
+        number: u64,
+    },
     RecoverBranch {
         oid: String,
         name: String,
@@ -314,6 +320,7 @@ impl Action {
             | Self::CheckoutCommit { .. }
             | Self::RecoverBranch { .. }
             | Self::CreateBranch(_)
+            | Self::IssueBranch { .. }
             | Self::UpdateSubmodule { .. }
             | Self::RenameBranch { .. }
             | Self::DeleteBranch(_)
@@ -416,6 +423,9 @@ impl Action {
             Self::CheckoutCommit { from, oid } => gitok_core::checkout_commit(repo, from, oid),
             Self::RecoverBranch { oid, name } => gitok_core::recover_branch(repo, oid, name),
             Self::CreateBranch(name) => gitok_core::create_branch(repo, name),
+            Self::IssueBranch { name, base, .. } => {
+                gitok_core::create_branch_from(repo, name, base)
+            }
             Self::RenameBranch { branch, to } => gitok_core::rename_branch(repo, branch, to),
             Self::DeleteBranch(branch) => gitok_core::delete_branch(repo, branch),
             Self::Merge { source, into, tips } => {
@@ -473,7 +483,7 @@ impl Action {
             Self::Switch(_) => text::SWITCHING_BRANCH,
             Self::CheckoutCommit { .. } => text::CHECKING_OUT_COMMIT,
             Self::RecoverBranch { .. } => text::CREATING_RECOVERY_BRANCH,
-            Self::CreateBranch(_) => text::CREATING_BRANCH,
+            Self::CreateBranch(_) | Self::IssueBranch { .. } => text::CREATING_BRANCH,
             Self::RenameBranch { .. } => text::RENAMING_BRANCH,
             Self::DeleteBranch(_) => text::DELETING_BRANCH,
             Self::Merge { .. } => text::MERGING,
@@ -518,7 +528,7 @@ impl Action {
             Self::Switch(_) => key::SWITCH,
             Self::CheckoutCommit { .. } => key::CHECKOUT_COMMIT,
             Self::RecoverBranch { .. } => key::RECOVER_BRANCH,
-            Self::CreateBranch(_) => key::CREATE_BRANCH,
+            Self::CreateBranch(_) | Self::IssueBranch { .. } => key::CREATE_BRANCH,
             Self::RenameBranch { .. } => key::RENAME_BRANCH,
             Self::DeleteBranch(_) => key::DELETE_BRANCH,
             Self::Merge { .. } => key::MERGE,
@@ -670,7 +680,10 @@ impl Job {
             }
             (Action::UndoCommit(revision), Outcome::Done) => success::undo(&revision.oid()[..7]),
             (Action::RecoverBranch { name, .. }, Outcome::Done) => success::recovered(name),
-            (Action::CreateBranch(branch), Outcome::Done) => success::created_branch(branch),
+            (
+                Action::CreateBranch(branch) | Action::IssueBranch { name: branch, .. },
+                Outcome::Done,
+            ) => success::created_branch(branch),
             (Action::Switch(branch), Outcome::Done) => success::switched(branch.local_name()),
             (Action::CheckoutCommit { oid, .. }, Outcome::Done) => success::detached(&oid[..7]),
             (Action::RenameBranch { branch, to }, Outcome::Done) => {

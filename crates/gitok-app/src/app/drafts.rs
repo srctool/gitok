@@ -99,10 +99,8 @@ impl Gitok {
         if let Some(draft) = self.drafts.0.get(repo) {
             return draft.input.clone();
         }
-        let placeholder = shortcuts::label(&shortcuts::Commit, cx).map_or_else(
-            || crate::i18n::navigation::COMMIT_MESSAGE.into(),
-            |key| format!("Commit message ({key} to commit)"),
-        );
+        let key = shortcuts::label(&shortcuts::Commit, cx);
+        let placeholder = crate::i18n::navigation::commit_placeholder(key.as_deref());
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 6)

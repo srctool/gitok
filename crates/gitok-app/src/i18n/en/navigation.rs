@@ -169,9 +169,56 @@ pub(crate) fn cancel_waiting(waiting: usize) -> String {
     format!("Cancel {waiting} waiting")
 }
 
+pub(crate) fn commit_placeholder(key: Option<&str>) -> String {
+    match key {
+        Some(key) => format!("{COMMIT_MESSAGE} ({key} to commit)"),
+        None => COMMIT_MESSAGE.into(),
+    }
+}
+
+pub(crate) fn active_jobs(repo: &str, names: &[&str]) -> String {
+    format!("{repo}: {}", names.join(", "))
+}
+
+pub(crate) fn more_waiting(count: usize) -> String {
+    format!("{} more waiting", super::number(count))
+}
+
+const QUIT_WHEN_DONE: &str = "Gitok will quit when this is done.";
+
+pub(crate) fn quit_dialog(lines: &[String]) -> String {
+    format!("{}\n{QUIT_WHEN_DONE}", lines.join("\n"))
+}
+
+pub(crate) fn quit_banner(lines: &[String]) -> String {
+    format!("{QUIT_WHEN_DONE} {}", lines.join(". "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commit_placeholder_uses_the_configured_shortcut() {
+        assert_eq!(commit_placeholder(None), "Commit message");
+        assert_eq!(
+            commit_placeholder(Some("⌘↵")),
+            "Commit message (⌘↵ to commit)"
+        );
+    }
+
+    #[test]
+    fn quit_dialog_and_banner_list_the_same_jobs() {
+        let lines = [active_jobs("東京", &["Fetch", "Push"]), more_waiting(1200)];
+        assert_eq!(
+            quit_dialog(&lines),
+            "東京: Fetch, Push\n1,200 more waiting\nGitok will quit when this is done."
+        );
+        assert_eq!(
+            quit_banner(&lines),
+            "Gitok will quit when this is done. 東京: Fetch, Push. 1,200 more waiting"
+        );
+    }
 
     #[test]
     fn long_unicode_titles_keep_user_text_verbatim() {

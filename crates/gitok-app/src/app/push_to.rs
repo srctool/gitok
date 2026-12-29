@@ -174,10 +174,7 @@ impl Render for PushTo {
         if let Some(url) = endpoint.push.take() {
             endpoint.fetch = url
         }
-        let owner = endpoint
-            .github_repository()
-            .map(|slug| format!(" · {slug}"))
-            .unwrap_or_default();
+        let owner = endpoint.github_repository();
         let address = endpoint
             .fetch
             .lines()
@@ -186,22 +183,20 @@ impl Render for PushTo {
             .join(", ");
         let mut panel = v_flex()
             .gap_3()
-            .child(format!(
-                "From {} · {}",
-                self.source.branch,
-                self.source.commit.chars().take(10).collect::<String>()
+            .child(operations_text::push_from(
+                &self.source.branch,
+                &self.source.commit,
             ))
-            .child(format!(
-                "To {}{owner} · {}",
-                self.remote.name,
-                gitok_core::redact_diagnostic(&address)
+            .child(operations_text::push_to(
+                &self.remote.name,
+                owner.as_deref(),
+                &gitok_core::redact_diagnostic(&address),
             ))
             .child(controls::PUSH_DESTINATION_HELP);
         if self.source.push_config.remembered() {
             panel = panel
-                .child(format!(
-                    "Saved destination · {}",
-                    self.source.push_config.summary()
+                .child(operations_text::saved_destination(
+                    &self.source.push_config.summary(),
                 ))
                 .child(
                     button("forget-push", controls::RESTORE_GIT_DEFAULT, true, cx).on_click(
@@ -215,16 +210,14 @@ impl Render for PushTo {
             return panel.child(controls::CHECKING_DESTINATION);
         }
         if let Some((target, count)) = &self.preview {
-            let message = match count {
-                Some(0) => operations_text::ALREADY_UP_TO_DATE.into(),
-                Some(1) => "1 outgoing commit".into(),
-                Some(n) => format!("{n} outgoing commits"),
-                None => operations_text::NO_RELIABLE_COUNT.into(),
-            };
             let enabled = *count != Some(0);
             panel = panel
                 .child(target.push_config.summary())
-                .child(self.checked.clone().unwrap_or(message))
+                .child(
+                    self.checked
+                        .clone()
+                        .unwrap_or_else(|| operations_text::outgoing(*count)),
+                )
                 .when(count.is_none(), |panel| {
                     panel.child(
                         button("check-branch", controls::CHECK_REMOTE_BRANCH, true, cx)

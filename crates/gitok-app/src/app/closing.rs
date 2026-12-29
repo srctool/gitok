@@ -1,6 +1,6 @@
 //! Keluar dari aplikasi selagi masih ada yang dikerjakan.
 
-use crate::i18n::controls;
+use crate::i18n::{controls, navigation as messages};
 use std::collections::BTreeMap;
 
 use gpui_kit::{
@@ -38,10 +38,7 @@ impl Gitok {
             let running = owner.read_with(cx, |this, _| this.running());
             alert
                 .title(controls::STILL_WORKING)
-                .description(format!(
-                    "{}\nGitok will quit when this is done.",
-                    running.unwrap_or_default()
-                ))
+                .description(messages::quit_dialog(&running.unwrap_or_default()))
                 .confirm()
                 .ok_text(controls::WAIT_AND_QUIT)
                 .cancel_text(controls::KEEP_GITOK_OPEN)
@@ -63,7 +60,7 @@ impl Gitok {
     }
 
     /// Yang sedang dikerjakan, satu baris untuk setiap repo.
-    fn running(&self) -> String {
+    fn running(&self) -> Vec<String> {
         let mut repos = BTreeMap::<_, Vec<_>>::new();
         for job in self.operations.active() {
             let name = self.repo_name(&job.repo);
@@ -71,13 +68,13 @@ impl Gitok {
         }
         let mut lines = repos
             .into_iter()
-            .map(|(repo, names)| format!("{repo}: {}", names.join(", ")))
+            .map(|(repo, names)| messages::active_jobs(&repo, &names))
             .collect::<Vec<_>>();
         match self.operations.waiting() {
             0 => {}
-            count => lines.push(format!("{count} more waiting")),
+            count => lines.push(messages::more_waiting(count)),
         }
-        lines.join("\n")
+        lines
     }
 
     /// Dipanggil setiap kali sebuah tindakan selesai.
@@ -110,10 +107,7 @@ impl Gitok {
         Some(message_with(
             "closing",
             Icon::new(IconName::Info).xsmall(),
-            format!(
-                "Gitok will quit when this is done. {}",
-                self.running().replace('\n', ". ")
-            ),
+            messages::quit_banner(&self.running()),
             cx.theme().muted_foreground,
             Some(stay.into_any_element()),
             cx,

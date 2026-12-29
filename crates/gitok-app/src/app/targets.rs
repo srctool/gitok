@@ -6,8 +6,8 @@ use super::{
     queue::{Job, Kind},
     repositories::short_path,
 };
-use crate::i18n::controls;
 use crate::i18n::workspace as workspace_text;
+use crate::i18n::{controls, operations as messages};
 use crate::{
     components::{button, choice, primary_button},
     theme,
@@ -117,7 +117,7 @@ impl Gitok {
             .iter()
             .zip(selected)
             .filter_map(|(t, &yes)| yes.then_some(t));
-        let refused = |(path, reason): (&Path, &str)| format!("{} · {reason}", short_path(path));
+        let refused = |(path, reason): (&Path, &str)| messages::refused(&short_path(path), reason);
         let next = match batch {
             Batch::Push => {
                 let list = targets
@@ -370,7 +370,7 @@ impl Render for Targets {
                     if review {
                         line = line.child(
                             choice(
-                                format!("{} {}", if self.selected[i] { "✓" } else { "○" }, i + 1),
+                                messages::target_choice(self.selected[i], i + 1),
                                 self.selected[i],
                                 cx,
                             )
@@ -383,15 +383,11 @@ impl Render for Targets {
                         );
                     }
                     let details = target.push.as_ref().map(|p| {
-                        format!(
-                            "{} · {} → {}",
-                            p.branch,
-                            &p.commit[..8],
-                            if p.push_config.sets_upstream() {
-                                format!("{} (also set Pull upstream)", p.push_config.summary())
-                            } else {
-                                p.push_config.summary()
-                            }
+                        messages::target_details(
+                            &p.branch,
+                            &p.commit,
+                            &p.push_config.summary(),
+                            p.push_config.sets_upstream(),
                         )
                     });
                     line.child(
@@ -437,7 +433,7 @@ impl Render for Targets {
                 footer = footer.child(
                     primary_button(
                         "run-selected",
-                        format!("{action} selected ({count})"),
+                        messages::run_selected(action, count),
                         count > 0,
                         cx,
                     )

@@ -237,9 +237,84 @@ pub(crate) fn failure_preview(
     }
 }
 
+pub(crate) fn push_from(branch: &str, commit: &str) -> String {
+    format!("From {branch} · {commit:.10}")
+}
+
+pub(crate) fn push_to(remote: &str, owner: Option<&str>, address: &str) -> String {
+    match owner {
+        Some(slug) => format!("To {remote} · {slug} · {address}"),
+        None => format!("To {remote} · {address}"),
+    }
+}
+
+pub(crate) fn saved_destination(summary: &str) -> String {
+    format!("Saved destination · {summary}")
+}
+
+pub(crate) fn outgoing(count: Option<u32>) -> String {
+    match count {
+        Some(0) => ALREADY_UP_TO_DATE.into(),
+        Some(1) => "1 outgoing commit".into(),
+        Some(n) => format!("{} outgoing commits", super::number(n as usize)),
+        None => NO_RELIABLE_COUNT.into(),
+    }
+}
+
+pub(crate) fn refused(path: &str, reason: &str) -> String {
+    format!("{path} · {reason}")
+}
+
+pub(crate) fn target_choice(selected: bool, position: usize) -> String {
+    let mark = if selected { "✓" } else { "○" };
+    format!("{mark} {}", super::number(position))
+}
+
+pub(crate) fn target_details(branch: &str, commit: &str, summary: &str, upstream: bool) -> String {
+    let mut details = format!("{branch} · {commit:.8} → {summary}");
+    if upstream {
+        details.push_str(" (also set Pull upstream)");
+    }
+    details
+}
+
+pub(crate) fn run_selected(action: &str, count: usize) -> String {
+    format!("{action} selected ({})", super::number(count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn outgoing_distinguishes_unknown_from_zero_and_groups_counts() {
+        assert_eq!(outgoing(None), NO_RELIABLE_COUNT);
+        assert_eq!(outgoing(Some(0)), "Already up to date");
+        assert_eq!(outgoing(Some(1)), "1 outgoing commit");
+        assert_eq!(outgoing(Some(1234)), "1,234 outgoing commits");
+    }
+
+    #[test]
+    fn push_preview_preserves_destination_and_upstream_choice() {
+        assert_eq!(
+            push_from("fix/東京", "abcdef123456"),
+            "From fix/東京 · abcdef1234"
+        );
+        assert_eq!(
+            push_to("origin", Some("org/repo"), "url"),
+            "To origin · org/repo · url"
+        );
+        assert_eq!(push_to("origin", None, "url"), "To origin · url");
+        let details = |upstream| target_details("café", "abcdef123456", "origin/main", upstream);
+        assert_eq!(details(false), "café · abcdef12 → origin/main");
+        assert_eq!(
+            details(true),
+            "café · abcdef12 → origin/main (also set Pull upstream)"
+        );
+        assert_eq!(target_choice(false, 1), "○ 1");
+        assert_eq!(target_choice(true, 1234), "✓ 1,234");
+        assert_eq!(run_selected("Push", 1234), "Push selected (1,234)");
+    }
+
     #[test]
     fn batch_results_keep_names_and_group_large_counts() {
         assert_eq!(fetched(1), "Fetched 1 repo");

@@ -23,6 +23,7 @@ enum Control {
     Page(usize),
     Cancel,
     Apply,
+    Stash,
 }
 
 struct Picker {
@@ -34,6 +35,7 @@ struct Picker {
     hunk: Hunk,
     rows: Vec<String>,
     selected: Vec<bool>,
+    reviewing_stash: bool,
     first: usize,
     focus: Focuses,
 }
@@ -91,6 +93,7 @@ pub(super) fn open(app: &Gitok, ix: usize, window: &mut Window, cx: &mut Context
         area,
         hunk,
         selected: vec![false; rows.len()],
+        reviewing_stash: false,
         rows,
         first: 0,
         focus: Focuses::default(),
@@ -110,10 +113,17 @@ pub(super) fn open(app: &Gitok, ix: usize, window: &mut Window, cx: &mut Context
 impl Picker {
     fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
         match control {
-            Control::Apply => self.submit(window, cx),
+            Control::Apply if self.reviewing_stash => {}
+            Control::Apply => self.submit(false, window, cx),
+            Control::Stash if !self.reviewing_stash => {
+                self.reviewing_stash = true;
+                cx.notify()
+            }
+            Control::Stash => self.submit(true, window, cx),
             Control::Cancel => self.close(window, cx),
             Control::Page(start) => self.page(start, window, cx),
             Control::Row(ix) => {
+                self.reviewing_stash = false;
                 self.selected[ix] = !self.selected[ix];
                 cx.notify();
             }
@@ -153,7 +163,7 @@ impl Picker {
         }
     }
 
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit(&mut self, stash: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialog.is_none() {
             return;
         }
@@ -162,6 +172,17 @@ impl Picker {
         };
         self.close(window, cx);
         let _ = self.owner.update(cx, |app, cx| {
+            if stash {
+                if self.area == Area::Unstaged && app.navigation.repo() == Some(&self.repo) {
+                    app.act(
+                        self.repo.clone(),
+                        Action::StashSelection(self.change.clone(), Some(hunk)),
+                        window,
+                        cx,
+                    );
+                }
+                return;
+            }
             let action = if self.area == Area::Staged {
                 Action::UnstageHunk(self.change.clone(), hunk)
             } else {
@@ -192,7 +213,9 @@ impl Render for Picker {
             .map(|ix| {
                 let picked = self.selected[ix];
                 let commit = picked != staged;
-                let target = if commit {
+                let target = if self.reviewing_stash && picked {
+                    messages::IN_STASH
+                } else if commit {
                     review_text::IN_COMMIT
                 } else {
                     review_text::UNSTAGED
@@ -248,18 +271,41 @@ impl Render for Picker {
         let apply = primary_button(
             "apply-lines",
             crate::i18n::operations::run_selected(verb, count),
-            count > 0,
+            count > 0 && !self.reviewing_stash,
             cx,
         )
-        .when(count > 0, |b| Self::control(b, Control::Apply, cx));
+        .when(count > 0 && !self.reviewing_stash, |b| {
+            Self::control(b, Control::Apply, cx)
+        });
         #[cfg(not(feature = "production"))]
         let apply = super::super::flows::measure(apply, super::super::flows::APPLY_LINES);
-        let guide = review_text::SELECT_CHANGES_HINT;
+        footer = footer.child(div().flex_1()).child(cancel).child(apply);
+        if self.area == Area::Unstaged {
+            let stash = button(
+                "stash-lines",
+                if self.reviewing_stash {
+                    messages::STASH_SELECTION
+                } else {
+                    messages::STASH_LINES
+                },
+                count > 0,
+                cx,
+            )
+            .when(count > 0, |b| Self::control(b, Control::Stash, cx));
+            #[cfg(not(feature = "production"))]
+            let stash = super::super::flows::measure(stash, super::super::flows::STASH_LINES);
+            footer = footer.child(stash);
+        }
+        let guide = if self.reviewing_stash {
+            messages::stash_summary(&self.change.path, Some(count), false)
+        } else {
+            review_text::SELECT_CHANGES_HINT.to_owned()
+        };
         v_flex()
             .gap_2()
             .text_sm()
             .child(guide)
             .children(rows)
-            .child(footer.child(div().flex_1()).child(cancel).child(apply))
+            .child(footer)
     }
 }

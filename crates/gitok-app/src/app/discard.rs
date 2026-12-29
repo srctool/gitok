@@ -8,6 +8,42 @@ use super::{Gitok, dialog::Question, queue::Action};
 use crate::platform::trash;
 
 impl Gitok {
+    pub(super) fn confirm_stash(
+        &mut self,
+        change: &Change,
+        hunk: Option<Hunk>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(repo) = self.navigation.repo().cloned() else {
+            return;
+        };
+        if !self
+            .selected_repo()
+            .and_then(|r| r.status())
+            .is_some_and(|s| s.unstaged.contains(change))
+        {
+            return;
+        }
+        use crate::i18n::changes as text;
+        let question = Question {
+            title: text::STASH_SELECTION.into(),
+            description: text::stash_summary(
+                &change.path,
+                hunk.as_ref().map(Hunk::selected_count),
+                change.is_created(),
+            ),
+            button: text::STASH_SELECTION,
+        };
+        self.confirm(
+            question,
+            repo,
+            Action::StashSelection(change.clone(), hunk),
+            window,
+            cx,
+        );
+    }
+
     /// Buang perubahan satu file.
     pub(super) fn discard_file(
         &mut self,

@@ -392,3 +392,114 @@ fn a_repository_without_commits_cannot_stash() {
     message(stash(temp.path(), ""));
     assert_eq!(read(temp.path(), "a.txt"), "new\n");
 }
+
+struct TestTrash;
+impl gitok_core::Trash for TestTrash {
+    fn name(&self) -> &str {
+        "Test Trash"
+    }
+    fn check(&self, _: &Path) -> Result<(), String> {
+        Ok(())
+    }
+    fn put(&self, path: &Path) -> Result<(), String> {
+        fs::rename(path, path.with_extension("trashed")).map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn selective_file_preserves_staging_and_other_files() {
+    let dir = repository(&[("a", b"old\n"), ("b", b"old\n")]);
+    let repo = dir.path();
+    write(repo, "a", "staged\n");
+    write(repo, "b", "unrelated\n");
+    git(repo, &["add", "a", "b"]);
+    write(repo, "a", "work\n");
+    write(repo, "b", "other work\n");
+    let staged = git(repo, &["write-tree"]);
+    let change = status(repo)
+        .unstaged
+        .into_iter()
+        .find(|c| c.path == Path::new("a"))
+        .unwrap();
+    gitok_core::stash_selection(repo, &change, None, &TestTrash).unwrap();
+    assert_eq!(read(repo, "a"), "staged\n");
+    assert_eq!(read(repo, "b"), "other work\n");
+    assert_eq!(git(repo, &["write-tree"]), staged);
+    assert_eq!(git(repo, &["stash", "show", "--name-only"]), "a");
+    assert_eq!(pop_stash(repo, &only(repo)).unwrap(), Restored::Done);
+    assert_eq!(read(repo, "a"), "work\n");
+    assert_eq!(read(repo, "b"), "other work\n");
+    assert_eq!(git(repo, &["write-tree"]), staged);
+}
+
+#[test]
+fn selective_new_file_uses_the_untracked_parent_and_rejects_stale_input() {
+    let dir = repository(&[("base", b"old")]);
+    let repo = dir.path();
+    let path = "new [1].txt";
+    write(repo, path, "new");
+    let change = status(repo).unstaged.remove(0);
+    write(repo, path, "newer");
+    assert!(gitok_core::stash_selection(repo, &change, None, &TestTrash).is_err());
+    assert!(stashes(repo).unwrap().is_empty());
+    let change = status(repo).unstaged.remove(0);
+    gitok_core::stash_selection(repo, &change, None, &TestTrash).unwrap();
+    assert!(!repo.join(path).exists());
+    let saved = only(repo);
+    assert_eq!(
+        stash_details(repo, &saved).unwrap().changes[0].kind,
+        ChangeKind::Untracked
+    );
+    pop_stash(repo, &saved).unwrap();
+    assert_eq!(read(repo, path), "newer");
+}
+
+#[test]
+fn selective_lines_leave_the_remaining_working_tree_and_index_intact() {
+    use gitok_core::{Area, diff, hunks, stash_selection};
+    let dir = repository(&[("a", b"one\ntwo\nthree\n")]);
+    let repo = dir.path();
+    write(repo, "a", "staged\ntwo\nthree\n");
+    git(repo, &["add", "a"]);
+    write(repo, "a", "staged\nsecond\nthird\n");
+    let change = status(repo).unstaged.remove(0);
+    let Diff::Patch(patch) = diff(repo, Area::Unstaged, &change).unwrap() else {
+        panic!()
+    };
+    let hunk = hunks(Area::Unstaged, &change, &patch).remove(0);
+    let lines = hunk.select_lines(vec![true, false, true, false]).unwrap();
+    stash_selection(repo, &change, Some(&lines), &TestTrash).unwrap();
+    assert_eq!(read(repo, "a"), "staged\ntwo\nthird\n");
+    assert_eq!(git(repo, &["show", ":a"]), "staged\ntwo\nthree");
+    let patch = git(repo, &["stash", "show", "-p", "-U0"]);
+    assert!(patch.contains("+second") && !patch.contains("+third"));
+    assert!(stash_selection(repo, &change, Some(&hunk), &TestTrash).is_err());
+    assert_eq!(stashes(repo).unwrap().len(), 1);
+    let saved = only(repo);
+    write(repo, "a", "different\n");
+    assert!(apply_stash(repo, &saved).is_err());
+    assert_eq!(read(repo, "a"), "different\n");
+    write(repo, "a", "staged\ntwo\nthird\n");
+    assert_eq!(pop_stash(repo, &saved).unwrap(), Restored::Done);
+    assert_eq!(read(repo, "a"), "staged\nsecond\nthird\n");
+    assert_eq!(git(repo, &["show", ":a"]), "staged\ntwo\nthree");
+}
+
+#[test]
+fn selective_hunk_can_be_restored_without_touching_the_next_one() {
+    use gitok_core::{Area, diff, hunks, stash_selection};
+    let dir = repository(&[("a", b"a\n1\n2\n3\n4\n5\n6\n7\n8\nz\n")]);
+    let repo = dir.path();
+    let edited = "first\n1\n2\n3\n4\n5\n6\n7\n8\nlast\n";
+    write(repo, "a", edited);
+    let change = status(repo).unstaged.remove(0);
+    let Diff::Patch(patch) = diff(repo, Area::Unstaged, &change).unwrap() else {
+        panic!()
+    };
+    let hunk = hunks(Area::Unstaged, &change, &patch).remove(0);
+    stash_selection(repo, &change, Some(&hunk), &TestTrash).unwrap();
+    assert_eq!(read(repo, "a"), "a\n1\n2\n3\n4\n5\n6\n7\n8\nlast\n");
+    pop_stash(repo, &only(repo)).unwrap();
+    assert_eq!(read(repo, "a"), edited);
+    assert!(status(repo).staged.is_empty());
+}

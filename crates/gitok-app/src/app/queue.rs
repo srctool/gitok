@@ -107,6 +107,7 @@ pub(super) enum Action {
     RemoveWorktree(PathBuf),
     /// Pesannya boleh kosong.
     Stash(String),
+    StashSelection(Change, Option<Hunk>),
     ApplyStash(Stash),
     PopStash(Stash),
     DropStash(Stash),
@@ -326,7 +327,9 @@ impl Action {
             | Self::DeleteBranch(_)
             | Self::Merge { .. } => Kind::Checkout,
             Self::Initialize(_) => Kind::Initialize,
-            Self::Stash(_) | Self::ApplyStash(_) | Self::PopStash(_) => Kind::Stash,
+            Self::StashSelection(..) | Self::Stash(_) | Self::ApplyStash(_) | Self::PopStash(_) => {
+                Kind::Stash
+            }
             Self::DropStash(_) => Kind::DropStash,
             Self::Pull { .. } => Kind::Pull,
             Self::Fetch => Kind::Fetch,
@@ -436,6 +439,9 @@ impl Action {
             Self::AddWorktree { path, branch } => gitok_core::add_worktree(repo, path, branch),
             Self::RemoveWorktree(path) => gitok_core::remove_worktree(repo, path),
             Self::Stash(message) => gitok_core::stash(repo, message),
+            Self::StashSelection(change, hunk) => {
+                gitok_core::stash_selection(repo, change, hunk.as_ref(), &SystemTrash)
+            }
             Self::ApplyStash(stash) => {
                 return gitok_core::apply_stash(repo, stash).map(Outcome::from);
             }
@@ -491,7 +497,7 @@ impl Action {
             Self::UpdateSubmodule { .. } => text::UPDATING_SUBMODULE,
             Self::AddWorktree { .. } => text::CREATING_WORKTREE,
             Self::RemoveWorktree(_) => text::REMOVING_WORKTREE,
-            Self::Stash(_) => text::STASHING_CHANGES,
+            Self::Stash(_) | Self::StashSelection(..) => text::STASHING_CHANGES,
             Self::ApplyStash(_) | Self::PopStash(_) => text::BRINGING_CHANGES_BACK,
             Self::DropStash(_) => text::DELETING_STASH,
             Self::AddRemote { .. } => text::ADDING_REMOTE,
@@ -536,7 +542,7 @@ impl Action {
             Self::UpdateSubmodule { .. } => key::UPDATE_SUBMODULE,
             Self::AddWorktree { .. } => key::ADD_WORKTREE,
             Self::RemoveWorktree(_) => key::REMOVE_WORKTREE,
-            Self::Stash(_) => key::STASH,
+            Self::Stash(_) | Self::StashSelection(..) => key::STASH,
             Self::ApplyStash(_) => key::APPLY_STASH,
             Self::PopStash(_) => key::POP_STASH,
             Self::DropStash(_) => key::DROP_STASH,
@@ -699,7 +705,9 @@ impl Job {
             (Action::Merge { source, .. }, Outcome::Merge(Merged::Unchanged)) => {
                 success::already_merged(&source.name)
             }
-            (Action::Stash(_), Outcome::Done) => success::STASHED_CHANGES.into(),
+            (Action::Stash(_) | Action::StashSelection(..), Outcome::Done) => {
+                success::STASHED_CHANGES.into()
+            }
             (Action::ApplyStash(_) | Action::PopStash(_), Outcome::Done) => {
                 success::APPLIED_STASH.into()
             }

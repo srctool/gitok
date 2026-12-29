@@ -217,6 +217,23 @@ impl Target {
                     move |app, _, cx| app.open_file(origin.clone(), target.clone(), cx),
                 ));
                 if let Source::Area(area) = source {
+                    if *area == Area::Unstaged
+                        && change.can_discard()
+                        && matches!(
+                            change.kind,
+                            gitok_core::ChangeKind::Untracked
+                                | gitok_core::ChangeKind::Modified
+                                | gitok_core::ChangeKind::Deleted
+                        )
+                    {
+                        let target = change.clone();
+                        menu = menu.item(item(
+                            &owner,
+                            cx,
+                            crate::i18n::changes::STASH_FILE,
+                            move |app, window, cx| app.confirm_stash(&target, None, window, cx),
+                        ));
+                    }
                     let (area, target) = (*area, change.clone());
                     let label = match area {
                         Area::Staged => crate::i18n::navigation::UNSTAGE,

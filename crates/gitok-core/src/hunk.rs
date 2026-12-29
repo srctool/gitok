@@ -44,6 +44,32 @@ impl Hunk {
         })
     }
 
+    pub fn selected_count(&self) -> usize {
+        self.selection.as_ref().map_or_else(
+            || {
+                self.text
+                    .lines()
+                    .filter(|l| l.starts_with(['+', '-']))
+                    .count()
+            },
+            |s| s.iter().filter(|v| **v).count(),
+        )
+    }
+
+    pub(crate) fn reverse_patch(&self, repo: &Path, change: &Change) -> Result<Vec<u8>, GitError> {
+        let stale = || GitError::Failed("The selected diff changed. Review it again.".into());
+        let patch = diff::raw(repo, Area::Unstaged, change)?.ok_or_else(stale)?;
+        if patch != self.patch.as_bytes() {
+            return Err(stale());
+        }
+        if let Some(selected) = &self.selection
+            && selected.contains(&false)
+        {
+            return line_patch(&patch, self, selected, true);
+        }
+        isolate(&patch, self, true).ok_or_else(stale)
+    }
+
     /// Baris terakhirnya dihapus, jadi hanya ada di sisi lama.
     pub fn ends_with_deletion(&self) -> bool {
         self.text
@@ -110,7 +136,7 @@ fn apply(
             )));
         }
         if selected.contains(&false) {
-            return apply_lines(repo, &patch, hunk, selected, reverse, mode);
+            return write_patch(repo, mode, line_patch(&patch, hunk, selected, reverse)?);
         }
     }
     let patch = isolate(&patch, hunk, reverse).ok_or_else(|| {
@@ -138,14 +164,12 @@ fn write_patch(repo: &Path, mode: &[&str], patch: Vec<u8>) -> Result<(), GitErro
 // Rakit ulang isi index untuk tiap blok penggantian. Pasangkan baris lama
 // dan baru menurut posisi agar memilih pasangan pertama tidak memindahkannya
 // ke bawah baris lama kedua. Pertahankan CR dan penanda tanpa LF terakhir.
-fn apply_lines(
-    repo: &Path,
+fn line_patch(
     patch: &[u8],
     hunk: &Hunk,
     selected: &[bool],
     reverse: bool,
-    mode: &[&str],
-) -> Result<(), GitError> {
+) -> Result<Vec<u8>, GitError> {
     let invalid = || {
         GitError::Failed(
             "These lines cannot be separated safely. Select both sides of the final line and retry."
@@ -229,8 +253,7 @@ fn apply_lines(
     } else {
         partial.new.count = count;
     }
-    let patch = encode(header, &partial, reverse).ok_or_else(invalid)?;
-    write_patch(repo, mode, patch)
+    encode(header, &partial, reverse).ok_or_else(invalid)
 }
 
 struct Part<'a> {

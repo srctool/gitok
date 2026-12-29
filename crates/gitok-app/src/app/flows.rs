@@ -303,7 +303,8 @@ pub(super) const SWITCH_LOCAL: usize = 21;
 pub(super) const SYNC: usize = 22;
 pub(super) const DIAGNOSTICS: usize = 23;
 pub(super) const FIRST_TAB: usize = 24;
-const CONTROL_COUNT: usize = FIRST_TAB + Page::ALL.len();
+pub(super) const STASH_LINES: usize = FIRST_TAB + Page::ALL.len();
+const CONTROL_COUNT: usize = STASH_LINES + 1;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {
@@ -864,6 +865,33 @@ async fn select_lines(flow: &mut Flow<'_>, repos: &Repos) {
         }
         flow.with(|this, _, cx| this.close_file(cx));
     }
+    let change = flow.status(&repo).unstaged[0].clone();
+    flow.with(|app, _, cx| app.open_file(Source::Area(Area::Unstaged), change, cx));
+    flow.until("remaining lines", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| !f.parts.is_empty())
+    })
+    .await;
+    flow.click_lines().await;
+    flow.pause(Duration::from_millis(350)).await;
+    flow.click_control(FIRST_LINE);
+    flow.click_control(STASH_LINES);
+    flow.pause(PAUSE).await;
+    flow.click_control(STASH_LINES);
+    flow.pause(PAUSE).await;
+    flow.idle().await;
+    let contents = fs::read_to_string(repo.join("lines.txt")).unwrap();
+    let index = git(&repo, &["show", ":lines.txt"]);
+    let count = gitok_core::stashes(&repo).unwrap().len();
+    let problem = flow.error();
+    flow.check(
+        "stash selected line keeps the other edits and original staging",
+        contents == "start\nsecond\nthird\nend\n" && index == "start\nthird\nend" && count == 1,
+        format_args!("{contents:?}, index {index:?}, stashes {count} {problem}"),
+    );
     flow.open_project(&repos.root).await;
 }
 

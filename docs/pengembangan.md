@@ -385,3 +385,9 @@ Pilih **Refs** untuk menyebut issue atau PR. **Fixes**, **Closes**, dan **Resolv
 Di detail issue, pilih **Create branch from issue**, repo tujuan yang terbuka, dan branch asal. Sunting nama lalu pilih **Create and switch locally**. Gitok tidak melakukan push. **Guided message** menawarkan referensi lengkap seperti `Refs: org/upstream#123` walaupun branch dibuat di fork. Pemetaan disimpan di pengaturan lokal per path repo dan nama branch. Penggantian nama dan penghapusan melalui Gitok memperbarui pemetaan. Bila branch dihapus lalu dibuat lagi di luar Gitok, periksa kembali saran sebelum menggunakannya.
 
 Tes `GITOK_CHECK_GUIDE=1` mencakup dua repo dengan nomor issue sama. Uji Git terpisah dapat dijalankan dengan `cargo test --locked -p gitok-core --test branches issue_branch`.
+
+### Selective Stash
+
+Di Changes, buka menu konteks file yang belum di-stage lalu pilih **Stash unstaged file**. Untuk sebagian isi file, buka menu konteks hunk dan pilih **Stash this hunk**, atau pilih baris lewat **Lines → Stash lines**. Tinjau pilihan kemudian tekan **Stash selection**. Perubahan yang sudah di-stage tetap di index. File baru disimpan di stash sebelum dipindah ke tempat sampah sistem.
+
+Gitok menggunakan index sementara dan menyimpan stash lokal sebelum mengubah folder kerja. Untuk seleksi parsial, commit dasar dapat memuat sisa isi file yang tidak dipilih. Diff stash hanya menunjukkan pilihan. Bila baris lain di file masih berubah, Gitok hanya memulihkan langsung jika isi file cocok dengan dasar seleksi. Jalankan `cargo test --locked -p gitok-core --test stashes` dan `GITOK_CHECK_LINES=1 cargo test --locked -p gitok-app --test flows -- run`.

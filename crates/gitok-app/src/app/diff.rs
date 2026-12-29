@@ -604,6 +604,7 @@ pub(super) enum PartAction {
     /// Pindahkan ke sisi lain area stage.
     Toggle,
     Lines,
+    Stash,
     Discard,
 }
 
@@ -631,6 +632,10 @@ impl Gitok {
         let action = match (action, area) {
             (PartAction::Lines, _) => {
                 lines::open(self, ix, window, cx);
+                return;
+            }
+            (PartAction::Stash, _) => {
+                self.confirm_stash(&change, Some(hunk), window, cx);
                 return;
             }
             (PartAction::Discard, _) => {
@@ -754,6 +759,7 @@ impl Gitok {
                             .item(action(review_text::SELECT_LINES, PartAction::Lines));
                         if can_discard {
                             menu = menu
+                                .item(action(crate::i18n::changes::STASH_HUNK, PartAction::Stash))
                                 .item(action(review_text::DISCARD_THIS_PART, PartAction::Discard));
                         }
                         menu.item(super::context_menu::copy(

@@ -61,9 +61,10 @@ impl Gitok {
                 Action::Stage(files) | Action::Unstage(files) | Action::Discard(files) => {
                     files.iter().any(|c| c.path == file.change.path)
                 }
-                Action::StageHunk(c, _) | Action::UnstageHunk(c, _) | Action::DiscardHunk(c, _) => {
-                    c.path == file.change.path
-                }
+                Action::StageHunk(c, _)
+                | Action::UnstageHunk(c, _)
+                | Action::DiscardHunk(c, _)
+                | Action::StashSelection(c, _) => c.path == file.change.path,
                 _ => false,
             }
         {

@@ -108,6 +108,11 @@ pub fn apply_stash(repo: &Path, stash: &Stash) -> Result<Restored, GitError> {
     ongoing::refuse(repo)?;
     let blocking = blocking(repo, stash)?;
     if !blocking.is_empty() {
+        // A partial selection can leave other lines in the same file. Only
+        // apply the patch if the whole file still matches the selection base.
+        if crate::selective::restore_remaining(repo, stash)? {
+            return Ok(Restored::Done);
+        }
         return Err(GitError::Failed(format!(
             "Nothing was changed, because this stash would overwrite what you have in {}. Stash \
              or move that first.",

@@ -193,6 +193,29 @@ pub(crate) fn image_dimensions(label: &str, width: u32, height: u32) -> String {
     )
 }
 
+pub(crate) const IN_STASH: &str = "In stash";
+pub(crate) const STASH_FILE: &str = "Stash unstaged file";
+pub(crate) const STASH_HUNK: &str = "Stash this hunk";
+pub(crate) const STASH_LINES: &str = "Stash lines";
+pub(crate) const STASH_SELECTION: &str = "Stash selection";
+pub(crate) fn stash_summary(path: &Path, count: Option<usize>, new: bool) -> String {
+    let what = match count {
+        Some(1) => "1 selected line".to_owned(),
+        Some(n) => format!("{n} selected lines"),
+        None if new => "The new file".to_owned(),
+        None => "All unstaged changes".to_owned(),
+    };
+    let extra = if new {
+        " The original file goes to the system trash after the stash is saved."
+    } else {
+        ""
+    };
+    format!(
+        "{what} in {} will move to a local stash. Other edits stay in the working tree. Staged changes stay staged.{extra}",
+        path.display()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

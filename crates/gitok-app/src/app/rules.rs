@@ -171,7 +171,7 @@ pub(super) fn incomplete(
             };
             found.and_then(kept)
         }
-        Action::Stash(_) => first([
+        Action::Stash(_) | Action::StashSelection(..) => first([
             (!has_commits, STASH_NEEDS_COMMIT),
             (stashable(status) == 0, NOTHING_TO_STASH),
         ]),

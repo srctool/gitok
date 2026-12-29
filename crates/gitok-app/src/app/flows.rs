@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_PULL_WORKTREE").is_some() {
+            pull_worktree(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_WORKSPACE_BRANCH").is_some() {
             workspace_branches(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -237,6 +241,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         editing_history(&mut flow, &repos).await;
         cleanup_branches(&mut flow, &repos).await;
         workspace_branches(&mut flow, &repos).await;
+        pull_worktree(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -8571,6 +8576,58 @@ async fn workspace_branches(flow: &mut Flow<'_>, repos: &Repos) {
             n,
         );
     }
+    flow.with_window(|w, cx| w.close_dialog(cx));
+    flow.open_project(&repos.root).await;
+}
+
+async fn pull_worktree(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("pr-review");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "file", "base");
+    git(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://github.com/org/project.git",
+        ],
+    );
+    let remote = gitok_core::remotes(&repo).unwrap().remove(0);
+    flow.open_project(&repo).await;
+    let panel = flow.with(|app, w, cx| {
+        app.settings.set_github_source(&repo, &remote).unwrap();
+        app.hosting_panel(
+            &remote,
+            std::sync::Arc::new(super::hosting::fixture::Fixture),
+            gitok_core::Cancel::default(),
+            true,
+            w,
+            cx,
+        )
+        .unwrap()
+    });
+    for step in 0..=2 {
+        let start = Instant::now();
+        while !flow.with_window(|_, cx| panel.read(cx).loaded()) && start.elapsed() < PATIENCE {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        flow.with_window(|_, cx| {
+            panel.update(cx, |p, cx| match step {
+                0 => assert!(p.check_step(2, cx)),
+                1 => p.review_pull(cx),
+                _ => {}
+            })
+        });
+    }
+    let ready = flow.with_window(|_, cx| panel.read(cx).pull_reviewed());
+    flow.check(
+        "fork PR preview leaves the active branch and folder untouched",
+        ready && git(&repo, &["branch", "--show-current"]) == "main",
+        ready,
+    );
     flow.with_window(|w, cx| w.close_dialog(cx));
     flow.open_project(&repos.root).await;
 }

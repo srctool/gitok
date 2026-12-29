@@ -109,6 +109,14 @@ pub(super) fn reserve(job: &Job) -> Result<Locks, GitError> {
         Action::UpdateSubmodule { parent, .. } if parent != &job.repo => {
             &[job.repo.clone(), parent.clone()]
         }
+        Action::PullWorktree(plan) => {
+            let mut locks = Locks::acquire(
+                std::slice::from_ref(&job.repo),
+                &["trees", "remote", "fetch"],
+            )?;
+            locks.take(&directory()?, plan.path(), ALL)?;
+            return Ok(locks);
+        }
         Action::RemoveWorktree(path) | Action::AddWorktree { path, .. } if path != &job.repo => {
             let mut locks = Locks::acquire(std::slice::from_ref(&job.repo), lanes(Kind::Worktree))?;
             locks.take(&directory()?, path, ALL)?;

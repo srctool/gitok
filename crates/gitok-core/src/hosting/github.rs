@@ -368,6 +368,11 @@ fn change(v: &Value) -> Result<ChangeRequest, Error> {
         title: string(&v["title"])?,
         author: login(v),
         source: string(&v["headRefName"])?,
+        head_repository: v
+            .pointer("/headRepository/nameWithOwner")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        head_oid: v["headRefOid"].as_str().map(str::to_owned),
         target: string(&v["baseRefName"])?,
         draft: v["isDraft"].as_bool().ok_or(Error::InvalidResponse)?,
         review: v["reviewDecision"].as_str().map(str::to_owned),
@@ -432,7 +437,7 @@ impl HostingProvider for GitHubProvider {
 
     fn changes(&self, after: Option<&str>) -> Result<Page<ChangeRequest>, Error> {
         let fields = "pullRequests(first:25,after:$after,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
-            pageInfo{hasNextPage endCursor} nodes{number title author{login} headRefName baseRefName isDraft reviewDecision
+            pageInfo{hasNextPage endCursor} nodes{number title author{login} headRefName headRefOid headRepository{nameWithOwner} baseRefName isDraft reviewDecision
             reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}}
             commits(last:1){nodes{commit{statusCheckRollup{state}}}}}
         }";
@@ -612,8 +617,10 @@ mod tests {
 
     #[test]
     fn approval_and_checks_do_not_determine_queue_membership() {
-        let item = json!({"number":4,"title":"Fix","isDraft":false,"headRefName":"work","baseRefName":"main","reviewDecision":"APPROVED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"PENDING"}}}]},"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ada"}}]}});
+        let item = json!({"number":4,"title":"Fix","isDraft":false,"headRefName":"work","headRepository":{"nameWithOwner":"fork/app"},"headRefOid":"abc","baseRefName":"main","reviewDecision":"APPROVED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"PENDING"}}}]},"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ada"}}]}});
         let pr = change(&item).unwrap();
+        assert_eq!(pr.head_repository.as_deref(), Some("fork/app"));
+        assert_eq!(pr.head_oid.as_deref(), Some("abc"));
         assert_eq!(pr.review.as_deref(), Some("APPROVED"));
         assert_eq!(pr.checks.as_deref(), Some("PENDING"));
         assert_eq!(pr.requested, ["ada"]);

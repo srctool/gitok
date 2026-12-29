@@ -67,6 +67,8 @@ pub struct ChangeRequest {
     pub title: String,
     pub author: String,
     pub source: String,
+    pub head_repository: Option<String>,
+    pub head_oid: Option<String>,
     pub target: String,
     pub draft: bool,
     pub review: Option<String>,

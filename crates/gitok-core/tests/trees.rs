@@ -534,3 +534,51 @@ fn switch_reviews_staged_and_new_files_but_keeps_unrelated_edits() {
     );
     assert_eq!(git(&repo, &["stash", "list"]), "");
 }
+
+#[test]
+fn pull_worktree_pins_a_fork_revision_and_protects_local_edits() {
+    use gitok_core::{Cancel, PullWorktree, remotes};
+    let server = Remotes::new(&["base", "fork"]);
+    let (fork, repo) = server.pair("base");
+    git(&fork, &["remote", "add", "mine", &server.url("fork")]);
+    let remote = remotes(&repo).unwrap().remove(0);
+    let original = head(&repo);
+    let publish = || {
+        git(&fork, &["push", "mine", "HEAD:refs/heads/contribution"]);
+        git(&fork, &["push", "origin", "HEAD:refs/pull/42/head"]);
+    };
+    save(&fork, "pr", "first");
+    publish();
+    let plan = PullWorktree::review(&repo, &repo, &remote, 42, &head(&fork)).unwrap();
+    save(&fork, "pr", "second");
+    publish();
+    let cancel = Cancel::default();
+    assert!(
+        plan.create(&repo, &cancel)
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+    assert!(!plan.path().exists());
+    let next = PullWorktree::review(&repo, &repo, &remote, 42, &head(&fork)).unwrap();
+    next.create(&repo, &cancel).unwrap();
+    assert_eq!(head(&repo), original);
+    assert_eq!(head(next.path()), head(&fork));
+    fs::write(next.path().join("pr"), "mine").unwrap();
+    assert!(remove_worktree(&repo, next.path()).is_err());
+    assert_eq!(fs::read(next.path().join("pr")).unwrap(), b"mine");
+    git(next.path(), &["restore", "pr"]);
+    remove_worktree(&repo, next.path()).unwrap();
+    next.create(&repo, &cancel).unwrap();
+    assert_eq!(head(next.path()), head(&fork));
+    assert_eq!(remotes(&repo).unwrap(), vec![remote.clone()]);
+    remove_worktree(&repo, next.path()).unwrap();
+    git(&repo, &["remote", "set-url", "origin", &server.url("fork")]);
+    assert!(
+        next.create(&repo, &cancel)
+            .unwrap_err()
+            .to_string()
+            .contains("address")
+    );
+    assert!(!next.path().exists());
+}

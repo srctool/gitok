@@ -293,3 +293,137 @@ pub fn outermost(repo: &Path) -> PathBuf {
     }
     project
 }
+
+/// A pull request belongs to the base repository, including when its
+/// contributor uses a fork. Only the configured base remote is contacted.
+#[derive(Clone, Debug)]
+pub struct PullWorktree {
+    root: PathBuf,
+    repo: PathBuf,
+    remote: crate::RemoteEntry,
+    number: u64,
+    oid: String,
+    path: PathBuf,
+    branch: String,
+}
+
+impl PullWorktree {
+    pub fn review(
+        root: &Path,
+        repo: &Path,
+        remote: &crate::RemoteEntry,
+        number: u64,
+        oid: &str,
+    ) -> Result<Self, GitError> {
+        if number == 0
+            || !matches!(oid.len(), 40 | 64)
+            || !oid.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(GitError::Failed("Invalid pull request revision.".into()));
+        }
+        if crate::repository_root(repo)? != repo {
+            return Err(GitError::Failed(
+                "Refresh the repository before continuing.".into(),
+            ));
+        }
+        crate::remote::verify_remote(repo, remote)?;
+        let branch = format!("review/pr-{number}-{}", &oid[..12]);
+        let path = worktrees(root, repo)?.path_for(&branch);
+        if path.symlink_metadata().is_ok() {
+            return Err(GitError::Failed(format!(
+                "Folder already exists. Check Worktrees before continuing. {}",
+                path.display()
+            )));
+        }
+        Ok(Self {
+            root: root.to_owned(),
+            repo: repo.to_owned(),
+            remote: remote.clone(),
+            number,
+            oid: oid.to_owned(),
+            path,
+            branch,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+
+    pub fn create(&self, repo: &Path, cancel: &crate::Cancel) -> Result<(), GitError> {
+        if self.repo != repo
+            || Self::review(&self.root, repo, &self.remote, self.number, &self.oid)?.path
+                != self.path
+        {
+            return Err(GitError::Failed(
+                "The worktree destination changed. Review it again.".into(),
+            ));
+        }
+        let source = format!("refs/pull/{}/head", self.number);
+        // An explicit refmap keeps a fetch from updating tracking branches.
+        // Compare the fetched ref, even if the old commit is already local.
+        let target = format!("refs/gitok/pulls/{}/{}", self.remote.name, self.number);
+        git::write_until(
+            repo,
+            [
+                "fetch",
+                "--no-prune",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--no-write-fetch-head",
+                "--refmap=",
+                "--",
+                &self.remote.name,
+                &format!("+{source}:{target}"),
+            ],
+            vec![],
+            cancel,
+            "Pull request fetch cancelled.",
+        )?;
+        let actual = git::read(
+            repo,
+            ["rev-parse", "--verify", &format!("{target}^{{commit}}")],
+        )?;
+        if actual.trim_ascii() != self.oid.as_bytes() {
+            return Err(GitError::Failed(
+                "The pull request changed. Refresh and review the new revision.".into(),
+            ));
+        }
+        let local = format!("refs/heads/{}", self.branch);
+        let existing = git::read(
+            repo,
+            ["for-each-ref", "--format=%(refname) %(objectname)", &local],
+        )?;
+        let mut args: Vec<&std::ffi::OsStr> =
+            vec!["worktree".as_ref(), "add".as_ref(), "--quiet".as_ref()];
+        if existing.is_empty() {
+            args.extend([
+                "--no-track".as_ref(),
+                "-b".as_ref(),
+                self.branch.as_ref(),
+                "--".as_ref(),
+                self.path.as_os_str(),
+                self.oid.as_ref(),
+            ]);
+        } else if existing.trim_ascii() == format!("{local} {}", self.oid).as_bytes() {
+            args.extend(["--".as_ref(), self.path.as_os_str(), self.branch.as_ref()]);
+        } else {
+            return Err(GitError::Failed(
+                "The review branch has changed. Keep its commits and choose a different revision."
+                    .into(),
+            ));
+        }
+        git::write(repo, args, vec![])?;
+        let head = git::read(&self.path, ["rev-parse", "--verify", "HEAD"])?;
+        if head.trim_ascii() != self.oid.as_bytes() {
+            return Err(GitError::Failed(
+                "Worktree HEAD changed during checkout. Review it in Worktrees before opening."
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+}

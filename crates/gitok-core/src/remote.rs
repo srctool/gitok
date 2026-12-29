@@ -166,7 +166,7 @@ fn check_name(repo: &Path, name: &str) -> Result<(), GitError> {
     )))
 }
 
-fn verify_remote(repo: &Path, expected: &RemoteEntry) -> Result<(), GitError> {
+pub(crate) fn verify_remote(repo: &Path, expected: &RemoteEntry) -> Result<(), GitError> {
     let name = &expected.name;
     let current = remotes(repo)?
         .into_iter()

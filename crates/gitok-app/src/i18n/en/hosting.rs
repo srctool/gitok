@@ -63,6 +63,16 @@ pub(crate) fn branch_link(slug: &str, n: u64) -> String {
     format!("Suggested commit footer · Refs: {slug}#{n}")
 }
 
+pub(crate) const REVIEW_WORKTREE: &str = "Review in worktree";
+pub(crate) const OPEN_WORKTREE: &str = "Create and open worktree";
+pub(crate) const NO_REVISION: &str = "The source repository or revision is unavailable.";
+pub(crate) fn worktree_source(repo: &str, branch: &str, oid: &str) -> String {
+    format!("{repo} · {branch}\n{oid}")
+}
+pub(crate) fn worktree_target(branch: &str, path: &std::path::Path) -> String {
+    format!("Local branch {branch}\n{}", path.display())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

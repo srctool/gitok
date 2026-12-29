@@ -597,6 +597,7 @@ impl Gitok {
             // Kotak nama dan daftar stash hanya milik repo yang terlihat.
             _ if self.navigation.repo().is_none_or(|shown| shown != repo) => {}
             Action::CreateBranch(name) => clear(&self.branch_name, name, window, cx),
+            Action::PullWorktree(plan) => self.open_worktree(plan.path().to_owned(), window, cx),
             Action::AddWorktree { branch, .. } => clear(&self.worktree_name, branch, window, cx),
             Action::Stash(message) => clear(&self.stash_message, message, window, cx),
             Action::AddRemote { name, url }

@@ -2,6 +2,7 @@
 #[cfg(not(feature = "production"))]
 pub(super) mod fixture;
 mod issue_branch;
+mod pull_worktree;
 use super::{Gitok, listing::Listing};
 use crate::i18n::operations as operations_text;
 use crate::i18n::{controls, hosting as messages};
@@ -126,6 +127,7 @@ enum Request {
 }
 
 pub(super) struct Panel {
+    pull: Option<Result<Arc<gitok_core::PullWorktree>, String>>,
     plan: Option<issue_branch::Plan>,
     slug: String,
     provider: Arc<dyn HostingProvider>,
@@ -239,6 +241,7 @@ impl Gitok {
             })
             .detach();
             Panel {
+                pull: None,
                 plan: None,
                 slug: slug.clone(),
                 provider,
@@ -290,6 +293,7 @@ pub(super) fn current(app: &Gitok, repo: &Path, source: &(String, String)) -> bo
 
 impl Panel {
     fn clear(&mut self) {
+        self.pull = None;
         self.plan = None;
         self.generation += 1;
         self.list_epoch += 1;
@@ -447,6 +451,7 @@ impl Render for Panel {
                             cx.listener(|view, _, _, cx| {
                                 view.generation += 1;
                                 view.task = None;
+                                view.pull = None;
                                 view.plan = None;
                                 view.detail = None;
                                 view.thread = None;
@@ -481,6 +486,9 @@ impl Render for Panel {
                         cx.listener(|panel, _, window, cx| panel.begin_branch(window, cx)),
                     ),
                 );
+            }
+            if self.tab == Tab::Changes && !self.stale {
+                body = body.child(self.pull_form(*n, cx));
             }
             if *is_diff {
                 if let Some(diff) = &self.diff {

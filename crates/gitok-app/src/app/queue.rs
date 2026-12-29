@@ -109,6 +109,7 @@ pub(super) enum Action {
         parent: PathBuf,
         path: PathBuf,
     },
+    PullWorktree(Arc<gitok_core::PullWorktree>),
     AddWorktree {
         path: PathBuf,
         branch: String,
@@ -346,7 +347,9 @@ impl Action {
             Self::Fetch => Kind::Fetch,
             Self::Push(_) => Kind::Push,
             Self::SmartSync(..) => Kind::SmartSync,
-            Self::AddWorktree { .. } | Self::RemoveWorktree(_) => Kind::Worktree,
+            Self::PullWorktree(_) | Self::AddWorktree { .. } | Self::RemoveWorktree(_) => {
+                Kind::Worktree
+            }
             Self::PushChoice(..)
             | Self::AddRemote { .. }
             | Self::SetRemoteUrl { .. }
@@ -356,7 +359,11 @@ impl Action {
 
     /// Bisa mengambil atau mengirim commit.
     pub(super) fn exchanges(&self) -> bool {
-        self.kind().uses_remote() || matches!(self, Self::UpdateSubmodule { .. } | Self::Clone(_))
+        self.kind().uses_remote()
+            || matches!(
+                self,
+                Self::PullWorktree(_) | Self::UpdateSubmodule { .. } | Self::Clone(_)
+            )
     }
 
     /// Amend dan Undo juga memerlukan status publikasi yang stabil selama
@@ -368,8 +375,10 @@ impl Action {
     /// Menghentikan yang lain bisa meninggalkan file setengah jadi.
     fn can_cancel(&self) -> bool {
         let kind = self.kind();
-        matches!(self, Self::Clone(_) | Self::Grouped(..))
-            || kind.uses_remote()
+        matches!(
+            self,
+            Self::PullWorktree(_) | Self::Clone(_) | Self::Grouped(..)
+        ) || kind.uses_remote()
             || kind == Kind::Compose
             || gitok_core::CAN_CANCEL_COMMIT && kind == Kind::Commit
     }
@@ -454,6 +463,7 @@ impl Action {
             }
             Self::Initialize(submodule) => submodule.initialize(),
             Self::UpdateSubmodule { parent, path } => gitok_core::update_submodule(parent, path),
+            Self::PullWorktree(plan) => plan.create(repo, cancel),
             Self::AddWorktree { path, branch } => gitok_core::add_worktree(repo, path, branch),
             Self::RemoveWorktree(path) => gitok_core::remove_worktree(repo, path),
             Self::Stash(message) => gitok_core::stash(repo, message),
@@ -516,7 +526,7 @@ impl Action {
             Self::Merge { .. } => text::MERGING,
             Self::Initialize(_) => text::INITIALIZING,
             Self::UpdateSubmodule { .. } => text::UPDATING_SUBMODULE,
-            Self::AddWorktree { .. } => text::CREATING_WORKTREE,
+            Self::PullWorktree(_) | Self::AddWorktree { .. } => text::CREATING_WORKTREE,
             Self::RemoveWorktree(_) => text::REMOVING_WORKTREE,
             Self::Stash(_) | Self::StashSelection(..) => text::STASHING_CHANGES,
             Self::ApplyStash(_) | Self::PopStash(_) => text::BRINGING_CHANGES_BACK,
@@ -564,7 +574,7 @@ impl Action {
             Self::Merge { .. } => key::MERGE,
             Self::Initialize(_) => key::INITIALIZE,
             Self::UpdateSubmodule { .. } => key::UPDATE_SUBMODULE,
-            Self::AddWorktree { .. } => key::ADD_WORKTREE,
+            Self::PullWorktree(_) | Self::AddWorktree { .. } => key::ADD_WORKTREE,
             Self::RemoveWorktree(_) => key::REMOVE_WORKTREE,
             Self::Stash(_) | Self::StashSelection(..) => key::STASH,
             Self::ApplyStash(_) => key::APPLY_STASH,
@@ -742,6 +752,7 @@ impl Job {
             }
             (Action::DropStash(_), Outcome::Done) => success::DELETED_STASH.into(),
             (Action::Initialize(_), Outcome::Done) => success::INITIALIZED_SUBMODULE.into(),
+            (Action::PullWorktree(plan), Outcome::Done) => success::created_worktree(plan.branch()),
             (Action::AddWorktree { branch, .. }, Outcome::Done) => {
                 success::created_worktree(branch)
             }

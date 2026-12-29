@@ -50,6 +50,8 @@ impl HostingProvider for Fixture {
             number: 2,
             title: "Fix".into(),
             source: "feature".into(),
+            head_repository: Some("fork/project".into()),
+            head_oid: Some("a".repeat(40)),
             target: "main".into(),
             draft: false,
             author: "user".into(),
@@ -72,6 +74,15 @@ impl HostingProvider for Fixture {
 impl Panel {
     pub(in crate::app) fn invalidated(&self) -> bool {
         self.stale && self.rows.is_empty() && self.account.is_none() && self.cancel.is_requested()
+    }
+    pub(in crate::app) fn pull_reviewed(&self) -> bool {
+        self.pull.as_ref().is_some_and(|result| {
+            result.as_ref().is_ok_and(|plan| {
+                plan.branch() == "review/pr-2-aaaaaaaaaaaa" && !plan.path().exists()
+            })
+        }) && self
+            .pull_revision(2)
+            .is_some_and(|(source, _, _)| source == "fork/project")
     }
     pub(in crate::app) fn loaded(&self) -> bool {
         self.task.is_none()

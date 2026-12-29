@@ -3,8 +3,8 @@
 #[cfg(not(feature = "production"))]
 pub(super) mod fixture;
 use super::{Gitok, listing::Listing};
-use crate::i18n::controls;
 use crate::i18n::operations as operations_text;
+use crate::i18n::{controls, hosting as messages};
 use crate::{
     components::{button, choice},
     theme,
@@ -93,36 +93,16 @@ impl Item {
     }
     fn facts(&self) -> String {
         match self {
-            Self::Issue(i) => [
-                i.labels.join(", "),
-                i.assignees
-                    .iter()
-                    .map(|name| format!("@{name}"))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                i.updated.clone(),
-            ]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · "),
-            Self::Change(p) => format!(
-                "@{} · {} → {} · {}{} · CI {}",
-                p.author,
-                p.source,
-                p.target,
-                if p.draft { operations_text::DRAFT } else { "" },
-                p.review.as_deref().unwrap_or(operations_text::NO_DECISION),
-                p.checks.as_deref().unwrap_or("unknown")
+            Self::Issue(i) => messages::issue(&i.labels, &i.assignees, &i.updated),
+            Self::Change(p) => messages::pull_request(
+                &p.author,
+                &p.source,
+                &p.target,
+                p.draft,
+                p.review.as_deref(),
+                p.checks.as_deref(),
             ),
-            Self::Queue(q) => format!(
-                "{} · position {} · {}",
-                q.branch,
-                q.position
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|| "unknown".into()),
-                q.state
-            ),
+            Self::Queue(q) => messages::queue(&q.branch, q.position, &q.state),
         }
     }
 }
@@ -285,7 +265,7 @@ impl Gitok {
         let content = view.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title(format!("GitHub · {slug}"))
+                .title(messages::github(&slug))
                 .centered()
                 .width(px(710.))
                 .child(content.clone())
@@ -476,7 +456,7 @@ impl Render for Panel {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .child(format!("#{n} {title}")),
+                                .child(messages::item(*n, title)),
                         )
                         .child(
                             button(
@@ -507,7 +487,7 @@ impl Render for Panel {
                             .py_2()
                             .border_t_1()
                             .border_color(cx.theme().border)
-                            .child(div().text_color(dim).child(format!("@{}", c.author)))
+                            .child(div().text_color(dim).child(messages::account(&c.author)))
                             .child(c.body.clone())
                     }));
             }
@@ -626,7 +606,7 @@ impl Render for Panel {
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().truncate().child(format!("#{n} {title}")))
+                                .child(div().truncate().child(messages::item(n, &title)))
                                 .child(
                                     div()
                                         .text_size(theme::SMALL)
@@ -659,11 +639,7 @@ impl Render for Panel {
         }
         let mut footer = h_flex().gap_2().text_size(theme::SMALL).text_color(dim);
         if let Some(login) = &self.account {
-            footer = footer.child(format!(
-                "@{login} · {} loaded · Updated {}",
-                self.rows.len(),
-                self.updated
-            ));
+            footer = footer.child(messages::loaded(login, self.rows.len(), &self.updated));
         }
         if busy {
             footer = footer.child(controls::LOADING);

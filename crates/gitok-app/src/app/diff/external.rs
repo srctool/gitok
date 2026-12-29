@@ -1,6 +1,6 @@
 //! Berikan salinan kedua sisi diff, bukan path asli di working tree.
 use super::Gitok;
-use crate::i18n::review as review_text;
+use crate::i18n::{changes as messages, review as review_text};
 use crate::settings::DiffTool;
 use gitok_core::FileContent;
 use gpui_kit::{AppContext as _, Context};
@@ -38,12 +38,7 @@ impl Gitok {
                 command.arg("--diff");
             }
             command.args(paths);
-            gitok_core::launch(command).map_err(|err| {
-                format!(
-                    "Could not open {}. Check External Diff Tool in Settings. {err}",
-                    program.display()
-                )
-            })?;
+            gitok_core::launch(command).map_err(|err| messages::launch_diff(&program, err))?;
             Ok::<_, String>(folder)
         });
         self.clear_news();
@@ -72,20 +67,13 @@ fn executable(tool: &DiffTool) -> Result<PathBuf, String> {
             if path.is_absolute() && path.is_file() {
                 return Ok(path.clone());
             }
-            return Err(format!(
-                "{} is unavailable. Choose an executable in Settings → External Diff Tool.",
-                path.display()
-            ));
+            return Err(messages::unavailable_tool(path));
         }
     };
-    gitok_core::find_program(name).ok_or_else(|| {
-        format!("Could not find {name} on PATH. Install it or choose another External Diff Tool in Settings.")
-    })
+    gitok_core::find_program(name).ok_or_else(|| messages::missing_tool(name))
 }
 
 fn copies(names: [&Path; 2], pair: [FileContent; 2]) -> Result<(TempDir, [PathBuf; 2]), String> {
-    let failure =
-        |e: std::io::Error| format!("Could not prepare temporary files for comparison. {e}");
     let mut builder = tempfile::Builder::new();
     builder.prefix("gitok-diff-");
     #[cfg(unix)]
@@ -102,27 +90,25 @@ fn copies(names: [&Path; 2], pair: [FileContent; 2]) -> Result<(TempDir, [PathBu
         .unwrap_or_else(std::env::temp_dir);
     #[cfg(not(target_os = "linux"))]
     let base = std::env::temp_dir();
-    let folder = builder.tempdir_in(base).map_err(failure)?;
+    let folder = builder.tempdir_in(base).map_err(messages::prepare_diff)?;
     let mut paths = [PathBuf::new(), PathBuf::new()];
     for (i, content) in pair.into_iter().enumerate() {
-        let side = ["Before", "After"][i];
+        let (directory, side) = [("Before", messages::BEFORE), ("After", messages::AFTER)][i];
         let data = match content {
             FileContent::Missing => vec![],
             FileContent::Bytes(bytes) => bytes,
             FileContent::TooLarge => {
-                return Err(format!("{side} exceeds the 16 MiB external diff limit."));
+                return Err(messages::diff_limit(side));
             }
             FileContent::Unavailable => {
-                return Err(format!(
-                    "The {side} version is unavailable. Refresh the diff and try again."
-                ));
+                return Err(messages::unavailable_version(side));
             }
         };
         let name = names[i].file_name().ok_or(review_text::NO_FILENAME)?;
-        let dir = folder.path().join(side);
-        fs::create_dir(&dir).map_err(failure)?;
+        let dir = folder.path().join(directory);
+        fs::create_dir(&dir).map_err(messages::prepare_diff)?;
         paths[i] = dir.join(name);
-        fs::write(&paths[i], data).map_err(failure)?;
+        fs::write(&paths[i], data).map_err(messages::prepare_diff)?;
     }
     Ok((folder, paths))
 }
@@ -158,9 +144,13 @@ mod tests {
             assert_eq!(fs::read(&paths[index]).unwrap(), Vec::<u8>::new());
             assert_eq!(fs::read(&paths[1 - index]).unwrap(), vec![1]);
         }
-        for error in [FileContent::Unavailable, FileContent::TooLarge] {
-            assert!(copies(names, [FileContent::Missing, error]).is_err());
-        }
+        let error = copies(names, [FileContent::Missing, FileContent::Unavailable]).unwrap_err();
+        assert_eq!(
+            error,
+            "The After version is unavailable. Refresh the diff and try again."
+        );
+        let error = copies(names, [FileContent::TooLarge, FileContent::Missing]).unwrap_err();
+        assert_eq!(error, "Before exceeds the 16 MiB external diff limit.");
     }
     #[test]
     fn missing_executable_reports_where_to_fix_the_choice() {

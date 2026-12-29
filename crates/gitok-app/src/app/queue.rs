@@ -736,16 +736,15 @@ impl Job {
                     .is_none_or(|files| files == &now.staged),
             };
             if now.branch.head != review.head || now.branch.oid != review.oid || !same_files {
-                return Err(GitError::Failed(format!(
-                    "{} changed since review. Refresh and check the branch and files again.",
-                    self.repo.display()
+                return Err(GitError::Failed(operations_text::changed_since_review(
+                    &self.repo,
                 )));
             }
         }
         if let Some(reviewed) = &self.reviewed_identity
             && gitok_core::effective_identity(&self.repo).as_ref() != Some(reviewed.as_ref())
         {
-            return Err(GitError::Failed("Git identity changed. Refresh and review the author and committer before continuing.".into()));
+            return Err(GitError::Failed(operations_text::IDENTITY_CHANGED.into()));
         }
         if let Action::DeleteBranch(branch) = &self.action {
             let tip = gitok_core::branch_tip(&self.repo, &branch.name)?;

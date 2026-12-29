@@ -123,6 +123,41 @@ pub(crate) fn line_range(first: usize, last: usize, total: usize) -> String {
     format!("{}–{} of {}", number(first), number(last), number(total))
 }
 
+pub(crate) fn launch_diff(program: &Path, error: impl Display) -> String {
+    format!(
+        "Could not open {}. Check External Diff Tool in Settings. {error}",
+        program.display()
+    )
+}
+
+pub(crate) fn unavailable_tool(path: &Path) -> String {
+    format!(
+        "{} is unavailable. Choose an executable in Settings → External Diff Tool.",
+        path.display()
+    )
+}
+
+pub(crate) fn missing_tool(name: &str) -> String {
+    format!(
+        "Could not find {name} on PATH. Install it or choose another External Diff Tool in Settings."
+    )
+}
+
+pub(crate) fn prepare_diff(error: impl Display) -> String {
+    format!("Could not prepare temporary files for comparison. {error}")
+}
+
+pub(crate) const BEFORE: &str = "Before";
+pub(crate) const AFTER: &str = "After";
+
+pub(crate) fn diff_limit(side: &str) -> String {
+    format!("{side} exceeds the 16 MiB external diff limit.")
+}
+
+pub(crate) fn unavailable_version(side: &str) -> String {
+    format!("The {side} version is unavailable. Refresh the diff and try again.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

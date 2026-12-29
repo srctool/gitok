@@ -282,6 +282,29 @@ pub(crate) fn run_selected(action: &str, count: usize) -> String {
     format!("{action} selected ({})", super::number(count))
 }
 
+pub(crate) const IDENTITY_CHANGED: &str =
+    "Git identity changed. Refresh and review the author and committer before continuing.";
+#[cfg(not(test))]
+pub(crate) const LOCK_FOLDER_MISSING: &str = "Cannot locate the Gitok lock folder.";
+
+pub(crate) fn changed_since_review(repo: &std::path::Path) -> String {
+    format!(
+        "{} changed since review. Refresh and check the branch and files again.",
+        repo.display()
+    )
+}
+
+pub(crate) fn coordination_error(error: impl std::fmt::Display) -> String {
+    format!("Cannot coordinate Gitok windows. {error}")
+}
+
+pub(crate) fn repo_in_use(repo: &std::path::Path) -> String {
+    format!(
+        "Another Gitok operation is using {}. Wait for it to finish, then refresh and retry.",
+        repo.display()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

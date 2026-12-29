@@ -2,6 +2,7 @@
 //! File tetap ada agar jendela lain tidak membuka inode baru selagi terkunci.
 //! Sistem operasi melepas kunci saat handle terakhir ditutup.
 use super::{Action, Job, Kind, Lane};
+use crate::i18n::operations as messages;
 use gitok_core::GitError;
 use std::{
     collections::hash_map::DefaultHasher,
@@ -14,7 +15,7 @@ use std::{
 fn directory() -> Result<PathBuf, GitError> {
     crate::platform::folders::settings()
         .map(|path| path.join("locks"))
-        .ok_or_else(|| GitError::Failed("Cannot locate the Gitok lock folder.".into()))
+        .ok_or_else(|| GitError::Failed(messages::LOCK_FOLDER_MISSING.into()))
 }
 
 #[cfg(test)]
@@ -26,7 +27,7 @@ fn directory() -> Result<PathBuf, GitError> {
 }
 
 fn failure(error: std::io::Error) -> GitError {
-    GitError::Failed(format!("Cannot coordinate Gitok windows. {error}"))
+    GitError::Failed(messages::coordination_error(error))
 }
 
 #[derive(Default)]
@@ -60,10 +61,7 @@ impl Locks {
             match file.try_lock() {
                 Ok(()) => {}
                 Err(TryLockError::WouldBlock) => {
-                    return Err(GitError::Failed(format!(
-                        "Another Gitok operation is using {}. Wait for it to finish, then refresh and retry.",
-                        repo.display()
-                    )));
+                    return Err(GitError::Failed(messages::repo_in_use(repo)));
                 }
                 Err(TryLockError::Error(error)) => return Err(failure(error)),
             }

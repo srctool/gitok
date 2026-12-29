@@ -341,15 +341,10 @@ impl Gitok {
                             gitok_core::Operation::Abort,
                         ]
                         .map(|op| {
-                            crate::components::button(
-                                op.label(),
-                                replay_text::action(op.label()),
-                                true,
-                                cx,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| this.preview_history(op, window, cx),
-                            ))
+                            crate::components::button(op.label(), replay_text::action(op), true, cx)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.preview_history(op, window, cx)
+                                }))
                         }),
                     ),
                 )

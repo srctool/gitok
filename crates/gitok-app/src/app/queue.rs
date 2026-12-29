@@ -491,7 +491,7 @@ impl Action {
         }
     }
 
-    /// Sebutannya di tengah kalimat, misalnya "commit".
+    /// Nama stabil untuk Activity, pemulihan sesi dan pencocokan notifikasi.
     pub(super) fn name(&self) -> &'static str {
         match self {
             Self::Clone(_) => "clone repository",
@@ -661,7 +661,7 @@ impl Job {
                 success::committed(matches!(self.action, Action::Amend(..)), hash)
             }
             (Action::Replay(plan, _), Outcome::Done) => {
-                success::replay_finished(plan.operation().label())
+                success::replay_finished(crate::i18n::replay::label(plan.operation()))
             }
             (Action::UndoCommit(revision), Outcome::Done) => success::undo(&revision.oid()[..7]),
             (Action::RecoverBranch { name, .. }, Outcome::Done) => success::recovered(name),

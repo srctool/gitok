@@ -124,10 +124,20 @@ pub(crate) fn room_for(widest: impl IntoElement) -> Div {
 /// Satu dari beberapa pilihan yang berdampingan.
 pub(crate) fn choice(label: impl Into<SharedString>, is_chosen: bool, cx: &App) -> Stateful<Div> {
     let label = label.into();
+    choice_with_id(label.clone(), label, is_chosen, cx)
+}
+
+pub(crate) fn choice_with_id(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    is_chosen: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let label = label.into();
     let theme = cx.theme();
     let glow = Glow::new(theme.border, theme.secondary_active)
         .selected(is_chosen.then_some(theme.primary));
-    small_button(label.clone(), label.clone(), Some(glow))
+    small_button(id, label.clone(), Some(glow))
         .bg(theme.secondary)
         .when(is_chosen, |this| this.text_color(theme.primary_foreground))
         .pressable(label, cx)

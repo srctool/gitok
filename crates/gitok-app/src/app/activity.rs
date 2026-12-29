@@ -107,6 +107,7 @@ impl Activity {
                 text::sync_step(i + 1, plan.steps.len(), label)
             }
             Action::DeleteBranch(b) => text::delete_branch(&b.name),
+            Action::Replay(plan, _) => crate::i18n::replay::label(plan.operation()).into(),
             action => action.name().into(),
         };
         let state = match result {

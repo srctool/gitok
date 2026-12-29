@@ -3,7 +3,7 @@ use super::{
     Gitok,
     queue::{Action, Kind},
 };
-use crate::components::{button, choice, primary_button};
+use crate::components::{button, choice, choice_with_id, primary_button};
 use crate::i18n::controls;
 use crate::i18n::operations as operations_text;
 use crate::i18n::replay as messages;
@@ -171,7 +171,7 @@ impl Render for Preview {
         if self.target.is_some() {
             body = body.child(h_flex().gap_1().children(
                 [Operation::CherryPick, Operation::Revert, Operation::Rebase].map(|op| {
-                    choice(op.label(), op == self.op, cx)
+                    choice_with_id(op.label(), messages::label(op), op == self.op, cx)
                         .on_click(cx.listener(move |this, _, _, cx| this.choose(op, cx)))
                 }),
             ));
@@ -309,7 +309,7 @@ impl Render for Preview {
                         .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                 )
                 .child(
-                    primary_button("apply-history", self.op.label(), enabled, cx)
+                    primary_button("apply-history", messages::label(self.op), enabled, cx)
                         .when(enabled, |b| {
                             b.on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
                         }),

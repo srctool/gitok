@@ -1,9 +1,21 @@
+use gitok_core::Operation;
+
+pub(crate) fn label(op: Operation) -> &'static str {
+    match op {
+        Operation::CherryPick => "Cherry-pick",
+        Operation::Revert => "Revert",
+        Operation::Rebase => "Interactive rebase",
+        Operation::Continue => "Continue",
+        Operation::Abort => "Abort",
+    }
+}
+
 pub(crate) const CHERRY_PICK: &str = "cherry-pick";
 pub(crate) const REVERT: &str = "revert";
 pub(crate) const REBASE: &str = "rebase";
 
-pub(crate) fn action(label: &str) -> String {
-    format!("{label}…")
+pub(crate) fn action(op: Operation) -> String {
+    format!("{}…", label(op))
 }
 
 pub(crate) fn unfinished(name: &str) -> String {
@@ -54,6 +66,20 @@ pub(crate) fn drop_commit(subject: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn operation_labels_distinguish_preview_from_confirmation() {
+        for (op, expected) in [
+            (Operation::CherryPick, "Cherry-pick"),
+            (Operation::Revert, "Revert"),
+            (Operation::Rebase, "Interactive rebase"),
+            (Operation::Continue, "Continue"),
+            (Operation::Abort, "Abort"),
+        ] {
+            assert_eq!(label(op), expected);
+            assert_eq!(action(op), format!("{expected}…"));
+        }
+    }
 
     #[test]
     fn continue_uses_the_staged_file_count() {

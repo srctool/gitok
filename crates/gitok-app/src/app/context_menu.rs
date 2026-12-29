@@ -217,7 +217,22 @@ impl Target {
                     move |app, _, cx| app.open_file(origin.clone(), target.clone(), cx),
                 ));
                 if let Source::Area(area) = source {
-                    if *area == Area::Unstaged
+                    let (area, target) = (*area, change.clone());
+                    let label = match area {
+                        Area::Staged => crate::i18n::navigation::UNSTAGE,
+                        Area::Unstaged => crate::i18n::navigation::STAGE,
+                        Area::Conflicts => crate::i18n::navigation::MARK_AS_RESOLVED,
+                    };
+                    menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
+                        if app
+                            .selected_repo()
+                            .and_then(|r| r.status())
+                            .is_some_and(|s| s.changes(area).contains(&target))
+                        {
+                            app.toggle_stage(area, vec![target.clone()], window, cx);
+                        }
+                    }));
+                    if area == Area::Unstaged
                         && change.can_discard()
                         && matches!(
                             change.kind,
@@ -234,21 +249,6 @@ impl Target {
                             move |app, window, cx| app.confirm_stash(&target, None, window, cx),
                         ));
                     }
-                    let (area, target) = (*area, change.clone());
-                    let label = match area {
-                        Area::Staged => crate::i18n::navigation::UNSTAGE,
-                        Area::Unstaged => crate::i18n::navigation::STAGE,
-                        Area::Conflicts => crate::i18n::navigation::MARK_AS_RESOLVED,
-                    };
-                    menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
-                        if app
-                            .selected_repo()
-                            .and_then(|r| r.status())
-                            .is_some_and(|s| s.changes(area).contains(&target))
-                        {
-                            app.toggle_stage(area, vec![target.clone()], window, cx);
-                        }
-                    }));
                 }
                 menu.item(copy(
                     review_text::COPY_FILE_PATH,

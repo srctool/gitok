@@ -9,7 +9,8 @@ case "${RUNNER_OS:?}" in
     archive="MinGit-$version-64-bit.zip"
     curl -fsSL --retry 3 "https://github.com/git-for-windows/git/releases/download/v$version.windows.1/$archive" -o "$root/$archive"
     (cd "$root" && echo "52c9b2a4b10a0a25b1be9466f60a5d5ca5330d5eb8c1661a8fac4bf2677a0e46  $archive" | sha256sum -c -)
-    unzip -q "$root/$archive" -d "$root/git"
+    # Gunakan bsdtar bawaan Windows, karena Git Bash tidak menyertakan unzip.
+    (cd "$root" && mkdir git && /c/Windows/System32/tar.exe -xf "$archive" -C git)
     export PATH="$root/git/cmd:$PATH"
     ;;
   Linux|macOS)

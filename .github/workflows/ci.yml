@@ -50,6 +50,11 @@ jobs:
         # Semua berkas tes dijalankan, supaya satu putaran cukup untuk melihat
         # seluruh kegagalan di sebuah OS.
         run: cargo test -p gitok-core --locked --no-fail-fast
+      - name: Install Git build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libcurl4-openssl-dev zlib1g-dev
       - name: Test minimum Git
         run: bash scripts/test-minimum-git.sh
 

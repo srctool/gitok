@@ -173,10 +173,7 @@ impl WorkspaceEditor {
         group: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.message = Some(format!(
-            "Select new repositories to add to {}.",
-            group.as_deref().unwrap_or("this workspace")
-        ));
+        self.message = Some(workspace_text::select_new(group.as_deref()));
         for path in &found {
             if !self.choices.contains(path) {
                 self.choices.push(path.clone());
@@ -263,21 +260,11 @@ impl WorkspaceEditor {
                             }
                         }
                         let added = this.choices.len() - before;
-                        let mut message = match (added, scan) {
-                            (0, true) => workspace_text::NO_NEW_REPOSITORIES_FOUND.to_owned(),
-                            (0, false) => workspace_text::ALREADY_LISTED.to_owned(),
-                            (_, true) => format!(
-                                "Found {}. Select the repositories to include.",
-                                repository_count(added)
-                            ),
-                            (_, false) => format!("Added {added} to the selection."),
-                        };
-                        match result.skipped {
-                            0 => (),
-                            1 => message.push_str(" Skipped 1 folder."),
-                            count => message.push_str(&format!(" Skipped {count} folders.")),
-                        }
-                        this.message = Some(message);
+                        this.message = Some(workspace_text::selection_result(
+                            added,
+                            scan,
+                            result.skipped,
+                        ));
                     }
                     Err(error) => this.problem = Some(error.to_string()),
                 }
@@ -443,7 +430,7 @@ impl Render for WorkspaceEditor {
                         div()
                             .flex_1()
                             .text_color(dim)
-                            .child(format!("{} selected", self.selected.len())),
+                            .child(workspace_text::selected(self.selected.len())),
                     )
                     .child(
                         button(

@@ -280,9 +280,71 @@ pub(crate) fn detached_at(branch: &str) -> String {
     format!("detached at {branch}")
 }
 
+pub(crate) fn select_new(group: Option<&str>) -> String {
+    format!(
+        "Select new repositories to add to {}.",
+        group.unwrap_or("this workspace")
+    )
+}
+
+pub(crate) fn selected(count: usize) -> String {
+    format!("{} selected", super::number(count))
+}
+
+pub(crate) fn skipped_folders(count: usize) -> String {
+    match count {
+        1 => "Skipped 1 folder".into(),
+        _ => format!("Skipped {} folders", super::number(count)),
+    }
+}
+
+pub(crate) fn selection_result(added: usize, scan: bool, skipped: usize) -> String {
+    let message = match (added, scan) {
+        (0, true) => NO_NEW_REPOSITORIES_FOUND.to_owned(),
+        (0, false) => ALREADY_LISTED.to_owned(),
+        (_, true) => format!(
+            "Found {}. Select the repositories to include.",
+            super::Count::Repository.label(added)
+        ),
+        (_, false) => format!("Added {} to the selection.", super::number(added)),
+    };
+    if skipped == 0 {
+        message
+    } else {
+        format!("{message} {}.", skipped_folders(skipped))
+    }
+}
+
+pub(crate) fn review_new(count: usize) -> String {
+    format!("Review {} new", super::number(count))
+}
+
+pub(crate) fn watching(folder: &str, problem: Option<&str>) -> String {
+    let tip = format!("Watching {folder} every 30 seconds until you switch projects.");
+    match problem {
+        Some(problem) => format!("{tip} {problem}"),
+        None => tip,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_reports_skipped_folders_only_when_present() {
+        assert_eq!(selection_result(0, true, 0), NO_NEW_REPOSITORIES_FOUND);
+        assert_eq!(
+            selection_result(1, true, 1),
+            "Found 1 repository. Select the repositories to include. Skipped 1 folder."
+        );
+        assert_eq!(
+            selection_result(1234, false, 2000),
+            "Added 1,234 to the selection. Skipped 2,000 folders."
+        );
+        assert_eq!(selected(1000), "1,000 selected");
+        assert_eq!(review_new(1234), "Review 1,234 new");
+    }
 
     #[test]
     fn sync_preserves_direction_and_commit_counts() {

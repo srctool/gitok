@@ -819,7 +819,7 @@ impl Turn {
 
 impl fmt::Display for Turn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} of {}", self.number, self.total)
+        f.write_str(&crate::i18n::operations::turn(self.number, self.total))
     }
 }
 

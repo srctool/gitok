@@ -412,21 +412,13 @@ impl Gitok {
             if finished.turn.is_some_and(Turn::is_last) {
                 let total = finished.turn.map_or(1, |turn| turn.total);
                 let filled = total - self.compose_failures.len();
-                let mut text = match (filled, total) {
-                    (1, 1) => operations_text::ONE_MESSAGE_READY.to_owned(),
-                    (filled, total) => {
-                        format!("The messages are ready for {filled} of {total} repositories")
-                    }
-                };
-                if !self.compose_failures.is_empty() {
-                    let failed = self
-                        .compose_failures
-                        .iter()
-                        .map(|(repo, _)| self.repo_name(repo))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    text.push_str(&format!(".\nWithout a message: {failed}"));
-                }
+                let failed = self
+                    .compose_failures
+                    .iter()
+                    .map(|(repo, _)| self.repo_name(repo))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let text = operations_text::messages_ready(filled, total, &failed);
                 self.compose_failures.clear();
                 self.done = Some(match self.is_open_now(&job.project) {
                     true => Done::new(Place::ComposeAll, text, cx),
@@ -457,11 +449,9 @@ impl Gitok {
             }
             Some(turn) if turn.is_last() => {
                 // Teks sukses yang singkat tidak perlu diulang per repo.
-                let text = match (job.action.kind(), turn.total) {
-                    (Kind::Fetch, 1) => operations_text::FETCHED_ONE.to_owned(),
-                    (Kind::Fetch, total) => format!("Fetched {total} repos"),
-                    (_, 1) => operations_text::PUSHED_ONE.to_owned(),
-                    (_, total) => format!("Pushed {total} repos"),
+                let text = match job.action.kind() {
+                    Kind::Fetch => operations_text::fetched(turn.total),
+                    _ => operations_text::pushed(turn.total),
                 };
                 if self.is_open_now(&job.project) {
                     let place = match job.action.kind() {
@@ -492,27 +482,13 @@ impl Gitok {
         let (Some(turn), Err(error)) = (finished.turn, result) else {
             return false;
         };
-        if !job.is_batch || !matches!(job.action.kind(), Kind::Push | Kind::Fetch) {
+        if !job.is_batch {
             return false;
         }
         // Pengguna sendiri yang menghentikannya.
         if matches!(error, GitError::Cancelled(_)) {
             return false;
         }
-        let (batch, verb, label, left_over) = match job.action.kind() {
-            Kind::Fetch => (
-                Batch::Fetch,
-                "fetched",
-                operations_text::NOT_FETCHED_YET,
-                &finished.not_fetched,
-            ),
-            _ => (
-                Batch::Push,
-                "pushed",
-                operations_text::NOT_PUSHED_YET,
-                &finished.not_pushed,
-            ),
-        };
         let repo = &job.repo;
         // Pesan ini juga dibaca setelah berpindah. Nama proyek ditambahkan
         // oleh tampilan saat pengguna berada di proyek lain.
@@ -521,16 +497,24 @@ impl Gitok {
             _ => project_name(path),
         };
         let name = name_in_project(repo);
-        let mut text = format!("{name} could not be {verb} ({turn}).");
-        // Sebelum pesan git, yang bisa panjang.
-        if !left_over.is_empty() {
-            let left = left_over
+        let remaining = |paths: &[PathBuf]| {
+            paths
                 .iter()
                 .map(|path| name_in_project(path))
                 .collect::<Vec<_>>()
-                .join(", ");
-            text.push_str(&format!(" {label}: {left}"));
-        }
+                .join(", ")
+        };
+        let (batch, text) = match job.action.kind() {
+            Kind::Fetch => (
+                Batch::Fetch,
+                operations_text::fetch_failed(&name, turn, &remaining(&finished.not_fetched)),
+            ),
+            Kind::Push => (
+                Batch::Push,
+                operations_text::push_failed(&name, turn, &remaining(&finished.not_pushed)),
+            ),
+            _ => return false,
+        };
         self.batch_failure = Some(BatchFailure {
             project: job.project.clone(),
             repo: repo.to_owned(),

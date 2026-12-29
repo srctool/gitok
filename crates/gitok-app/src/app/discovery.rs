@@ -3,6 +3,7 @@ use super::{Gitok, repositories::short_path};
 use crate::components::{button, hint};
 use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::workspace as workspace_text;
 use gitok_core::{Cancel, scan_repositories};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, PathPromptOptions,
@@ -97,7 +98,7 @@ impl Gitok {
                                     .filter(|p| !app.project.contains(p))
                                     .collect(),
                                 (scan.skipped > 0)
-                                    .then(|| format!("Skipped {} folders", scan.skipped)),
+                                    .then(|| workspace_text::skipped_folders(scan.skipped)),
                             ),
                             Err(e) => (Vec::new(), Some(e.to_string())),
                         };
@@ -158,19 +159,13 @@ impl Gitok {
             .filter(|p| !self.project.contains(p))
             .count();
         let title = if n > 0 {
-            format!("Review {n} new")
+            workspace_text::review_new(n)
         } else if watch.problem.is_some() {
             review_text::SCAN_WARNING.into()
         } else {
             review_text::WATCHING.into()
         };
-        let mut tip = format!(
-            "Watching {} every 30 seconds until you switch projects.",
-            short_path(&watch.folder)
-        );
-        if let Some(problem) = &watch.problem {
-            tip.push_str(&format!(" {problem}"));
-        }
+        let tip = workspace_text::watching(&short_path(&watch.folder), watch.problem.as_deref());
         Some(
             h_flex()
                 .gap_1()

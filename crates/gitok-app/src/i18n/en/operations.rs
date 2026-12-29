@@ -155,9 +155,84 @@ pub(crate) fn merge_summary(incoming: u32, local: u32) -> String {
         ),
     }
 }
+pub(crate) fn turn(current: usize, total: usize) -> String {
+    format!("{} of {}", super::number(current), super::number(total))
+}
+
+pub(crate) fn messages_ready(filled: usize, total: usize, failed: &str) -> String {
+    let message = match (filled, total) {
+        (1, 1) => ONE_MESSAGE_READY.to_owned(),
+        (0, 1) => "No message is ready for this repository".into(),
+        _ => format!(
+            "The messages are ready for {} repositories",
+            turn(filled, total)
+        ),
+    };
+    if failed.is_empty() {
+        message
+    } else {
+        format!("{message}.\nWithout a message: {failed}")
+    }
+}
+
+pub(crate) fn fetched(total: usize) -> String {
+    if total == 1 {
+        FETCHED_ONE.into()
+    } else {
+        format!("Fetched {} repos", super::number(total))
+    }
+}
+
+pub(crate) fn pushed(total: usize) -> String {
+    if total == 1 {
+        PUSHED_ONE.into()
+    } else {
+        format!("Pushed {} repos", super::number(total))
+    }
+}
+
+pub(crate) fn fetch_failed(name: &str, turn: impl std::fmt::Display, left: &str) -> String {
+    let message = format!("{name} could not be fetched ({turn}).");
+    if left.is_empty() {
+        message
+    } else {
+        format!("{message} {NOT_FETCHED_YET}: {left}")
+    }
+}
+
+pub(crate) fn push_failed(name: &str, turn: impl std::fmt::Display, left: &str) -> String {
+    let message = format!("{name} could not be pushed ({turn}).");
+    if left.is_empty() {
+        message
+    } else {
+        format!("{message} {NOT_PUSHED_YET}: {left}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn batch_results_keep_names_and_group_large_counts() {
+        assert_eq!(fetched(1), "Fetched 1 repo");
+        assert_eq!(pushed(1), "Pushed 1 repo");
+        assert_eq!(fetched(1000), "Fetched 1,000 repos");
+        assert_eq!(pushed(1234), "Pushed 1,234 repos");
+        assert_eq!(messages_ready(1, 1, ""), ONE_MESSAGE_READY);
+        assert_eq!(
+            messages_ready(1000, 1001, "東京"),
+            "The messages are ready for 1,000 of 1,001 repositories.\nWithout a message: 東京"
+        );
+        assert_eq!(
+            fetch_failed("café", turn(1, 2), "東京"),
+            "café could not be fetched (1 of 2). Not fetched yet: 東京"
+        );
+        assert_eq!(
+            push_failed("東京", turn(2, 2), ""),
+            "東京 could not be pushed (2 of 2)."
+        );
+    }
+
     #[test]
     fn merge_direction_and_counts_are_unambiguous() {
         assert_eq!(

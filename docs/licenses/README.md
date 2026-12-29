@@ -38,6 +38,17 @@ sumber untuk mencari teks dan atribusi yang belum tercakup. Tinjau juga
 `option-ext` (MPL-2.0), `encoding_rs` dan `unicode-ident` (ekspresi AND).
 Inventaris ini belum memuat kumpulan lengkap pemberitahuan pihak ketiga.
 
+## Pelacakan sumber
+
+[Daftar pemeriksaan](review.csv) memetakan 44 entri tanpa berkas lisensi
+di akar crate ke 14 repositori dari metadata Cargo. Kolom revision dan
+path_in_vcs berasal dari `.cargo_vcs_info.json` dalam paket. Untuk 43 entri,
+periksa direktori crate dan induknya pada revisi itu sampai akar repositori.
+Untuk `mac` 0.1.1, revisi tidak tercantum. Cocokkan sumber dengan arsip
+versi tersebut sebelum mengambil atribusi. Dua berkas bernama `copying.rs`
+dalam masing-masing versi objc2-foundation adalah kode Rust.
+Daftar ini belum memverifikasi isi atau kepemilikan repositori asal.
+
 ## Aset
 
 | Komponen | Bukti dan tindak lanjut |

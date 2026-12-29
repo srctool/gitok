@@ -60,6 +60,9 @@ def inventory():
     output = io.StringIO()
     rows = csv.writer(output, lineterminator="\n")
     rows.writerow(["crate", "version", "declared_license", "root_license_files", *TARGETS])
+    review = io.StringIO()
+    pending = csv.writer(review, lineterminator="\n")
+    pending.writerow(["crate", "version", "declared_license", "repository", "revision", "path_in_vcs"])
     lucide = None
     for key, platforms in sorted(targets.items()):
         package = packages[key]
@@ -73,13 +76,25 @@ def inventory():
             *key, package["license"] or "REVIEW", ";".join(files),
             *(int(t in platforms) for t in TARGETS),
         ])
+        if not files:
+            info = folder / ".cargo_vcs_info.json"
+            vcs = json.loads(info.read_bytes()) if info.is_file() else {}
+            revision = vcs.get("git", {}).get("sha1", "")
+            pending.writerow([
+                *key, package["license"] or "REVIEW", package["repository"],
+                revision, vcs.get("path_in_vcs", ""),
+            ])
         if key[0] == "gpui-kit-assets":
             if lucide is not None:
                 raise ValueError("Multiple gpui-kit-assets versions")
             lucide = (folder / "LICENSE-LUCIDE").read_bytes()
     if not lucide:
         raise ValueError("Missing Lucide license")
-    return {"cargo.csv": output.getvalue().encode(), "LICENSE-LUCIDE": lucide}
+    return {
+        "cargo.csv": output.getvalue().encode(),
+        "review.csv": review.getvalue().encode(),
+        "LICENSE-LUCIDE": lucide,
+    }
 
 
 def main():

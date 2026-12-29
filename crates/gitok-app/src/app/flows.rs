@@ -304,6 +304,26 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
         "wait_for_idle": offset(idle) - offset(installed),
         "explicit_draw": startup - offset(idle),
     });
+    if let Ok(mode) = env::var("GITOK_BENCHMARK_GIT") {
+        let expected = PathBuf::from(env::var_os("GITOK_EXPECTED_GIT").unwrap());
+        let verified = flow
+            .with(|app, _, _| app.git_check.verified.clone())
+            .unwrap();
+        if verified.path.canonicalize().unwrap() != expected.canonicalize().unwrap() {
+            check::fail("unexpected Git executable during startup");
+        }
+        for repo in [&repos.root, &repos.auth, &repos.core_repo] {
+            flow.status(repo);
+        }
+        println!(
+            "GITOK_RESULT {}",
+            serde_json::json!({
+                "mode": mode, "version": env!("CARGO_PKG_VERSION"), "git": verified.version,
+                "startup_us": startup, "startup_stages_us": stages, "launch_stages_us": launch_stages,
+            })
+        );
+        return;
+    }
     let size = flow.with_window(|window, _| window.viewport_size());
     let mut input = Vec::new();
     let mut cached = Vec::new();

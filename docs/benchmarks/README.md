@@ -175,3 +175,26 @@ Pada [proses pertama](macos-reuse-1.json), [kedua](macos-reuse-2.json) dan [keti
 | Startup total | 604,851 | 1.458,524 | 2.625,218 |
 
 Median waktu sebelum main jauh lebih kecil dibandingkan 459,498 ms pada seri sebelumnya yang menjalankan Cargo setiap kali. Hanya satu proses memenuhi target startup total. Pengukuran ini tidak menguji startup dingin. Untuk menilai kontribusi perantara Git, bandingkan hasil dengan skenario yang memakai Git langsung pada proyek dan pengaturan sementara yang sama.
+
+## Pengaruh perantara Git pada startup macOS
+
+Untuk membandingkan tiga cara menjalankan Git, bangun program tes dan Gitok Dev satu kali. Isi variabel shell `FLOWS` dengan lokasi executable flows yang dicetak oleh perintah pertama.
+
+```sh
+cargo test --locked --release -p gitok-app --test flows --no-run
+python3 scripts/benchmark.py --reuse-release "$FLOWS" --compare-git > git-startup.json
+```
+
+[Data 12 peluncuran](macos-git.json) memakai profil release dari kode dasar `67bd668` dengan tambahan mode perbandingan. Skrip menjalankan Gitok dengan `--version` sekali sebelum GUI. Semua peluncuran memakai proyek sementara yang sama (repo induk dan dua submodule), pengaturan baru per proses, serta cache OS yang dipertahankan. Pengukuran berhenti sesudah proyek awal terpasang dan jendela digambar. Tes memeriksa lokasi Git serta ketersediaan status ketiga repo. Seluruh proses melaporkan Git 2.51.0.
+
+Program tes menyalin perantara Git satu kali per putaran. Pada putaran 1 dan 3, Git langsung dijalankan lebih dahulu. Pada putaran 2 dan 4, Git langsung dijalankan terakhir. Perantara baru selalu diuji sebelum salinan yang sama dipakai ulang. Setiap angka di bawah adalah median empat proses dalam milidetik.
+
+| Kondisi | Pemeriksaan Git | Pembacaan dan pemasangan proyek | Startup total |
+| --- | ---: | ---: | ---: |
+| Git langsung (`direct`) | 82,85 | 142,89 | 436,24 |
+| Perantara baru (`fresh`) | 237,29 | 237,56 | 748,99 |
+| Perantara dipakai ulang (`reused`) | 88,82 | 181,40 | 491,86 |
+
+Median startup dengan perantara baru lebih tinggi sekitar 313 ms dibandingkan Git langsung. Selisih median pemeriksaan Git menyusut dari 154 ms menjadi 6 ms ketika perantara dipakai ulang. Selisih ini mencerminkan kondisi pengujian, termasuk urutan pemakaian. Keempat peluncuran Git langsung berlangsung 403–474 ms. Target startup dingin masih perlu diuji dengan kondisi cache yang terkontrol.
+
+Berkas perbandingan berisi `runs` dan `medians_us` dalam mikrodetik. Gunakan hasil tersebut langsung. Opsi `--summary` ditujukan untuk laporan GUI lengkap yang menyertakan pengukuran interaksi dan idle.

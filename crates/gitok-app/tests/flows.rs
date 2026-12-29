@@ -87,7 +87,16 @@ fn main() -> ExitCode {
     let git = find_git();
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
-    fs::copy(&program, bin.join(git.file_name().unwrap())).unwrap();
+    let compare_git = env::var_os("GITOK_BENCHMARK_GIT").is_some();
+    let git_entry = bin.join(git.file_name().unwrap());
+    if compare_git {
+        // PATH tersaring bisa membuang direktori Git bersama CLI agent.
+        // Pertahankan hanya Git yang dipilih untuk menyiapkan proyek.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&git, &git_entry).unwrap();
+    } else {
+        fs::copy(&program, git_entry).unwrap();
+    }
     // Agent baru dipasang oleh skenario Settings saat jendela sudah terbuka.
     for agent in gitok_core::Agent::ALL {
         let file = format!("{}{}", agent.id(), env::consts::EXE_SUFFIX);
@@ -163,6 +172,9 @@ fn main() -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
+    if compare_git {
+        return compare_git_startup(&gitok, &program, &root, &environment);
+    }
     let mut app = Command::new(gitok);
     app.arg("--check-flows")
         .arg(root.join("project"))
@@ -178,6 +190,55 @@ fn main() -> ExitCode {
         eprintln!("Gitok exited with {status}");
         ExitCode::FAILURE
     }
+}
+
+/// Gunakan proyek yang sama, tetapi pengaturan baru untuk setiap peluncuran.
+/// Satu salinan perantara per putaran agar biaya pemakaian pertama terpisah.
+fn compare_git_startup(
+    gitok: &Path,
+    program: &Path,
+    root: &Path,
+    environment: &[(&str, OsString)],
+) -> ExitCode {
+    let value = |key| &environment.iter().find(|(name, _)| *name == key).unwrap().1;
+    let git = Path::new(value(REAL_GIT));
+    let path = value("PATH");
+    for round in 0..4 {
+        let folder = root.join(format!("bin-{round}"));
+        fs::create_dir(&folder).unwrap();
+        let wrapper = folder.join(git.file_name().unwrap());
+        fs::copy(program, &wrapper).unwrap();
+        let wrapped = env::join_paths([folder].into_iter().chain(env::split_paths(path))).unwrap();
+        let order = if round % 2 == 0 {
+            ["direct", "fresh", "reused"]
+        } else {
+            ["fresh", "reused", "direct"]
+        };
+        for mode in order {
+            let settings = root.join(format!("settings-{round}-{mode}"));
+            fs::create_dir(&settings).unwrap();
+            let direct = mode == "direct";
+            let mut app = Command::new(gitok);
+            app.arg("--check-flows")
+                .arg(root.join("project"))
+                .envs(environment.iter().map(|(key, value)| (key, value)))
+                .env(SETTINGS, settings)
+                .env("PATH", if direct { path } else { &wrapped })
+                .env("GITOK_EXPECTED_GIT", if direct { git } else { &wrapper })
+                .env("GITOK_BENCHMARK", "1")
+                .env("GITOK_BENCHMARK_GIT", mode);
+            let launch = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
+            let status = app
+                .env("GITOK_LAUNCH_US", launch.as_micros().to_string())
+                .status()
+                .unwrap();
+            if !status.success() {
+                eprintln!("Gitok exited with {status} in {mode}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 /// Teruskan ke git yang asli, setelah menunggu bila perintahnya cocok.

@@ -1,0 +1,299 @@
+{
+  "timestamp": "2026-12-29T10:16:57+07:00",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "cpu": "Apple M3 Pro",
+  "cores": 11,
+  "git": "git version 2.51.0",
+  "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "base": "67bd66887213fe9d0936c0666b91164ddb10cce7",
+  "profile": "release",
+  "cache": "shared fixture, fresh settings, Gitok --version warmup, OS caches retained",
+  "os_version": "27.2.1",
+  "model": "Mac15,6",
+  "memory_bytes": 19327352832,
+  "launcher": "prebuilt flows",
+  "binary_blob": "3eee5c7cd8d5b3017da804450d262cde2fe366d3",
+  "runs": [
+    {
+      "mode": "direct",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 402936,
+      "startup_stages_us": {
+        "launch_to_window": 174071,
+        "window_to_probe": 701,
+        "git_probe": 83952,
+        "project_read_and_install": 127025,
+        "wait_for_idle": 16085,
+        "explicit_draw": 1102
+      },
+      "launch_stages_us": {
+        "launch_to_main": 6031,
+        "prepare": 117,
+        "gpui_run": 91245,
+        "kit_init": 5957,
+        "theme_and_shortcuts": 9351,
+        "open_window": 61370
+      }
+    },
+    {
+      "mode": "fresh",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 732682,
+      "startup_stages_us": {
+        "launch_to_window": 205558,
+        "window_to_probe": 256,
+        "git_probe": 231918,
+        "project_read_and_install": 282396,
+        "wait_for_idle": 61,
+        "explicit_draw": 12493
+      },
+      "launch_stages_us": {
+        "launch_to_main": 11232,
+        "prepare": 45,
+        "gpui_run": 87891,
+        "kit_init": 4110,
+        "theme_and_shortcuts": 8078,
+        "open_window": 94202
+      }
+    },
+    {
+      "mode": "reused",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 784691,
+      "startup_stages_us": {
+        "launch_to_window": 331617,
+        "window_to_probe": 654,
+        "git_probe": 133071,
+        "project_read_and_install": 288252,
+        "wait_for_idle": 30078,
+        "explicit_draw": 1019
+      },
+      "launch_stages_us": {
+        "launch_to_main": 101732,
+        "prepare": 42,
+        "gpui_run": 149701,
+        "kit_init": 6944,
+        "theme_and_shortcuts": 11617,
+        "open_window": 61581
+      }
+    },
+    {
+      "mode": "fresh",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 776423,
+      "startup_stages_us": {
+        "launch_to_window": 280704,
+        "window_to_probe": 239,
+        "git_probe": 210831,
+        "project_read_and_install": 255355,
+        "wait_for_idle": 28266,
+        "explicit_draw": 1028
+      },
+      "launch_stages_us": {
+        "launch_to_main": 14566,
+        "prepare": 151,
+        "gpui_run": 210244,
+        "kit_init": 5004,
+        "theme_and_shortcuts": 9231,
+        "open_window": 41508
+      }
+    },
+    {
+      "mode": "reused",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 514403,
+      "startup_stages_us": {
+        "launch_to_window": 215656,
+        "window_to_probe": 528,
+        "git_probe": 86250,
+        "project_read_and_install": 180651,
+        "wait_for_idle": 30225,
+        "explicit_draw": 1093
+      },
+      "launch_stages_us": {
+        "launch_to_main": 10447,
+        "prepare": 38,
+        "gpui_run": 132511,
+        "kit_init": 6003,
+        "theme_and_shortcuts": 11230,
+        "open_window": 55427
+      }
+    },
+    {
+      "mode": "direct",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 439941,
+      "startup_stages_us": {
+        "launch_to_window": 160997,
+        "window_to_probe": 243,
+        "git_probe": 81751,
+        "project_read_and_install": 158755,
+        "wait_for_idle": 37221,
+        "explicit_draw": 974
+      },
+      "launch_stages_us": {
+        "launch_to_main": 9729,
+        "prepare": 102,
+        "gpui_run": 93833,
+        "kit_init": 4203,
+        "theme_and_shortcuts": 8791,
+        "open_window": 44339
+      }
+    },
+    {
+      "mode": "direct",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 432537,
+      "startup_stages_us": {
+        "launch_to_window": 197121,
+        "window_to_probe": 252,
+        "git_probe": 93467,
+        "project_read_and_install": 126657,
+        "wait_for_idle": 14324,
+        "explicit_draw": 716
+      },
+      "launch_stages_us": {
+        "launch_to_main": 18565,
+        "prepare": 203,
+        "gpui_run": 123041,
+        "kit_init": 4731,
+        "theme_and_shortcuts": 9927,
+        "open_window": 40654
+      }
+    },
+    {
+      "mode": "fresh",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 765295,
+      "startup_stages_us": {
+        "launch_to_window": 164541,
+        "window_to_probe": 422,
+        "git_probe": 380307,
+        "project_read_and_install": 203387,
+        "wait_for_idle": 15525,
+        "explicit_draw": 1113
+      },
+      "launch_stages_us": {
+        "launch_to_main": 12218,
+        "prepare": 99,
+        "gpui_run": 101608,
+        "kit_init": 4455,
+        "theme_and_shortcuts": 7691,
+        "open_window": 38470
+      }
+    },
+    {
+      "mode": "reused",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 457720,
+      "startup_stages_us": {
+        "launch_to_window": 172955,
+        "window_to_probe": 241,
+        "git_probe": 73305,
+        "project_read_and_install": 173634,
+        "wait_for_idle": 36752,
+        "explicit_draw": 833
+      },
+      "launch_stages_us": {
+        "launch_to_main": 7786,
+        "prepare": 36,
+        "gpui_run": 103422,
+        "kit_init": 4541,
+        "theme_and_shortcuts": 11095,
+        "open_window": 46075
+      }
+    },
+    {
+      "mode": "fresh",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 649156,
+      "startup_stages_us": {
+        "launch_to_window": 164750,
+        "window_to_probe": 390,
+        "git_probe": 242669,
+        "project_read_and_install": 219766,
+        "wait_for_idle": 20765,
+        "explicit_draw": 816
+      },
+      "launch_stages_us": {
+        "launch_to_main": 12785,
+        "prepare": 163,
+        "gpui_run": 100647,
+        "kit_init": 4155,
+        "theme_and_shortcuts": 7446,
+        "open_window": 39554
+      }
+    },
+    {
+      "mode": "reused",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 469314,
+      "startup_stages_us": {
+        "launch_to_window": 178147,
+        "window_to_probe": 454,
+        "git_probe": 91381,
+        "project_read_and_install": 182140,
+        "wait_for_idle": 16365,
+        "explicit_draw": 827
+      },
+      "launch_stages_us": {
+        "launch_to_main": 18758,
+        "prepare": 50,
+        "gpui_run": 107419,
+        "kit_init": 5301,
+        "theme_and_shortcuts": 8185,
+        "open_window": 38434
+      }
+    },
+    {
+      "mode": "direct",
+      "version": "0.2.1",
+      "git": "git version 2.51.0",
+      "startup_us": 473911,
+      "startup_stages_us": {
+        "launch_to_window": 188606,
+        "window_to_probe": 417,
+        "git_probe": 77882,
+        "project_read_and_install": 169800,
+        "wait_for_idle": 36083,
+        "explicit_draw": 1123
+      },
+      "launch_stages_us": {
+        "launch_to_main": 12468,
+        "prepare": 39,
+        "gpui_run": 119003,
+        "kit_init": 4389,
+        "theme_and_shortcuts": 8835,
+        "open_window": 43872
+      }
+    }
+  ],
+  "medians_us": {
+    "direct": {
+      "startup": 436239.0,
+      "git_probe": 82851.5,
+      "project_read_and_install": 142890.0
+    },
+    "fresh": {
+      "startup": 748988.5,
+      "git_probe": 237293.5,
+      "project_read_and_install": 237560.5
+    },
+    "reused": {
+      "startup": 491858.5,
+      "git_probe": 88815.5,
+      "project_read_and_install": 181395.5
+    }
+  }
+}

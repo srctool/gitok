@@ -166,6 +166,31 @@ def version_probe(command, first, executable):
                 cache="OS caches retained", binary_blob=output("git", "hash-object", actual))
 
 
+def compare_git(command, binary):
+    # Warm only the Gitok executable before the first GUI sample.
+    output(binary, "--version")
+    lines = subprocess.check_output(command, text=True, env=dict(os.environ, GITOK_BENCHMARK_GIT="1"))
+    runs = [json.loads(line.split(" ", 1)[1]) for line in lines.splitlines()
+            if line.startswith("GITOK_RESULT ")]
+    order = ["direct", "fresh", "reused", "fresh", "reused", "direct"] * 2
+    if [run["mode"] for run in runs] != order:
+        raise RuntimeError("incomplete Git comparison or outdated flows executable")
+    if len({(run["version"], run["git"]) for run in runs}) != 1:
+        raise RuntimeError("Gitok or Git version changed during comparison")
+    for run in runs:
+        validate_stages(run)
+    medians = {}
+    for mode in ("direct", "fresh", "reused"):
+        group = [run for run in runs if run["mode"] == mode]
+        totals = [run["startup_us"] for run in group]
+        stages = [run["startup_stages_us"] for run in group]
+        medians[mode] = dict(startup=statistics.median(totals))
+        for key in ("git_probe", "project_read_and_install"):
+            medians[mode][key] = statistics.median(stage[key] for stage in stages)
+    return dict(cache="shared fixture, fresh settings, Gitok --version warmup, OS caches retained",
+                binary_blob=output("git", "hash-object", binary), runs=runs, medians_us=medians)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -176,11 +201,15 @@ def main():
                       help="compare release --version launches inside and outside Cargo")
     mode.add_argument("--summary", nargs="+", type=Path, metavar="JSON",
                       help="summarize reports from the same configuration without running Gitok")
+    parser.add_argument("--compare-git", action="store_true",
+                        help="compare startup with direct Git, fresh and reused wrappers")
     parser.add_argument("--first", choices=("direct", "fixture", "standalone"),
                         help="first launch condition for --version-probe (default: direct)")
     parser.add_argument("--binary", type=Path,
                         help="prebuilt release executable for --first standalone")
     args = parser.parse_args()
+    if args.compare_git and not args.reuse_release:
+        parser.error("--compare-git requires --reuse-release FLOWS")
     if args.first and not args.version_probe:
         parser.error("--first requires --version-probe")
     if args.binary and args.first != "standalone":
@@ -223,6 +252,10 @@ def main():
             parser.error("missing target/release Gitok Dev executable")
         command = [args.reuse_release, "run", binary.resolve()]
         report.update(profile="release", launcher="prebuilt flows")
+        if args.compare_git:
+            report.update(compare_git(command, binary))
+            print(json.dumps(report, indent=2))
+            return
     else:
         if args.release:
             command.append("--release")

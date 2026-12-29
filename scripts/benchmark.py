@@ -1,13 +1,17 @@
 """Run one Gitok Dev GUI benchmark. Redirect stdout to save the JSON report."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime
 import json
+import math
 import os
 import platform
 from pathlib import Path
 import statistics
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 
 
@@ -95,8 +99,11 @@ def summary(paths):
     runs = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
 
     def config(run):
-        metadata = {k: v for k, v in run.items() if k not in ("timestamp", "gui", "idle")}
+        metadata = {k: v for k, v in run.items() if k not in ("timestamp", "gui", "idle", "resources")}
         gui = run["gui"]
+        if "resources" in run:
+            return metadata, gui["version"], gui["viewport"], tuple(
+                gui[k] for k in ("changes", "commits", "submodules"))
         validate_stages(gui)
         stages = ("startup_stages_us" in gui, "launch_stages_us" in gui, "window_stages_us" in gui)
         return metadata, gui["version"], gui["viewport"], gui["fixture"], stages
@@ -107,11 +114,11 @@ def summary(paths):
             raise ValueError(f"Konfigurasi {path} berbeda dari {paths[0]}")
     print(f"Gitok {first['gui']['version']} ({first['profile']}, {first['base'][:7]})"
           f" · {first['platform']} · {len(runs)} proses\n")
-    print("| Metrik | Target | Minimum | Median | Maksimum | Di bawah ambang |")
-    print("| --- | ---: | ---: | ---: | ---: | ---: |")
 
-    def distribution(values):
+    def distribution(values, counts=False):
         numbers = [min(values), statistics.median(values), max(values)]
+        if counts:
+            return " | ".join(f"{value:g}".replace(".", ",") for value in numbers)
         return " | ".join(f"{value:.3f}".replace(".", ",") for value in numbers)
 
     def row(name, limit, values):
@@ -121,6 +128,33 @@ def summary(paths):
         print(f"| {name} | < {limit} | {cells} | {counts}/{len(values)} |")
 
     gui = [run["gui"] for run in runs]
+    if "resources" in first:
+        print("| Uji beban | Minimum | Median | Maksimum |")
+        print("| --- | ---: | ---: | ---: |")
+
+        def load_row(label, values, counts=False):
+            print(f"| {label} | {distribution(list(values), counts)} |")
+
+        for field, title in [("open_us", "Buka proyek"), ("rescan_us", "Pindai ulang"),
+                             ("first_page_us", "Halaman awal History"),
+                             ("history_us", "Seluruh History")]:
+            load_row(f"{title} (ms)", (g[field] / 1000 for g in gui))
+        for page in ("changes", "history"):
+            samples = [sorted(g[page + "_scroll_us"]) for g in gui]
+            load_row(f"Scroll {page.title()} median (ms)",
+                     (statistics.median(s) / 1000 for s in samples))
+            load_row(f"Scroll {page.title()} p95 (ms)",
+                     (s[math.ceil(len(s) * .95) - 1] / 1000 for s in samples))
+        resources = [run["resources"] for run in runs]
+        load_row("Puncak RSS Gitok (MB)", (r["peak_rss_bytes"] / 1_000_000 for r in resources))
+        for phase, name in [("open", "buka"), ("rescan", "pindai ulang"),
+                            ("interaction", "scroll dan riwayat")]:
+            load_row(f"Proses Git saat {name}", (r[phase]["processes"] for r in resources), counts=True)
+            load_row(f"Puncak Git aktif saat {name}", (r[phase]["peak_active"] for r in resources), counts=True)
+        return
+
+    print("| Metrik | Target | Minimum | Median | Maksimum | Di bawah ambang |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: |")
     row("Startup (ms)", 1000, (g["startup_us"] / 1000 for g in gui))
     row("Render palet (ms)", 100, (statistics.median(g["palette_us"]) / 1000 for g in gui))
     print("| Animasi (FPS) | ≥ 60 | — | — | — | Belum terukur |")
@@ -214,6 +248,76 @@ def compare_startup(command, binary, launch, fixed=False):
                 binary_blob=output("git", "hash-object", binary), runs=runs, medians_us=medians)
 
 
+def git_concurrency(lines):
+    """Count overlapping Git Trace2 sessions, including short-lived children."""
+    sessions = {}
+    for line in lines:
+        event = json.loads(line)
+        kind = event["event"]
+        if kind in ("start", "atexit"):
+            sessions.setdefault(event["sid"], {})[kind] = event["time"]
+    points = []
+    for session in sessions.values():
+        if len(session) != 2 or session["start"] >= session["atexit"]:
+            raise RuntimeError("incomplete Git Trace2 session")
+        points.extend([(session["start"], 1), (session["atexit"], -1)])
+    active = peak = 0
+    for _, change in sorted(points):
+        active += change
+        peak = max(peak, active)
+    return dict(processes=len(sessions), peak_active=peak)
+
+
+def sample_load(pid, stop):
+    start = time.monotonic()
+    samples = []
+    while not stop.is_set():
+        try:
+            _, rss = sample(pid)
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            break  # Gitok exited during the final sample.
+        samples.append((round((time.monotonic() - start) * 1000), rss))
+        stop.wait(0.05)
+    if not samples:
+        raise RuntimeError("no Gitok memory samples")
+    return dict(columns=["elapsed_ms", "gitok_rss_bytes"], samples=samples,
+                peak_rss_bytes=max(s[1] for s in samples))
+
+
+def load_test(command, trace):
+    stop = threading.Event()
+    monitor = gui = None
+    with ThreadPoolExecutor(max_workers=1) as pool, subprocess.Popen(
+            command, env=dict(os.environ, GITOK_LOAD_TEST="1", GITOK_LOAD_TRACE=str(trace)),
+            stdout=subprocess.PIPE, text=True) as child:
+        try:
+            for line in child.stdout:
+                if line.startswith("GITOK_LOAD "):
+                    monitor = pool.submit(sample_load, int(line.split()[1]), stop)
+                elif line.startswith("GITOK_RESULT "):
+                    stop.set()
+                    gui = json.loads(line.split(" ", 1)[1])
+                else:
+                    print(line, end="", file=sys.stderr)
+        finally:
+            stop.set()
+        if child.wait() or not gui or not monitor:
+            raise RuntimeError("incomplete GUI load test")
+        resources = monitor.result()
+    offsets = gui.pop("trace_offsets")
+    with trace.open("rb") as stream:
+        for phase, begin, end in zip(("open", "rescan", "interaction"), offsets, offsets[1:]):
+            stream.seek(begin)
+            if end < begin:
+                raise RuntimeError("Git trace was truncated")
+            result = git_concurrency(stream.read(end - begin).splitlines())
+            if phase != "interaction" and not result["peak_active"]:
+                raise RuntimeError(f"no Git processes during {phase}")
+            resources[phase] = result
+    return dict(gui=gui, resources=resources,
+                cache="fresh fixture and settings, warmed Gitok, OS caches retained")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -235,7 +339,11 @@ def main():
                         help="first launch condition for --version-probe (default: direct)")
     parser.add_argument("--binary", type=Path,
                         help="prebuilt release executable for --first standalone")
+    parser.add_argument("--load", action="store_true",
+                        help="measure a large workspace, scrolling, RSS and concurrent Git processes")
     args = parser.parse_args()
+    if args.load and (args.summary or args.version_probe or args.reuse_release):
+        parser.error("--load only supports --release")
     if args.fixed_binary and not args.compare_launch:
         parser.error("--fixed-binary requires --compare-launch")
     comparing = args.compare_git or args.compare_launch
@@ -291,6 +399,11 @@ def main():
         if args.release:
             command.append("--release")
         command.extend(["--", "run"])
+    if args.load:
+        with tempfile.TemporaryDirectory() as folder:
+            report.update(load_test(command, Path(folder).resolve() / "trace.json"))
+        print(json.dumps(report, indent=2))
+        return
     with subprocess.Popen(command, env=dict(os.environ, GITOK_BENCHMARK="1"),
                           stdout=subprocess.PIPE, text=True) as child:
         for line in child.stdout:

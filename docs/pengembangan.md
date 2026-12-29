@@ -69,6 +69,10 @@ Windows, serta Linux dengan X11 dan Wayland:
 cargo test -p gitok-app --test flows -- run
 ```
 
+Untuk [uji beban proyek besar](benchmarks/README.md#uji-beban-proyek-besar),
+jalankan `python3 scripts/benchmark.py --load --release > beban.json`.
+Perintah ini membuka aplikasi dan membuat repo sementara.
+
 Untuk menjalankan hanya [alur GUI dari membuka repo hingga mencoba ulang Sync](../crates/gitok-app/src/app/flows/end_to_end.rs), gunakan perintah berikut di Bash.
 
 ```sh

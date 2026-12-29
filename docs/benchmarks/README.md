@@ -27,6 +27,49 @@ Ringkasan memakai satu nilai per proses. Untuk interaksi dan RAM, nilai itu adal
 - `fetch_draws_1s` menghitung render komponen utama selama satu detik saat fetch sengaja diperlambat. Jendela yang tertutup dapat berhenti digambar. Nilai nol tidak memberikan informasi FPS layar.
 - Dua detik setelah fetch selesai, aplikasi dibiarkan diam selama sembilan detik. Skrip membaca CPU kumulatif dan memori residen proses Gitok sebanyak empat kali dengan jeda dua detik. CPU dihitung terhadap satu inti. RAM memakai median dalam MB desimal. Di macOS resolusi waktu CPU dari `ps` adalah 0,01 detik, sehingga selisih 0,01 detik setara sekitar 0,17% selama enam detik.
 
+## Uji beban proyek besar
+
+Untuk mengukur pemindaian dan scroll di jendela Gitok Dev, jalankan perintah berikut tiga kali dengan nama berkas berbeda. Gunakan `--release` untuk profil teroptimasi. Setiap proses membuat proyek baru di folder sementara.
+
+```sh
+python3 scripts/benchmark.py --load --release > beban-1.json
+python3 scripts/benchmark.py --load --release > beban-2.json
+python3 scripts/benchmark.py --load --release > beban-3.json
+python3 scripts/benchmark.py --summary beban-1.json beban-2.json beban-3.json
+```
+
+[Penyiapan proyek](../../crates/gitok-app/tests/flows.rs) membuat 10.000 commit linear dengan `git fast-import`. Commit terakhir menyertakan 3.000 berkas teks dan 200 submodule satu tingkat yang diklon dari satu repo lokal. Tes mengubah semua berkas teks tanpa staging. [Skenario GUI](../../crates/gitok-app/src/app/flows/load.rs) memeriksa status 201 repo, jumlah perubahan dan jumlah commit yang dimuat.
+
+- Gitok lebih dulu membuka proyek kecil. Pengukuran buka proyek besar dan pindai ulang mencakup pembacaan workspace sampai gambar eksplisit selesai. Pemeriksaan kesiapan berjarak 50 ms. Waktu pembuatan proyek dan startup aplikasi dikecualikan.
+- History memuat halaman awal 200 commit. Tes kemudian menaikkan batas ke 10.000 dan membaca seluruh daftar sekali. Kedua waktu diukur terpisah.
+- Setiap daftar digulir 30 kali ke bawah dan 30 kali kembali ke atas. Tiap sampel mengukur waktu dari permintaan pindah baris sampai gambar eksplisit selesai. Tes memeriksa perubahan posisi dan memberi jeda 16 ms di luar sampel. Angka ini tidak mengukur FPS monitor. P95 memakai peringkat ke-57 dari 60 sampel terurut. Tabel merangkum statistik tiap proses.
+- RSS hanya mencakup proses Gitok. Pengambilan sampel dimulai 300 ms sebelum membuka proyek besar dan berlanjut hingga scroll selesai, dengan jeda 50 ms setelah tiap pembacaan. Puncak singkat dapat terlewat.
+- Git berjalan langsung. Skrip menghitung sesi Git Trace2 dan interval yang bertumpang tindih dari `start` sampai `atexit`, termasuk proses anak Git. Penulisan trace ikut menambah beban. Trace mentah dihapus bersama folder sementara. JSON menyimpan jumlah proses, waktu render dan sampel RSS.
+
+### Hasil macOS dengan profil release
+
+Gitok Dev 0.2.1, kode dasar `e66200a` dengan pengukuran ENG-08, macOS 27.2.1, Apple M3 Pro, RAM 18 GiB, Git 2.51.0, jendela 900 × 540. Cache OS dipertahankan. Data mentah tersedia untuk [proses 1](macos-load-1.json), [proses 2](macos-load-2.json) dan [proses 3](macos-load-3.json).
+
+| Uji beban | Minimum | Median | Maksimum |
+| --- | ---: | ---: | ---: |
+| Buka proyek (ms) | 2240,689 | 3107,183 | 4004,668 |
+| Pindai ulang (ms) | 1874,859 | 2551,034 | 2713,388 |
+| Halaman awal History (ms) | 52,936 | 53,104 | 58,024 |
+| Seluruh History (ms) | 103,808 | 104,978 | 105,670 |
+| Scroll Changes median (ms) | 2,093 | 2,138 | 2,381 |
+| Scroll Changes p95 (ms) | 4,355 | 4,711 | 5,721 |
+| Scroll History median (ms) | 1,583 | 1,722 | 1,734 |
+| Scroll History p95 (ms) | 2,008 | 3,419 | 3,464 |
+| Puncak RSS Gitok (MB) | 114,754 | 116,638 | 120,734 |
+| Proses Git saat buka | 1007 | 1007 | 1007 |
+| Puncak Git aktif saat buka | 6 | 8 | 8 |
+| Proses Git saat pindai ulang | 1007 | 1007 | 1007 |
+| Puncak Git aktif saat pindai ulang | 6 | 6 | 7 |
+| Proses Git saat scroll dan riwayat | 2 | 2 | 2 |
+| Puncak Git aktif saat scroll dan riwayat | 1 | 1 | 1 |
+
+Setiap pemindaian menjalankan 1.007 proses Git untuk 201 repo. Paling banyak delapan proses aktif bersamaan. Sebelum mengubah batas paralelisme, ukur perintah mana yang bisa dihindari saat repo tidak berubah. Waktu buka bervariasi dari 2,24 hingga 4,00 detik. Ketiga pengukuran ini dilakukan di mesin kerja aktif, termasuk pemeriksaan Clippy menjelang akhir pengukuran ketiga.
+
 ## Hasil awal macOS
 
 Gitok Dev 0.2.1 dengan profil dev (dependensi eksternal memakai opt-level 1), kode dasar `25ad928` dengan tambahan pengukuran ENG-01. Mac15,6, Apple M3 Pro 11 inti, RAM 18 GiB, macOS 27.2.1, Git 2.51.0, Rust 1.101.0. Data mentah tersedia untuk [proses pertama](macos-dev.json), [kedua](macos-dev-2.json) dan [ketiga](macos-dev-3.json).

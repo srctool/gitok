@@ -89,7 +89,7 @@ fn main() -> ExitCode {
     fs::create_dir(&bin).unwrap();
     let compare_git = env::var_os("GITOK_BENCHMARK_GIT").is_some();
     let git_entry = bin.join(git.file_name().unwrap());
-    if compare_git {
+    if compare_git || env::var_os("GITOK_LOAD_TEST").is_some() {
         // PATH tersaring bisa membuang direktori Git bersama CLI agent.
         // Pertahankan hanya Git yang dipilih untuk menyiapkan proyek.
         #[cfg(unix)]
@@ -182,6 +182,11 @@ fn main() -> ExitCode {
     app.arg("--check-flows")
         .arg(root.join("project"))
         .envs(environment);
+    if env::var_os("GITOK_LOAD_TEST").is_some()
+        && let Some(trace) = env::var_os("GITOK_LOAD_TRACE")
+    {
+        app.env("GIT_TRACE2_EVENT", trace);
+    }
     if env::var_os("GITOK_BENCHMARK").is_some() {
         let launch = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
         app.env("GITOK_LAUNCH_US", launch.as_micros().to_string());
@@ -459,6 +464,53 @@ fn prepare(root: &Path, environment: &[(&str, OsString)]) {
             &seed,
             &["push", "--quiet", "--set-upstream", "origin", "main"],
         );
+    }
+    if env::var_os("GITOK_LOAD_TEST").is_some() {
+        let repo = root.join("load");
+        git(root, &["init", "-q", "-b", "seed", "load"]);
+        let mut stream = Vec::new();
+        for i in 1..=10_000 {
+            let message = format!("Revision {i}");
+            let time = 1_700_000_000 + i * 60;
+            let len = message.len();
+            writeln!(
+                stream,
+                "commit refs/heads/main\ncommitter Test <test@example.com> {time} +0000"
+            )
+            .unwrap();
+            writeln!(
+                stream,
+                "data {len}\n{message}\nM 100644 inline revision.txt\ndata {len}\n{message}\n"
+            )
+            .unwrap();
+        }
+        let mut importer = Command::new(&environment[2].1)
+            .current_dir(&repo)
+            .args(["fast-import", "--quiet"])
+            .envs(environment.iter().map(|(name, value)| (name, value)))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        importer.stdin.take().unwrap().write_all(&stream).unwrap();
+        assert!(importer.wait().unwrap().success());
+        git(&repo, &["switch", "-q", "main"]);
+        for i in 0..3000 {
+            fs::write(repo.join(format!("item-{i:04}.txt")), "base\n").unwrap();
+        }
+        let mut modules = String::new();
+        for i in 0..200 {
+            let path = format!("libs/unit-{i:03}");
+            git(&repo, &["clone", "-q", "../auth.git", &path]);
+            modules.push_str(&format!(
+                "[submodule \"{path}\"]\n\tpath = {path}\n\turl = ../auth.git\n"
+            ));
+        }
+        fs::write(repo.join(".gitmodules"), modules).unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "--amend", "--no-edit"]);
+        for i in 0..3000 {
+            fs::write(repo.join(format!("item-{i:04}.txt")), "edited\n").unwrap();
+        }
     }
     git(root, &["clone", "--quiet", "auth.git", "friend"]);
     git(

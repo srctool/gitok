@@ -49,6 +49,7 @@ use crate::{
 };
 
 mod end_to_end;
+mod load;
 mod recovery;
 #[cfg(feature = "visual-tests")]
 mod visual;
@@ -96,6 +97,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             core_repo: root.join("libs/core"),
             root,
         };
+        if env::var_os("GITOK_LOAD_TEST").is_some() {
+            load::run(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_VISUAL").is_some() {
             #[cfg(feature = "visual-tests")]
             {

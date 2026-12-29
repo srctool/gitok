@@ -1,6 +1,6 @@
 mod common;
 use common::{git, repository};
-use gitok_core::{Signature, SignatureProblem, verify_signature};
+use gitok_core::{Signature, verify_signature};
 
 #[test]
 fn message_text_does_not_count_as_a_signature() {
@@ -18,6 +18,7 @@ fn message_text_does_not_count_as_a_signature() {
 #[cfg(unix)]
 #[test]
 fn ssh_verification_uses_local_trust_and_leaves_history_unchanged() {
+    use gitok_core::SignatureProblem;
     use std::{fs, process::Command};
     let dir = repository(&[("file", b"ok")]);
     let path = dir.path();

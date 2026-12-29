@@ -1,11 +1,13 @@
 """Tes generator pemberitahuan tanpa akses jaringan."""
 from pathlib import Path
+from unittest.mock import patch
 import runpy
 import tempfile
 import unittest
 
 
-notices = runpy.run_path(str(Path(__file__).with_name("license-inventory.py")))["notices"]
+inventory = runpy.run_path(str(Path(__file__).with_name("license-inventory.py")))
+notices = inventory["notices"]
 HEADER = "crate,version,declared_license,root_license_files\n"
 
 
@@ -50,6 +52,56 @@ class NoticeTests(unittest.TestCase):
                 result = notices(rows, {key: self.package}, {key: (status, [])})
                 self.assertEqual(b"Apache-2.0 option" in result, allowed)
                 self.assertEqual(b"REVIEW:" in result, not allowed)
+
+    def test_objc2_later_and_historical_notices_keep_review_open(self):
+        for key in inventory["OBJC2_MIT"]:
+            with self.subTest(key=key):
+                rows = HEADER + f"{key[0]},{key[1]},MIT,\n"
+                draft = notices(rows, {key: self.package}, {key: ("summary", [])})
+                self.assertIn(b"Copyright 2026 Mads Marquart", draft)
+                self.assertIn(b"Copyright (c) Steven Sheldon", draft)
+                self.assertIn(b"REVIEW: check earlier contributor notices", draft)
+                self.assertNotIn(b"Apache-2.0 option", draft)
+
+    def test_unknown_objc2_crates_do_not_inherit_the_reviewed_options(self):
+        for key, declared in [
+            (("objc2", "0.6.6"), "MIT"),
+            (("objc2-unknown", "0.3.2"), "Zlib OR Apache-2.0 OR MIT"),
+        ]:
+            rows = HEADER + f"{key[0]},{key[1]},{declared},\n"
+            draft = notices(rows, {key: self.package}, {key: ("summary", [])})
+            self.assertIn(b"REVIEW: summary", draft)
+            self.assertNotIn(b"Copyright", draft)
+            self.assertNotIn(b"Apache-2.0 option", draft)
+
+    def test_objc2_notice_integrity(self):
+        source = inventory["OUTPUT"] / "upstream/objc2"
+        for name in inventory["OBJC2_BLOBS"]:
+            (self.folder / name).write_bytes((source / name).read_bytes())
+        check = inventory["check_objc2"]
+        check(self.folder)
+        for name in inventory["OBJC2_BLOBS"]:
+            with self.subTest(name=name):
+                path = self.folder / name
+                path.write_bytes(b"changed")
+                with self.assertRaisesRegex(SystemExit, "notice mismatch"):
+                    check(self.folder)
+                path.write_bytes((source / name).read_bytes())
+
+    def test_syntax_collection_is_distinct_from_the_crate_license(self):
+        (self.folder / "LICENSE").write_bytes(b"Crate license")
+        key = ("two-face", "0.4.5")
+        draft = notices(HEADER + "two-face,0.4.5,MIT,LICENSE\n", {key: self.package}, {})
+        self.assertIn(b"Crate license", draft)
+        self.assertEqual(draft.count(b"<summary>syntaxes/"), 63)
+        self.assertNotIn(b"\n# Themes\n", draft)
+
+    def test_unknown_syntax_features_or_version_require_review(self):
+        tree = inventory["production_tree"]
+        for line in ["two-face v0.4.5|syntect-onig", "two-face v0.5.0|syntect-fancy"]:
+            with patch.dict(tree.__globals__, cargo=lambda *args: line):
+                with self.assertRaisesRegex(SystemExit, "Review syntax data"):
+                    tree("test-target")
 
     def test_assets_keep_code_and_icon_notices_separate(self):
         (self.folder / "LICENSE-LUCIDE").write_bytes(b"Icon attribution")

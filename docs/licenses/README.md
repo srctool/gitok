@@ -90,23 +90,47 @@ internal. Paket rilis belum menyertakannya. Indeks mencakup gabungan empat
 target. Setiap nama berkas mengacu ke nomor teks di bagian bawah.
 Hanya isi yang identik per byte yang berbagi nomor.
 
-Pada tahap 5 terdapat 864 rujukan berkas dan 70 rujukan header kode
-AccessKit serta Pathfinder, dengan 320 teks unik. Generator mengambil
+Pada tahap 6 terdapat 873 rujukan berkas dan 70 rujukan header kode
+AccessKit serta Pathfinder, dengan 323 teks unik. Generator mengambil
 blok komentar awal yang memuat baris hak cipta. Pemeriksaan ini belum
 mencakup komentar di tengah berkas atau atribusi kode dependensi lain.
 
-Untuk 15 entri objc2 yang menawarkan Zlib, Apache-2.0 atau MIT, draf
-menyertakan teks standar Apache-2.0 bersama ringkasan upstream. Empat
-entri bertanda `REVIEW:` hanya mendeklarasikan MIT, yaitu block2 0.6.2,
-objc2 0.6.5, objc2-encode 4.1.0 dan objc2-foundation 0.3.2. Periksa
-[perubahan lisensi](https://github.com/madsmtm/objc2/commit/cfb199226661ec6e4939fcd7cd7531b3c5453076)
-dan [diskusi pengelola](https://github.com/madsmtm/objc2/issues/23)
-sebelum menetapkan atribusi untuk versi tersebut.
+### Atribusi objc2
+
+[Perbaikan upstream](https://github.com/madsmtm/objc2/commit/ee9a7ada2131f5944b8750428e265c15632f2a19)
+menambahkan teks lengkap setelah revisi yang dikunci Gitok. Draf mencatat
+sumber itu secara terpisah dari LICENSE.md yang ada pada revisi paket.
+Untuk 15 entri yang menawarkan Zlib, Apache-2.0 atau MIT, generator memakai
+[teks Apache upstream](upstream/objc2/LICENSE-APACHE.txt). Daftar pasangan
+nama dan versi bersifat eksplisit agar crate baru tidak otomatis ikut.
+
+Empat entri bertanda `REVIEW:` hanya mendeklarasikan MIT, yaitu block2 0.6.2,
+objc2 0.6.5, objc2-encode 4.1.0 dan objc2-foundation 0.3.2. Draf menampilkan
+[teks MIT tambahan](upstream/objc2/LICENSE-MIT.txt) dan menyimpan
+[pemberitahuan historis](upstream/objc2/LICENSE.txt) secara terpisah.
+Berkas historis berasal dari sebelum [perubahan ini](https://github.com/madsmtm/objc2/commit/cfb199226661ec6e4939fcd7cd7531b3c5453076).
+[Pengelola belum memastikan kelengkapan atribusi kontributor lain](https://github.com/madsmtm/objc2/issues/826#issuecomment-6107377999).
+Telusuri asal kode dari [riwayat kontribusi](https://github.com/madsmtm/objc2/issues/23)
+sebelum menutup keempat entri ini.
+
+### Ikon dan data sintaks
 
 Draf memisahkan [pemberitahuan Apache-2.0](upstream/gpui-kit/LICENSE-APACHE)
 untuk kode gpui-kit-assets 1.1.0 dari teks lisensi ikonnya. Manifest dan
 kedua berkas cocok dengan [revisi GPUI Kit](https://github.com/longbridge/gpui-kit/tree/69b14e8f8481e4e675b179c38dfff33e29b304f5).
-Tetap tinjau data sintaks, aset dan pustaka native sebelum distribusi.
+Di gpui-component 1.1.0, `src/highlighter/syntect_backend.rs` memanggil
+`two_face::syntax::extra_newlines`. Keempat target menggunakan fitur
+`syntect-fancy` dari two-face 0.4.5. Pemeriksaan membandingkan ID blob
+manifest, koleksi sintaks dan data atribusi dengan [revisi sumber](https://github.com/CosmicHorrorDev/two-face/tree/4f766bcb4499f6340e8d6dd715ab64f52c6e8ca4).
+Perubahan versi atau fitur memerlukan pemeriksaan ulang.
+
+[Salinan atribusi sintaks](upstream/two-face/SYNTAXES.md) mencakup pengantar
+dan 63 bagian sintaks dari [berkas asli](https://github.com/CosmicHorrorDev/two-face/blob/4f766bcb4499f6340e8d6dd715ab64f52c6e8ca4/generated/acknowledgements_full.md)
+dengan ID blob `cb7d096c545ba60495476ef76d30f129a8342648`. Untuk membuatnya
+ulang, ambil teks sebelum baris `# Themes`, normalkan akhir baris ke LF,
+hapus spasi dan tab di ujung baris, lalu akhiri dengan satu LF. Tema
+two-face tidak dipanggil oleh jalur penyorotan ini. Periksa kembali aset
+di biner akhir sebelum distribusi.
 
 ## Aset
 
@@ -115,7 +139,7 @@ Tetap tinjau data sintaks, aset dan pustaka native sebelum distribusi.
 | Ikon aplikasi | [Sumber SVG](../../assets/icon.svg) dan hasil konversi ICNS, ICO serta PNG ada di assets. Periksa asal desain dan atribusi. Varian icon-dev dipakai saat pengembangan. |
 | Lucide dan Feather | [main.rs](../../crates/gitok-app/src/main.rs) memasang AllAssets dari gpui-kit-assets 1.1.0. Katalog native berisi 1.830 SVG. [LICENSE-LUCIDE](LICENSE-LUCIDE) disalin utuh dari crate, termasuk ISC Lucide dan MIT untuk ikon turunan Feather. |
 | Font | Repositori tidak melacak berkas TTF, TTC, OTF atau WOFF. [Komponen](../../crates/gitok-app/src/components.rs) memakai keluarga font tema. Periksa juga biner akhir. Berkas font pengujian dalam sumber dependensi belum membuktikan font itu dikirim. |
-| Tema dan sintaks | [Tema Gitok](../../crates/gitok-app/themes/gitok.json) ditanam oleh [theme.rs](../../crates/gitok-app/src/theme.rs). Periksa data sintaks dan tema bawaan syntect 5.3.0 yang masuk biner. |
+| Tema dan sintaks | [Tema Gitok](../../crates/gitok-app/themes/gitok.json) ditanam oleh [theme.rs](../../crates/gitok-app/src/theme.rs). Jalur penyorotan memakai syntect 5.3.0 dan koleksi two-face di atas. |
 | Metadata Linux | [AppStream](../../packaging/linux/local.gitok.metainfo.xml) menyebut MIT untuk metadata dan Apache-2.0 untuk proyek. |
 
 ## Pemeriksaan distribusi

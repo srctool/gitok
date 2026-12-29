@@ -16,6 +16,57 @@ TARGETS = (
 )
 
 
+# Berkas lengkap ditambahkan setelah rilis ini, bukan bagian dari paket Cargo.
+OBJC2_FIX = "ee9a7ada2131f5944b8750428e265c15632f2a19"
+OBJC2_BLOBS = {
+    "LICENSE-MIT.txt": "ce8c4c17fd88f6cf5f3720c08fa685434e3cbcbb",
+    "LICENSE-APACHE.txt": "367635181689ec6e1efadf43eaa48503acaf34a8",
+    "LICENSE.txt": "e9ab3babc0d8602b83dccde8a462f8f3dc1e52ad",
+}
+OBJC2_MIT = {
+    ("block2", "0.6.2"),
+    ("objc2", "0.6.5"),
+    ("objc2-encode", "4.1.0"),
+    ("objc2-foundation", "0.3.2"),
+}
+OBJC2_APACHE = {
+    ("dispatch2", "0.3.1"),
+    ("objc2-app-kit", "0.3.2"),
+    ("objc2-cloud-kit", "0.3.2"),
+    ("objc2-core-data", "0.3.2"),
+    ("objc2-core-foundation", "0.3.2"),
+    ("objc2-core-graphics", "0.3.2"),
+    ("objc2-core-image", "0.3.2"),
+    ("objc2-core-services", "0.3.2"),
+    ("objc2-core-text", "0.3.2"),
+    ("objc2-core-video", "0.3.2"),
+    ("objc2-metal", "0.3.2"),
+    ("objc2-quartz-core", "0.3.2"),
+    ("objc2-security", "0.3.2"),
+    ("objc2-uniform-type-identifiers", "0.3.2"),
+    ("objc2-user-notifications", "0.3.2"),
+}
+
+
+def check_syntaxes(folder, notice):
+    # Koleksi GPUI memakai extra_newlines() dengan backend fancy.
+    for path, expected in [
+        (folder / "Cargo.toml.orig", "05fd02cefa13dad38b38ae61793fb6106b3756d1"),
+        (folder / "generated/syntaxes-fancy-newlines.bin", "41f57099b64e492dfa9bf40ea9af74f624001440"),
+        (folder / "generated/acknowledgements_full.bin", "5cd99fa2247948ec3327b9b3aa2dbb14eb96b244"),
+        (notice, "c2becba5d68dc2294e2eb38a1d2a4200169330e5"),
+    ]:
+        if not path.is_file() or git_blob(path) != expected:
+            raise SystemExit(f"Syntax data mismatch: {path}")
+
+
+def check_objc2(folder):
+    for name, expected in OBJC2_BLOBS.items():
+        path = folder / name
+        if not path.is_file() or git_blob(path) != expected:
+            raise SystemExit(f"objc2 notice mismatch: {path}")
+
+
 def cargo(*args):
     return subprocess.check_output(
         ["cargo", *args, "--locked"], cwd=ROOT, encoding="utf-8"
@@ -26,12 +77,15 @@ def production_tree(target):
     tree = cargo(
         "tree", "--offline", "-p", "gitok-app", "--features", "production",
         "--target", target, "--edges", "normal,no-proc-macro",
-        "--prefix", "none", "--format", "{p}",
+        "--prefix", "none", "--format", "{p}|{f}",
     )
     # Cargo dapat menambahkan jalur lokal atau penanda (*) setelah versi.
     result = set()
     for line in tree.splitlines():
-        name, version, *_ = line.split()
+        package, features = line.removesuffix(" (*)").rsplit("|", 1)
+        name, version, *_ = package.split()
+        if name == "two-face" and (version, features) != ("v0.4.5", "syntect-fancy"):
+            raise SystemExit(f"Review syntax data for {target}: {line}")
         if not version.startswith("v"):
             raise ValueError(f"Unexpected cargo tree output: {line}")
         result.add((name, version[1:]))
@@ -108,6 +162,7 @@ def check_sources(review, packages):
             if checked[path] != expected:
                 raise SystemExit(f"License mismatch: {path}")
             sources[key][1].append(path)
+    check_objc2(OUTPUT / "upstream/objc2")
     return sources
 
 
@@ -163,6 +218,9 @@ def inventory(packages, targets):
             if lucide is not None:
                 raise ValueError("Multiple gpui-kit-assets versions")
             lucide = (folder / "LICENSE-LUCIDE").read_bytes()
+    if ("two-face", "0.4.5") in packages:
+        folder = Path(packages[("two-face", "0.4.5")]["manifest_path"]).parent
+        check_syntaxes(folder, OUTPUT / "upstream/two-face/SYNTAXES.md")
     if ("gpui-kit-assets", "1.1.0") in packages:
         assets = Path(packages[("gpui-kit-assets", "1.1.0")]["manifest_path"]).parent
         if git_blob(assets / "Cargo.toml.orig") != "7af04bde12cf6df9d3486a9b14a56f2c20816e5a":
@@ -203,10 +261,7 @@ def apache_option(key, status, declared):
         return status == "no-root-file" and declared == "MIT/Apache-2.0"
     if status != "summary" or declared != "Zlib OR Apache-2.0 OR MIT":
         return False
-    name, version = key
-    return key == ("dispatch2", "0.3.1") or (
-        name.startswith("objc2-") and version == "0.3.2"
-    )
+    return key in OBJC2_APACHE
 
 
 def notices(inventory_csv, packages, sources):
@@ -241,7 +296,17 @@ def notices(inventory_csv, packages, sources):
             elif status == "matched-source":
                 index.append("  Matching source tree: 1cd5966d3d7c3d395b6886d1ed63eb7b306f9be3.")
             elif apache_option(key, status, row["declared_license"]):
-                reference("Apache-2.0 option (standard text)", (ROOT / "LICENSE").read_bytes())
+                if key in OBJC2_APACHE:
+                    reference(f"Apache-2.0 option (objc2 {OBJC2_FIX})",
+                              (OUTPUT / "upstream/objc2/LICENSE-APACHE.txt").read_bytes())
+                else:
+                    reference("Apache-2.0 option (standard text)", (ROOT / "LICENSE").read_bytes())
+            elif status == "summary" and key in OBJC2_MIT and row["declared_license"] == "MIT":
+                reference(f"MIT text added upstream in objc2 {OBJC2_FIX}",
+                          (OUTPUT / "upstream/objc2/LICENSE-MIT.txt").read_bytes())
+                reference("Historical objc2 repository notice (LICENSE.txt)",
+                          (OUTPUT / "upstream/objc2/LICENSE.txt").read_bytes())
+                index.append("  REVIEW: check earlier contributor notices (objc2 issue 826).")
             elif status != "source-file":
                 index.append(f"  REVIEW: {status}")
         if key[0] == "gpui-kit-assets":
@@ -250,6 +315,9 @@ def notices(inventory_csv, packages, sources):
                 reference("Crate code (Apache-2.0)", license_path.read_bytes())
             else:
                 index.append("  REVIEW: verify crate code separately from icons.")
+        if key == ("two-face", "0.4.5"):
+            path = OUTPUT / "upstream/two-face/SYNTAXES.md"
+            reference("Embedded syntax acknowledgements (two-face 0.4.5)", path.read_bytes())
         if key[0] in ("accesskit", "pathfinder_geometry") or key[0].startswith("accesskit_"):
             for name, header in source_headers(folder):
                 reference(name, header)

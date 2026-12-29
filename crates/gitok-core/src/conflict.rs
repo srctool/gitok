@@ -36,6 +36,30 @@ fn error(message: impl ToString) -> GitError {
     GitError::Failed(message.to_string())
 }
 
+pub(crate) fn marker_size(repo: &Path, path: &Path) -> Result<usize, GitError> {
+    let args = ["check-attr", "-z", "conflict-marker-size", "--"];
+    let attr = git::read(repo, args.iter().map(OsStr::new).chain([path.as_os_str()]))?;
+    Ok(attr
+        .split(|b| *b == 0)
+        .nth(2)
+        .and_then(|value| std::str::from_utf8(value).ok())
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|size| *size > 0)
+        .unwrap_or(7))
+}
+
+/// Periksa tiap penanda secara terpisah. Pembuka bisa sudah dihapus
+/// sementara pemisah, sisi dasar atau penutup masih ada.
+pub(crate) fn has_markers(content: &[u8], width: usize) -> bool {
+    content.split(|b| *b == b'\n').any(|bytes| {
+        let Some(&first @ (b'<' | b'>' | b'|' | b'=')) = bytes.first() else {
+            return false;
+        };
+        let count = bytes.iter().take_while(|&&b| b == first).count();
+        count == width && bytes.get(count).is_none_or(u8::is_ascii_whitespace)
+    })
+}
+
 fn text(bytes: Vec<u8>) -> Result<String, GitError> {
     if bytes.len() > LIMIT || bytes.contains(&0) {
         return Err(error(UNSUPPORTED));
@@ -88,15 +112,7 @@ impl Conflict {
         let permissions = fs::symlink_metadata(repo.join(path))
             .map_err(error)?
             .permissions();
-        let args = ["check-attr", "-z", "conflict-marker-size", "--"];
-        let attr = git::read(repo, args.iter().map(OsStr::new).chain([path.as_os_str()]))?;
-        let marker_size = attr
-            .split(|b| *b == 0)
-            .nth(2)
-            .and_then(|value| std::str::from_utf8(value).ok())
-            .and_then(|value| value.parse::<usize>().ok())
-            .filter(|size| *size > 0)
-            .unwrap_or(7);
+        let marker_size = marker_size(repo, path)?;
         Ok(Self {
             marker_size,
             path: path.to_owned(),
@@ -122,14 +138,7 @@ impl Conflict {
     }
 
     fn result(&self, edited: &str) -> Result<String, GitError> {
-        if edited.lines().any(|line| {
-            let bytes = line.as_bytes();
-            let Some(&first @ (b'<' | b'>' | b'|' | b'=')) = bytes.first() else {
-                return false;
-            };
-            let count = bytes.iter().take_while(|&&b| b == first).count();
-            count == self.marker_size && bytes.get(count).is_none_or(u8::is_ascii_whitespace)
-        }) {
+        if has_markers(edited.as_bytes(), self.marker_size) {
             return Err(error(
                 "Remove the remaining conflict markers before resolving.",
             ));

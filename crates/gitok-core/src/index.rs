@@ -14,13 +14,32 @@ use crate::{
 /// Untuk file yang bentrok, ini menandainya sudah selesai; ditolak selama
 /// penanda konfliknya masih ada, karena akan ikut ter-commit.
 pub fn stage(repo: &Path, changes: &[Change]) -> Result<(), GitError> {
-    if let Some(change) = changes.iter().find(|change| {
-        change.kind == ChangeKind::Conflicted && has_conflict_markers(&repo.join(&change.path))
-    }) {
-        return Err(GitError::Failed(format!(
-            "{} still has conflict markers (<<<<<<<). Edit the file first, then mark it as resolved.",
-            change.path.display()
-        )));
+    for change in changes
+        .iter()
+        .filter(|change| change.kind == ChangeKind::Conflicted)
+    {
+        let path = &change.path;
+        let file = repo.join(path);
+        let unreadable = |error: std::io::Error| {
+            GitError::Failed(format!(
+                "Cannot check {} for conflict markers. {error}",
+                path.display()
+            ))
+        };
+        match fs::symlink_metadata(&file) {
+            // Penghapusan sengaja dan pointer bukan resolusi teks.
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(unreadable(err)),
+            Ok(meta) if !meta.is_file() => continue,
+            Ok(_) => {}
+        }
+        let width = crate::conflict::marker_size(repo, path)?;
+        if crate::conflict::has_markers(&fs::read(file).map_err(unreadable)?, width) {
+            return Err(GitError::Failed(format!(
+                "{} still has conflict markers. Edit the file first, then mark it as resolved.",
+                path.display()
+            )));
+        }
     }
     with_paths(repo, &["add", "--all"], changes)
 }
@@ -100,15 +119,6 @@ fn commit_hash(
 /// Commit pada HEAD; `None` bila belum ada.
 fn head(repo: &Path) -> Option<Vec<u8>> {
     git::read(repo, ["rev-parse", "--verify", "--quiet", "HEAD"]).ok()
-}
-
-/// File yang tidak bisa dibaca, misalnya sudah dihapus, tidak punya penanda.
-fn has_conflict_markers(file: &Path) -> bool {
-    fs::read(file).is_ok_and(|content| {
-        content
-            .split(|byte| *byte == b'\n')
-            .any(|line| line.starts_with(b"<<<<<<< "))
-    })
 }
 
 pub(crate) fn with_paths(

@@ -134,3 +134,43 @@ fn rerere_review_and_rejection_leave_rebase_unstaged() {
     assert!(conflict.resolve(repo, &proposal.resolved).is_err());
     assert_eq!(fs::read(repo.join(path)).unwrap(), b"editor change\n");
 }
+
+#[test]
+fn direct_stage_and_resolver_reject_the_same_remaining_markers() {
+    for width in [7, 5] {
+        let dir = conflict();
+        let repo = dir.path();
+        write(
+            repo,
+            ".gitattributes",
+            format!("* conflict-marker-size={width}\n"),
+        );
+        git(repo, &["checkout", "--conflict=merge", "--", "a file"]);
+        let full = fs::read_to_string(repo.join("a file")).unwrap();
+        let partial = full.split_once('\n').unwrap().1;
+        let remaining = git(repo, &["ls-files", "-u"]);
+        for content in [full.as_str(), partial] {
+            write(repo, "a file", content);
+            let item = Conflict::read(repo, Path::new("a file")).unwrap();
+            assert!(item.preview(content, false).is_err());
+            assert!(item.resolve(repo, content).is_err());
+            let changes = common::status(repo).conflicts;
+            assert_eq!(changes.len(), 1);
+            let error = gitok_core::stage(repo, &changes).unwrap_err().to_string();
+            assert!(error.contains("conflict markers"), "{error}");
+            assert_eq!(git(repo, &["ls-files", "-u"]), remaining);
+        }
+        if width == 5 {
+            write(repo, "a file", "Heading\n==========\n");
+        } else {
+            fs::remove_file(repo.join("a file")).unwrap();
+        }
+        gitok_core::stage(repo, &common::status(repo).conflicts).unwrap();
+        assert_eq!(git(repo, &["ls-files", "-u"]), "");
+        if width == 5 {
+            assert_eq!(git(repo, &["show", ":a file"]), "Heading\n==========");
+        } else {
+            assert!(git(repo, &["ls-files", "--", "a file"]).is_empty());
+        }
+    }
+}

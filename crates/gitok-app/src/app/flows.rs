@@ -8855,11 +8855,44 @@ async fn rerere(flow: &mut Flow<'_>, repos: &Repos) {
         )
     };
     merge();
+    // Mark as resolved dari tombol baris maupun menu memakai toggle_staging_for_file.
+    flow.open_project(&repo).await;
+    let before = head(&repo);
+    let stages = git(&repo, &["ls-files", "-u"]);
+    for width in [7, 5] {
+        fs::write(
+            repo.join(".gitattributes"),
+            format!("* conflict-marker-size={width}\n"),
+        )
+        .unwrap();
+        git(&repo, &["checkout", "--conflict=merge", "--", "file"]);
+        let full = fs::read_to_string(repo.join("file")).unwrap();
+        for text in [full.as_str(), full.split_once('\n').unwrap().1] {
+            fs::write(repo.join("file"), text).unwrap();
+            flow.reload().await;
+            let file = flow.status(&repo).conflicts.remove(0);
+            flow.with(|app, w, cx| app.toggle_staging_for_file(Area::Conflicts, &file, w, cx));
+            flow.idle().await;
+            let error = flow.error();
+            let count = flow.status(&repo).conflicts.len();
+            flow.check(
+                "Mark as resolved leaves unresolved markers and the index intact",
+                error.contains("conflict markers")
+                    && count == 1
+                    && head(&repo) == before
+                    && git(&repo, &["ls-files", "-u"]) == stages
+                    && fs::read_to_string(repo.join("file")).unwrap() == text,
+                format_args!("{width} {error}"),
+            );
+        }
+    }
+    fs::remove_file(repo.join(".gitattributes")).unwrap();
+    git(&repo, &["checkout", "--conflict=merge", "--", "file"]);
     fs::write(repo.join("file"), "remembered\n").unwrap();
     git(&repo, &["rerere"]);
     git(&repo, &["merge", "--abort"]);
     merge();
-    flow.open_project(&repo).await;
+    flow.reload().await;
     let change = flow.status(&repo).conflicts.remove(0);
     let view = flow.with(|app, w, cx| {
         app.open_file(super::diff::Source::Area(Area::Conflicts), change, cx);

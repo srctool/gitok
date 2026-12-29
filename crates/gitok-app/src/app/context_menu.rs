@@ -231,13 +231,7 @@ impl Target {
                         Area::Conflicts => crate::i18n::navigation::MARK_AS_RESOLVED,
                     };
                     menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
-                        if app
-                            .selected_repo()
-                            .and_then(|r| r.status())
-                            .is_some_and(|s| s.changes(area).contains(&target))
-                        {
-                            app.toggle_stage(area, vec![target.clone()], window, cx);
-                        }
+                        app.toggle_staging_for_file(area, &target, window, cx);
                     }));
                     if area == Area::Unstaged
                         && change.can_discard()

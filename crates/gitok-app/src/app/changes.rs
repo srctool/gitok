@@ -556,6 +556,23 @@ impl Gitok {
     }
 
     /// Pindahkan perubahan ke sisi lain area stage.
+    /// Tombol baris dan menu klik kanan harus memakai target yang sama.
+    pub(super) fn toggle_staging_for_file(
+        &mut self,
+        area: Area,
+        change: &Change,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .selected_repo()
+            .and_then(|repo| repo.status())
+            .is_some_and(|status| status.changes(area).contains(change))
+        {
+            self.toggle_stage(area, vec![change.clone()], window, cx);
+        }
+    }
+
     pub(super) fn toggle_stage(
         &mut self,
         area: Area,
@@ -848,7 +865,7 @@ fn stage_button(
         // Barisnya sendiri juga bisa ditekan.
         cx.stop_propagation();
         let _ = owner.update(cx, |this, cx| {
-            this.toggle_stage(area, vec![change.clone()], window, cx);
+            this.toggle_staging_for_file(area, &change, window, cx);
         });
     })
 }

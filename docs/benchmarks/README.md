@@ -103,7 +103,9 @@ Hasil Gitok Dev 0.2.1 pada basis `08762a8` dengan pengukuran REL-01, profil rele
 | Commit submodule (ms) | 3200,987 | 4127,203 | 4898,998 |
 | Puncak RSS Gitok (MB) | 112,247 | 117,391 | 125,993 |
 
-Setiap proses mencatat 1.007 sesi Git saat membuka proyek dan 1.007 saat memindai ulang. Fase alur submodule mencatat 3.238 sesi dengan maksimum enam sesi bersamaan, termasuk pemeriksaan Git oleh tes. Tahap ini mencakup pemindaian setelah penambahan file serta pembacaan setelah stage dan commit. Pengukuran berikutnya perlu memisahkan biaya setiap pembacaan.
+Setiap proses mencatat 1.007 sesi Git saat membuka proyek dan 1.007 saat memindai ulang. Fase alur submodule mencatat 3.238 sesi dengan maksimum enam sesi bersamaan, termasuk pemeriksaan Git oleh tes. Tahap ini mencakup pemindaian setelah penambahan file serta pembacaan setelah stage dan commit. Untuk menelusuri sumber biaya, laporan baru juga memisahkan tiga bagian alur ini dalam `resources.operations`. Kolom `read` mencakup pemindaian setelah file ditambahkan. Kolom `stage` dan `commit` mencakup aksi beserta pembacaan status sesudahnya. Perintah Git yang memeriksa hasil tes berada di luar ketiga bagian tersebut. Jumlah per bagian merupakan bagian dari total alur submodule, sehingga tidak perlu dijumlahkan lagi dengan total.
+
+[Satu proses tambahan](macos-operations-1.json) pada basis `ba2d53a` dengan rincian Trace2 mencatat 1.007 sesi saat membaca ulang, 1.008 saat stage, dan 1.014 saat commit. Ketiganya termasuk dalam total 3.238 sesi. Untuk menilai optimasi, bandingkan dengan perintah `python3 scripts/benchmark.py --summary docs/benchmarks/macos-operations-1.json` dan ulangi skenario pada perubahan berikutnya. Pastikan perubahan repo lain tetap terdeteksi bila cakupan pemindaian diubah.
 
 ### Hasil macOS dengan profil release
 

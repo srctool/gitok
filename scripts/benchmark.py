@@ -150,8 +150,9 @@ def summary(paths):
             return (metadata, gui["version"], gui["viewport"], gui["refresh_ns"],
                     gui.get("power"), gui.get("thermal"))
         if "resources" in run:
-            return metadata, gui["version"], gui["viewport"], "workflow" in gui, tuple(
-                gui[k] for k in ("changes", "commits", "submodules"))
+            fixture = tuple(gui[k] for k in ("changes", "commits", "submodules"))
+            return (metadata, gui["version"], gui["viewport"], fixture,
+                    "workflow" in gui, "operations" in run["resources"])
         validate_stages(gui)
         stages = ("startup_stages_us" in gui, "launch_stages_us" in gui, "window_stages_us" in gui)
         return metadata, gui["version"], gui["viewport"], gui["fixture"], stages
@@ -227,6 +228,10 @@ def summary(paths):
                 load_row(f"{title} submodule (ms)", (op[field] / 1000 for op in operations))
         resources = [run["resources"] for run in runs]
         load_row("Puncak RSS Gitok (MB)", (r["peak_rss_bytes"] / 1_000_000 for r in resources))
+        if "operations" in resources[0]:
+            for key, label in (("read", "baca ulang"), ("stage", "stage"), ("commit", "commit")):
+                load_row(f"Sesi Git saat {label}",
+                         (r["operations"][key]["processes"] for r in resources), counts=True)
         for phase, name in phases:
             load_row(f"Proses Git saat {name}", (r[phase]["processes"] for r in resources), counts=True)
             load_row(f"Puncak Git aktif saat {name}", (r[phase]["peak_active"] for r in resources), counts=True)
@@ -385,26 +390,40 @@ def load_test(command, trace):
         resources = monitor.result()
     if "workflow" not in gui:
         raise RuntimeError("missing submodule workflow")
-    resources.update(load_phases(trace, gui.pop("trace_offsets")))
+    offsets = gui.pop("trace_offsets")
+    resources.update(load_phases(trace, offsets))
+    resources["operations"] = operation_phases(
+        trace, gui["workflow"].pop("trace_offsets"), offsets[-2], offsets[-1])
     return dict(gui=gui, resources=resources,
                 cache="fresh fixture and settings, warmed Gitok, OS caches retained")
 
 
-def load_phases(trace, offsets):
-    phases_seen = {}
-    phases = ["open", "rescan", "interaction", "workflow"]
-    if len(offsets) != len(phases) + 1:
-        raise RuntimeError("incomplete load test phases")
+def trace_phases(trace, offsets, phases, begin, end):
+    """Read complete Trace2 sessions. A nameless interval belongs to the test harness."""
+    if (len(offsets) != len(phases) + 1 or not all(type(o) is int for o in offsets)
+            or offsets != sorted(offsets)
+            or not 0 <= begin <= offsets[0] <= offsets[-1] <= end <= trace.stat().st_size):
+        raise RuntimeError("invalid Git trace offsets")
+    results = {}
     with trace.open("rb") as stream:
-        for phase, begin, end in zip(phases, offsets, offsets[1:]):
-            if not 0 <= begin <= end <= trace.stat().st_size:
-                raise RuntimeError("Git trace was truncated")
-            stream.seek(begin)
-            result = git_concurrency(stream.read(end - begin).splitlines())
-            if phase != "interaction" and not result["peak_active"]:
+        for phase, start, stop in zip(phases, offsets, offsets[1:]):
+            if phase is None:
+                continue
+            stream.seek(start)
+            counts = git_concurrency(stream.read(stop - start).splitlines())
+            if phase != "interaction" and not counts["processes"]:
                 raise RuntimeError(f"no Git processes during {phase}")
-            phases_seen[phase] = result
-    return phases_seen
+            results[phase] = counts
+    return results
+
+
+def load_phases(trace, offsets):
+    return trace_phases(trace, offsets, ("open", "rescan", "interaction", "workflow"),
+                        0, trace.stat().st_size)
+
+
+def operation_phases(trace, offsets, begin, end):
+    return trace_phases(trace, offsets, ("read", "stage", None, "commit"), begin, end)
 
 
 def main():

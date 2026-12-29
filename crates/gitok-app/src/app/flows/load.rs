@@ -91,7 +91,7 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
     });
     let history_scroll = scroll(flow, Page::History, rows).await;
     let after_scroll = offset();
-    let operations = workflow(flow, &repo).await;
+    let operations = workflow(flow, &repo, &offset).await;
     let size = flow.with_window(|window, _| window.viewport_size());
     println!(
         "GITOK_RESULT {}",
@@ -107,7 +107,11 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
 }
 
 /// Tulis hanya di klon sementara terakhir. Pastikan draft dan indeks induk tetap terpisah.
-async fn workflow(flow: &mut Flow<'_>, repo: &std::path::Path) -> serde_json::Value {
+async fn workflow(
+    flow: &mut Flow<'_>,
+    repo: &std::path::Path,
+    offset: &impl Fn() -> Option<u64>,
+) -> serde_json::Value {
     use super::{head, subject};
     let child = repo.join("libs/unit-199");
     let first = repo.join("libs/unit-000");
@@ -130,21 +134,26 @@ async fn workflow(flow: &mut Flow<'_>, repo: &std::path::Path) -> serde_json::Va
     }
     assert!(flow.message(&child).is_empty());
     std::fs::write(child.join("workflow.txt"), "large workspace\n").unwrap();
+    let before_read = offset();
     flow.reload().await;
+    let after_read = offset();
     assert_eq!(flow.status(&child).unstaged.len(), 1);
     let start = Instant::now();
     flow.stage(&child).await;
     flow.draw();
     let stage = start.elapsed().as_micros();
+    let after_stage = offset();
     let status = flow.status(&child);
     assert_eq!(status.staged.len(), 1);
     assert!(status.unstaged.is_empty());
     assert_eq!(git(repo, &["diff", "--cached", "--name-only"]), "");
     flow.write(&child, "Update last module");
+    let before_commit = offset();
     let start = Instant::now();
     flow.commit().await;
     flow.draw();
     let commit = start.elapsed().as_micros();
+    let after_commit = offset();
     assert_eq!(subject(&child), "Update last module");
     assert_eq!(git(&child, &["rev-parse", "HEAD^"]), child_head);
     assert_eq!(
@@ -162,5 +171,8 @@ async fn workflow(flow: &mut Flow<'_>, repo: &std::path::Path) -> serde_json::Va
     let changed = git(repo, &["diff", "--name-only"]);
     assert_eq!(changed.lines().count(), 3001);
     assert!(changed.lines().any(|path| path == "libs/unit-199"));
-    serde_json::json!({"switch_us": switch, "stage_us": stage, "commit_us": commit})
+    serde_json::json!({
+        "switch_us": switch, "stage_us": stage, "commit_us": commit,
+        "trace_offsets": [before_read, after_read, after_stage, before_commit, after_commit],
+    })
 }

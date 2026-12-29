@@ -82,3 +82,24 @@ class LoadPhases(unittest.TestCase):
             for invalid in (offsets[:-1], offsets[:-1] + [end + 1], offsets[:-1] + [0]):
                 with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
                     load_phases(trace, invalid)
+
+    def test_operation_counts_exclude_test_verification(self):
+        from benchmark import operation_phases
+
+        def session(sid):
+            return b"".join((json.dumps(dict(event=kind, sid=sid, time=i)) + "\n").encode()
+                            for i, kind in enumerate(("start", "atexit")))
+
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "trace.json"
+            trace.write_bytes(b"".join(session(i) for i in range(8)))
+            size = len(session(0))
+            # One read, two stage commands, one verification, three commit commands.
+            offsets = [n * size for n in (1, 2, 4, 5, 8)]
+            result = operation_phases(trace, offsets, 0, 8 * size)
+            self.assertEqual({k: v["processes"] for k, v in result.items()},
+                             dict(read=1, stage=2, commit=3))
+            for invalid in (offsets[1:], list(reversed(offsets)), [size] * 5,
+                            offsets[:-1] + [9 * size]):
+                with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                    operation_phases(trace, invalid, 0, 8 * size)

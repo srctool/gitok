@@ -186,9 +186,9 @@ impl Render for Preview {
                 .and_then(|s| s.get(..7))
                 .unwrap_or(messages::UNBORN);
             let name = match state.ongoing {
-                Some(Ongoing::CherryPick { .. }) => "cherry-pick",
-                Some(Ongoing::Revert { .. }) => "revert",
-                _ => "rebase",
+                Some(Ongoing::CherryPick { .. }) => messages::CHERRY_PICK,
+                Some(Ongoing::Revert { .. }) => messages::REVERT,
+                _ => messages::REBASE,
             };
             let text = match self.op {
                 Operation::CherryPick => messages::cherry_pick(&branch, tip),

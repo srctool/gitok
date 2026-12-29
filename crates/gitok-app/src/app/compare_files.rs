@@ -1,8 +1,8 @@
 //! Perbandingan lokal tanpa membuka proyek atau memanggil Git.
 use super::{Gitok, diff};
 use crate::components::{button, hint};
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{changes as messages, controls};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _, Task, Window,
@@ -22,16 +22,14 @@ use std::{
     time::Duration,
 };
 
-const MAX_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_MIB: usize = 2;
+const MAX_BYTES: u64 = MAX_MIB as u64 * 1024 * 1024;
 const MAX_LINES: usize = 50_000;
 
 fn read_text(path: &Path) -> Result<String, String> {
-    let failed = |e: std::io::Error| format!("{} · {e}", path.display());
+    let failed = |e: std::io::Error| messages::read_error(path, e);
     if !fs::metadata(path).map_err(failed)?.is_file() {
-        return Err(format!(
-            "Choose a regular file instead of {}.",
-            path.display()
-        ));
+        return Err(messages::regular_file(path));
     }
     let mut bytes = Vec::new();
     fs::File::open(path)
@@ -43,15 +41,12 @@ fn read_text(path: &Path) -> Result<String, String> {
         || bytes.iter().filter(|b| **b == b'\n').count() + usize::from(!bytes.ends_with(b"\n"))
             > MAX_LINES
     {
-        return Err(format!(
-            "{} exceeds the limit of 2 MiB or 50,000 lines.",
-            path.display()
-        ));
+        return Err(messages::exceeds_limit(path, MAX_MIB, MAX_LINES));
     }
     let text = String::from_utf8(bytes)
         .ok()
         .filter(|s| !s.contains('\0'))
-        .ok_or_else(|| format!("{} is not a UTF-8 text file.", path.display()))?;
+        .ok_or_else(|| messages::invalid_text(path))?;
     Ok(text)
 }
 
@@ -86,7 +81,7 @@ fn compare(left: &Path, right: &Path) -> Result<Vec<DiffFile>, String> {
             .diff_lines(&a, &b);
         patch.push_str(&diff.unified_diff().context_radius(MAX_LINES).to_string());
     }
-    DiffFile::parse(&patch).map_err(|e| format!("Could not display the comparison. {e}"))
+    DiffFile::parse(&patch).map_err(messages::comparison_error)
 }
 
 pub(super) struct LocalFiles {
@@ -195,7 +190,7 @@ impl LocalFiles {
                             Some(f) if !f.has_changes() => {
                                 review_text::THE_FILES_ARE_IDENTICAL.into()
                             }
-                            Some(f) => format!("+{}  −{}", f.additions(), f.deletions()),
+                            Some(f) => messages::totals(f.additions(), f.deletions()),
                         };
                         v.view.update(cx, |state, cx| state.set_files(files, cx));
                     }
@@ -341,6 +336,31 @@ mod tests {
             assert!(!files[0].has_changes());
             assert!(files[0].source_lines().count() >= text.lines().count());
         }
+    }
+
+    #[test]
+    fn patch_counts_stay_unformatted_when_display_counts_use_commas() {
+        let text = "same\n".repeat(1234);
+        let files = pair(&text, &text);
+        assert_eq!(files[0].source_lines().count(), 1234);
+        assert!(!files[0].has_changes());
+    }
+
+    #[test]
+    fn line_limit_includes_the_last_unterminated_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("東京.txt");
+        let text = "x\n".repeat(MAX_LINES);
+        fs::write(&file, &text).unwrap();
+        assert_eq!(read_text(&file).unwrap(), text);
+        fs::write(&file, text + "x").unwrap();
+        assert_eq!(
+            read_text(&file).unwrap_err(),
+            format!(
+                "{} exceeds the limit of 2 MiB or 50,000 lines.",
+                file.display()
+            )
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Tab Changes: perubahan yang belum di-commit di repo atau submodule terpilih.
 
-use crate::i18n::navigation as text;
+use crate::i18n::{changes as messages, navigation as text, replay as replay_text};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -212,7 +212,7 @@ fn rows<'a>(
             // Selisih yang dihitung adalah index induk terhadap HEAD
             // submodule, jadi hanya berlaku untuk pointer yang belum di-stage.
             let note = if area == Area::Staged {
-                "submodule".into()
+                messages::SUBMODULE.into()
             } else {
                 drift_label(find(&path).and_then(|submodule| submodule.drift))
             };
@@ -294,15 +294,13 @@ impl Gitok {
         };
         use gitok_core::Ongoing;
         let replay = match status.ongoing {
-            Some(Ongoing::CherryPick { .. }) => Some("cherry-pick"),
-            Some(Ongoing::Revert { .. }) => Some("revert"),
-            Some(Ongoing::Rebase) => Some("rebase"),
+            Some(Ongoing::CherryPick { .. }) => Some(replay_text::CHERRY_PICK),
+            Some(Ongoing::Revert { .. }) => Some(replay_text::REVERT),
+            Some(Ongoing::Rebase) => Some(replay_text::REBASE),
             _ => None,
         };
         let unfinished = if let Some(name) = replay {
-            Some(format!(
-                "A {name} is in progress. Resolve any conflicts and review staged changes before choosing Continue. Abort can discard your resolutions."
-            ))
+            Some(replay_text::unfinished(name))
         } else {
             match status.ongoing {
                 Some(ongoing) => Some(ongoing.next_step(!status.conflicts.is_empty())),
@@ -321,12 +319,18 @@ impl Gitok {
         v_flex()
             .size_full()
             .children(status.lock.as_ref().map(|lock| {
-                let text = format!("{} · Git index locked. You can review files and edit the draft. Wait for Git to finish before staging or committing.",repo.name());
+                let text = messages::locked(&repo.name());
                 let check = components::button("check-lock", text::CHECK_AGAIN, true, cx)
-                    .on_click(cx.listener(|app, _, window, cx| app.refresh(window,cx)));
+                    .on_click(cx.listener(|app, _, window, cx| app.refresh(window, cx)));
                 let location = gitok_core::redact_diagnostic(&lock.display().to_string());
-                components::message_with("lock", Icon::new(IconName::TriangleAlert).xsmall(), text, cx.theme().warning,
-                    Some(hint(check, format!("Check whether Git has released {location}")).into_any_element()),cx)
+                components::message_with(
+                    "lock",
+                    Icon::new(IconName::TriangleAlert).xsmall(),
+                    text,
+                    cx.theme().warning,
+                    Some(hint(check, messages::check_lock(&location)).into_any_element()),
+                    cx,
+                )
             }))
             .children(guidance)
             .when(replay.is_some(), |page| {
@@ -339,7 +343,7 @@ impl Gitok {
                         .map(|op| {
                             crate::components::button(
                                 op.label(),
-                                format!("{}…", op.label()),
+                                replay_text::action(op.label()),
                                 true,
                                 cx,
                             )
@@ -357,9 +361,14 @@ impl Gitok {
                         .flex_none()
                         .px_6()
                         .py_2()
-                        .when(self.navigation.tab().all_changes.is_some(), |draft| draft.child(
-                            div().text_size(theme::SMALL).truncate().child(format!("Commit to {} · {}",status.branch.label(),super::repositories::short_path(&repo.path)))
-                        ))
+                        .when(self.navigation.tab().all_changes.is_some(), |draft| {
+                            draft.child(div().text_size(theme::SMALL).truncate().child(
+                                messages::commit_target(
+                                    &status.branch.label(),
+                                    &super::repositories::short_path(&repo.path),
+                                ),
+                            ))
+                        })
                         .child(self.identity_row(status, cx))
                         .child(
                             Textarea::new(draft)
@@ -768,7 +777,7 @@ fn render_row(
                 change,
                 false,
                 flash,
-                format!("{}, {note}", describe(change)),
+                messages::with_note(&describe(change), note),
                 cx,
             )
             .track_focus(&place.rows.of(ix, cx))
@@ -880,11 +889,7 @@ pub(super) fn change_line(
 /// Path lengkap dan apa yang terjadi padanya.
 pub(super) fn describe(change: &Change) -> String {
     let kind = kind_name(change.kind);
-    let path = change.path.display();
-    match &change.original {
-        Some(original) => format!("{path} · {kind} from {}", original.display()),
-        None => format!("{path} · {kind}"),
-    }
+    messages::describe(&change.path, kind, change.original.as_deref())
 }
 
 pub(super) fn kind_name(kind: ChangeKind) -> &'static str {

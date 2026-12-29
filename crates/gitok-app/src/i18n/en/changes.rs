@@ -1,0 +1,85 @@
+use super::{Count, number};
+use std::{fmt::Display, path::Path};
+
+pub(crate) const SUBMODULE: &str = "submodule";
+
+pub(crate) fn read_error(path: &Path, error: impl Display) -> String {
+    format!("{} · {error}", path.display())
+}
+
+pub(crate) fn regular_file(path: &Path) -> String {
+    format!("Choose a regular file instead of {}.", path.display())
+}
+
+pub(crate) fn exceeds_limit(path: &Path, mib: usize, lines: usize) -> String {
+    format!(
+        "{} exceeds the limit of {} MiB or {}.",
+        path.display(),
+        number(mib),
+        Count::Line.label(lines)
+    )
+}
+
+pub(crate) fn invalid_text(path: &Path) -> String {
+    format!("{} is not a UTF-8 text file.", path.display())
+}
+
+pub(crate) fn comparison_error(error: impl Display) -> String {
+    format!("Could not display the comparison. {error}")
+}
+
+pub(crate) fn totals(added: usize, removed: usize) -> String {
+    format!("+{}  −{}", number(added), number(removed))
+}
+
+pub(crate) fn locked(repo: &str) -> String {
+    format!(
+        "{repo} · Git index locked. You can review files and edit the draft. Wait for Git to finish before staging or committing."
+    )
+}
+
+pub(crate) fn check_lock(location: &str) -> String {
+    format!("Check whether Git has released {location}")
+}
+
+pub(crate) fn commit_target(branch: &str, repo: &str) -> String {
+    format!("Commit to {branch} · {repo}")
+}
+
+pub(crate) fn describe(path: &Path, kind: &str, original: Option<&Path>) -> String {
+    let path = path.display();
+    match original {
+        Some(original) => format!("{path} · {kind} from {}", original.display()),
+        None => format!("{path} · {kind}"),
+    }
+}
+
+pub(crate) fn with_note(description: &str, note: &str) -> String {
+    format!("{description}, {note}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comparison_formats_counts_without_changing_paths() {
+        assert_eq!(totals(12345, 0), "+12,345  −0");
+        assert_eq!(
+            exceeds_limit(Path::new("東京 1000"), 2, 50000),
+            "東京 1000 exceeds the limit of 2 MiB or 50,000 lines."
+        );
+    }
+
+    #[test]
+    fn target_and_rename_keep_the_order_of_unicode_arguments() {
+        assert_eq!(
+            commit_target("feat/東京", "café"),
+            "Commit to feat/東京 · café"
+        );
+        assert_eq!(
+            describe(Path::new("新"), "renamed", Some(Path::new("旧"))),
+            "新 · renamed from 旧"
+        );
+    }
+}

@@ -1,3 +1,17 @@
+pub(crate) const CHERRY_PICK: &str = "cherry-pick";
+pub(crate) const REVERT: &str = "revert";
+pub(crate) const REBASE: &str = "rebase";
+
+pub(crate) fn action(label: &str) -> String {
+    format!("{label}…")
+}
+
+pub(crate) fn unfinished(name: &str) -> String {
+    format!(
+        "A {name} is in progress. Resolve any conflicts and review staged changes before choosing Continue. Abort can discard your resolutions."
+    )
+}
+
 pub(crate) const UNBORN: &str = "unborn";
 
 pub(crate) fn history(repo: &str) -> String {

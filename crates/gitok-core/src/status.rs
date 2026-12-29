@@ -138,7 +138,7 @@ impl ChangeKind {
 /// sesudahnya yang belum terlihat pengguna.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
-    /// Hash isinya di area stage.
+    /// Mode dan hash isinya di area stage.
     staged: Option<String>,
     /// Waktu ubah, ukuran, dan jenisnya di folder kerja; `None` bila tidak ada.
     file: Option<(Option<SystemTime>, u64, FileType)>,
@@ -253,7 +253,8 @@ pub fn index_is_unlocked(repo: &Path) -> bool {
 impl RepoStatus {
     /// Periksa satu repo tanpa memindai anak atau naik ke induknya bila .git hilang.
     pub fn read_at_root(repo: &Path) -> Result<Self, GitError> {
-        if crate::repository_root(repo)? != repo {
+        let root = crate::repository_root(repo)?;
+        if root != repo && !same_file::is_same_file(&root, repo).unwrap_or(false) {
             return Err(GitError::Failed(
                 "Repository root changed. Refresh and review the changes again.".into(),
             ));
@@ -438,7 +439,11 @@ fn push(
     let fields = fields(record, count)?;
     let path = path_from_bytes(fields[count - 1]);
     let is_submodule = fields[2].first() == Some(&b'S');
-    let staged = String::from_utf8_lossy(fields[7]).into_owned();
+    let staged = format!(
+        "{}:{}",
+        String::from_utf8_lossy(fields[4]),
+        String::from_utf8_lossy(fields[7])
+    );
     let sides = [
         (fields[1][0], &mut status.staged),
         (fields[1][1], &mut status.unstaged),

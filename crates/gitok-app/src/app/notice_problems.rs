@@ -92,6 +92,7 @@ impl Gitok {
         &mut self,
         repo: &Path,
         path: &Path,
+        staged_first: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -105,20 +106,22 @@ impl Gitok {
         let Some(status) = self.selected_repo().and_then(|node| node.status()) else {
             return;
         };
-        let found = [Area::Unstaged, Area::Staged, Area::Conflicts]
-            .into_iter()
-            .find_map(|area| {
-                status
-                    .changes(area)
-                    .iter()
-                    .find(|change| {
-                        change.path == path
-                            || change.original.as_deref() == Some(path)
-                            || change.path.starts_with(path)
-                            || path.starts_with(&change.path)
-                    })
-                    .map(|change| (area, change.clone()))
-            });
+        let mut areas = [Area::Unstaged, Area::Staged, Area::Conflicts];
+        if staged_first {
+            areas.swap(0, 1);
+        }
+        let found = areas.into_iter().find_map(|area| {
+            status
+                .changes(area)
+                .iter()
+                .find(|change| {
+                    change.path == path
+                        || change.original.as_deref() == Some(path)
+                        || change.path.starts_with(path)
+                        || path.starts_with(&change.path)
+                })
+                .map(|change| (area, change.clone()))
+        });
         if let Some((area, change)) = found {
             self.open_file(super::diff::Source::Area(area), change, cx);
         } else {

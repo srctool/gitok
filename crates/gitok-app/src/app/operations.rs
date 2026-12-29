@@ -116,15 +116,12 @@ impl Gitok {
             return;
         }
         let mut job = Job::new(project, repo, action);
-        if let Some(status) = reviewed_list {
-            job.review_list(status);
-        } else if self.navigation.tab().all_changes.is_some()
-            && let Some(status) = self
-                .project
+        if let Some(status) = reviewed_list.or_else(|| {
+            self.project
                 .workspace()
                 .and_then(|all| all.find(&job.repo))
                 .and_then(|node| node.status())
-        {
+        }) {
             job.review_changes(status);
         }
         if matches!(
@@ -344,7 +341,7 @@ impl Gitok {
                     step: job.action.name(),
                     review: match &error {
                         GitError::WouldOverwrite { path, .. } => Some(path.clone()),
-                        _ => None,
+                        _ => job.review_path.get().cloned(),
                     },
                     push: match &job.action {
                         Action::Push(target) if target.push_config.label().is_some() => {

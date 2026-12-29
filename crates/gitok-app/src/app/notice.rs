@@ -199,6 +199,7 @@ impl Gitok {
                 push,
             } => {
                 let name = repo.file_name().unwrap_or_default().to_string_lossy();
+                let staged_first = step == crate::i18n::job_keys::COMMIT;
                 let step = crate::i18n::jobs::label(step);
                 let details = operation_details(&name, step, &text);
                 let summary = push.as_ref().map(|check| check.summary());
@@ -238,7 +239,7 @@ impl Gitok {
                     let source = repo.clone();
                     let review = button("review-local", controls::REVIEW_CHANGES, true, cx)
                         .on_click(cx.listener(move |app, _, window, cx| {
-                            app.review_local_changes(&source, &path, window, cx);
+                            app.review_local_changes(&source, &path, staged_first, window, cx);
                         }));
                     #[cfg(not(feature = "production"))]
                     let review = super::flows::measure(review, super::flows::REVIEW_LOCAL);

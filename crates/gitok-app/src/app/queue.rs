@@ -612,6 +612,7 @@ pub(super) struct Job {
     started: OnceLock<Instant>,
     locks: OnceLock<Arc<locks::Locks>>,
     pub(super) deleted: OnceLock<gitok_core::Commit>,
+    pub(super) review_path: OnceLock<PathBuf>,
     pub(super) reviewed_identity: Option<Arc<String>>,
     reviewed_changes: Option<ReviewedChanges>,
     worktrees: Vec<(PathBuf, Option<Arc<gitok_core::WorktreeGuard>>)>,
@@ -626,35 +627,29 @@ const SLOW: Duration = Duration::from_secs(10);
 struct ReviewedChanges {
     head: gitok_core::Head,
     oid: Option<String>,
-    staged: Option<Vec<Change>>,
+    staged: Vec<Change>,
+    previous: Option<Arc<OnceLock<Vec<Change>>>>,
+    after: Option<Arc<OnceLock<Vec<Change>>>>,
 }
 
 impl Job {
-    // All Changes bisa memuat beberapa file bernama sama di branch berbeda.
-    // Periksa target lagi setelah giliran repo ini tiba.
+    // Changes dan All Changes harus meninjau index yang sama. Hanya
+    // tindakan antrean yang berhasil boleh mengganti index yang disetujui.
     pub(super) fn review_changes(&mut self, status: &gitok_core::RepoStatus) {
-        let staged = match self.action {
-            Action::Commit { .. } => Some(status.staged.clone()),
+        let after = match self.action {
+            Action::Commit { .. } => None,
             Action::Stage(_)
             | Action::Unstage(_)
             | Action::StageHunk(..)
-            | Action::UnstageHunk(..) => None,
+            | Action::UnstageHunk(..) => Some(Arc::new(OnceLock::new())),
             _ => return,
         };
         self.reviewed_changes = Some(ReviewedChanges {
             head: status.branch.head.clone(),
             oid: status.branch.oid.clone(),
-            staged,
-        });
-    }
-
-    // Stage list melewati file yang sudah di-stage sebagian. Pastikan
-    // keputusan itu masih berlaku ketika giliran daftar ini tiba.
-    pub(super) fn review_list(&mut self, status: &gitok_core::RepoStatus) {
-        self.reviewed_changes = Some(ReviewedChanges {
-            head: status.branch.head.clone(),
-            oid: status.branch.oid.clone(),
-            staged: Some(status.staged.clone()),
+            staged: status.staged.clone(),
+            previous: None,
+            after,
         });
     }
 
@@ -689,6 +684,7 @@ impl Job {
             started: OnceLock::new(),
             locks: OnceLock::new(),
             deleted: OnceLock::new(),
+            review_path: OnceLock::new(),
             reviewed_identity: None,
             reviewed_changes: None,
             worktrees,
@@ -827,23 +823,39 @@ impl Job {
                 )));
             }
         }
+        if matches!(self.action, Action::Commit { .. }) && self.reviewed_changes.is_none() {
+            return Err(GitError::Failed(operations_text::changed_since_review(
+                &self.repo,
+            )));
+        }
         if let Some(review) = &self.reviewed_changes {
             let now = gitok_core::RepoStatus::read_at_root(&self.repo)?;
-            let same_files = match &self.action {
-                Action::Stage(files) => {
-                    review.staged.as_ref().is_none_or(|s| s == &now.staged)
-                        && files
-                            .iter()
-                            .all(|file| now.unstaged.contains(file) || now.conflicts.contains(file))
-                }
-                Action::Unstage(files) => files.iter().all(|file| now.staged.contains(file)),
-                // Hunk memeriksa ulang isi patch saat dijalankan.
-                _ => review
-                    .staged
-                    .as_ref()
-                    .is_none_or(|files| files == &now.staged),
+            let expected = match &review.previous {
+                Some(receipt) => receipt.get(),
+                None => Some(&review.staged),
             };
-            if now.branch.head != review.head || now.branch.oid != review.oid || !same_files {
+            let same_files = match &self.action {
+                Action::Stage(files) => files
+                    .iter()
+                    .all(|file| now.unstaged.contains(file) || now.conflicts.contains(file)),
+                Action::Unstage(files) => files.iter().all(|file| now.staged.contains(file)),
+                _ => true,
+            };
+            if now.branch.head != review.head
+                || now.branch.oid != review.oid
+                || expected != Some(&now.staged)
+                || !same_files
+            {
+                if matches!(self.action, Action::Commit { .. })
+                    && let Some(file) = now
+                        .staged
+                        .iter()
+                        .find(|file| expected.is_none_or(|old| !old.contains(file)))
+                        .or_else(|| now.staged.first())
+                        .or_else(|| now.unstaged.first())
+                {
+                    let _ = self.review_path.set(file.path.clone());
+                }
                 return Err(GitError::Failed(operations_text::changed_since_review(
                     &self.repo,
                 )));
@@ -863,7 +875,19 @@ impl Job {
             let tip = gitok_core::branch_tip(&self.repo, &branch.name)?;
             let _ = self.deleted.set(tip);
         }
-        self.action.run(&self.repo, &self.cancel)
+        let outcome = self.action.run(&self.repo, &self.cancel)?;
+        if let Some(review) = &self.reviewed_changes
+            && let Some(receipt) = &review.after
+        {
+            let now = gitok_core::RepoStatus::read_at_root(&self.repo)?;
+            if now.branch.head != review.head || now.branch.oid != review.oid {
+                return Err(GitError::Failed(operations_text::changed_since_review(
+                    &self.repo,
+                )));
+            }
+            let _ = receipt.set(now.staged);
+        }
+        Ok(outcome)
     }
 
     /// Selama sinkronisasi, repo pada langkah selanjutnya juga sudah dipesan.
@@ -1073,9 +1097,16 @@ impl Operations {
 
     /// Masukkan ke antrean tanpa memeriksa aturannya; itu tugas pemanggil.
     /// Mengembalikan jalurnya bila belum ada yang mengerjakannya.
-    pub(super) fn enqueue(&mut self, job: Job) -> Option<LaneKey> {
+    pub(super) fn enqueue(&mut self, mut job: Job) -> Option<LaneKey> {
         let lane = (job.repo.clone(), job.action.kind().lane());
         let queue = self.lanes.entry(lane.clone()).or_default();
+        if let Some(review) = &mut job.reviewed_changes {
+            review.previous = queue
+                .iter()
+                .rev()
+                .filter_map(|prior| prior.reviewed_changes.as_ref())
+                .find_map(|prior| prior.after.clone());
+        }
         queue.push_back(Arc::new(job));
         (queue.len() == 1).then_some(lane)
     }

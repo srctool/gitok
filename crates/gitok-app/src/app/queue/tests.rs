@@ -915,6 +915,7 @@ fn an_identity_change_between_review_and_commit_keeps_staging_intact() {
     git(&repo, &["add", "ready.txt"]);
     let before = git(&repo, &["rev-parse", "HEAD"]);
     let mut job = Job::new(&repo, repo.clone(), commit());
+    job.review_changes(&status(&repo));
     job.reviewed_identity = status(&repo).identity;
     assert!(job.reviewed_identity.is_some());
     git(&repo, &["config", "user.email", "other@example.invalid"]);
@@ -959,7 +960,7 @@ fn reviewed_staging_stops_if_another_file_was_staged_while_waiting() {
     fs::write(repo.join("a.txt"), "reviewed").unwrap();
     let before = status(&repo);
     let mut job = Job::new(&repo, repo.clone(), Action::Stage(before.unstaged.clone()));
-    job.review_list(&before);
+    job.review_changes(&before);
     fs::write(repo.join("other"), "external edit").unwrap();
     git(&repo, &["add", "other"]);
     assert!(
@@ -1068,4 +1069,75 @@ fn queued_writes_refuse_a_replacement_at_the_same_path() {
     assert!(job.run().is_err());
     assert_eq!(git(&root, &["write-tree"]), before);
     assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "initial");
+}
+
+#[test]
+fn queued_commit_rejects_unreviewed_staging_head_branch_and_mode() {
+    for change in ["index", "head", "branch", "mode", "missing review"] {
+        let temp = repository();
+        let repo = gitok_core::repository_root(temp.path()).unwrap();
+        fs::write(repo.join("a.txt"), "reviewed").unwrap();
+        git(&repo, &["add", "a.txt"]);
+        let before = status(&repo);
+        let mut job = Job::new(&repo, repo.clone(), commit());
+        if change != "missing review" {
+            job.review_changes(&before);
+        }
+        match change {
+            "index" | "missing review" => {
+                fs::write(repo.join("a.txt"), "outside").unwrap();
+                git(&repo, &["add", "a.txt"]);
+            }
+            "head" => {
+                git(
+                    &repo,
+                    &["commit", "--allow-empty", "--only", "-qm", "external"],
+                );
+            }
+            "branch" => {
+                git(&repo, &["switch", "-qc", "other"]);
+            }
+            _ => {
+                git(&repo, &["update-index", "--chmod=+x", "a.txt"]);
+            }
+        }
+        let now = status(&repo);
+        assert!(job.run().is_err(), "{change}");
+        if change != "missing review" {
+            assert_eq!(job.review_path.get().unwrap(), Path::new("a.txt"));
+        }
+        assert_eq!(status(&repo), now);
+        assert!(matches!(&job.action,Action::Commit{message,..} if message=="message"));
+    }
+}
+
+#[test]
+fn queued_commit_accepts_only_the_result_of_the_requested_stage() {
+    for outside in [false, true] {
+        let temp = repository();
+        let repo = gitok_core::repository_root(temp.path()).unwrap();
+        fs::write(repo.join("a.txt"), "reviewed").unwrap();
+        let before = status(&repo);
+        let mut queue = Operations::default();
+        let mut stage = Job::new(&repo, repo.clone(), Action::Stage(before.unstaged.clone()));
+        stage.review_changes(&before);
+        let lane = queue.enqueue(stage).unwrap();
+        let mut save = Job::new(&repo, repo.clone(), commit());
+        save.review_changes(&before);
+        assert!(queue.enqueue(save).is_none());
+        let errors = work(&mut queue, lane, |job| {
+            if outside && matches!(job.action, Action::Commit { .. }) {
+                fs::write(repo.join("a.txt"), "outside").unwrap();
+                git(&repo, &["add", "a.txt"]);
+            }
+        });
+        if outside {
+            assert_eq!(errors.len(), 1);
+            assert_eq!(status(&repo).branch.oid, before.branch.oid);
+            assert_eq!(git(&repo, &["show", ":a.txt"]), "outside");
+        } else {
+            assert!(errors.is_empty(), "{errors:?}");
+            assert_eq!(git(&repo, &["show", "HEAD:a.txt"]), "reviewed");
+        }
+    }
 }

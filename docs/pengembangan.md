@@ -355,3 +355,11 @@ GITOK_TEST_GITHUB_REPO=cli/cli cargo test --locked -p gitok-core --test hosting_
 ```
 
 Ulangi dengan `owner/repo` privat yang diizinkan. Tes membaca daftar issue dan PR, halaman issue berikutnya bila ada, diskusi pertama dari masing-masing daftar, dan Merge Queue cabang default. Tes memeriksa konsistensi akun dan pemisahan nomor issue dari PR. Keluaran hanya menampilkan jumlah entri halaman pertama. Nilai `None` berarti antrean tidak tersedia.
+
+### Panduan pesan commit
+
+Di Changes, buka **Guided message** untuk mengolah draf manual atau hasil Auto Commit. **Use message** hanya memperbarui draf. Tombol **Commit** tetap terpisah. Batas awal judul adalah 72 karakter termasuk tipe dan scope.
+
+Di **Repository template**, masukkan tipe seperti `feat ✨, fix, docs`, scope seperti `api, web`, dan alias seperti `release = feat(api): publish release`. Alias mengganti judul dan mempertahankan badan serta footer. Pola branch `^feat/([0-9]+)-` dengan awalan `PROJ-` menawarkan `Refs: PROJ-42` untuk branch `feat/42-login`. Pilih saran untuk memasukkannya ke footer yang dapat disunting. Pilihan disimpan secara lokal per repo saat memilih **Use message**.
+
+Jalankan `GITOK_CHECK_GUIDE=1 cargo test -p gitok-app --test flows --locked -- run` untuk memeriksa dialog dengan repo sementara.

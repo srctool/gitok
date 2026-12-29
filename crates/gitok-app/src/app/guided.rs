@@ -1,5 +1,7 @@
 //! The dialog owns a copy. Only an explicit apply can replace the original draft.
+mod template;
 use super::Gitok;
+use crate::{components::choice_with_id, settings::CommitTemplate};
 use crate::{
     components::{button, choice, primary_button},
     i18n::{guided as text, navigation},
@@ -18,13 +20,14 @@ use gpui_kit::{
 };
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
 const TYPES: [&str; 11] = [
     "feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert",
 ];
 
 #[derive(Debug, PartialEq)]
 struct Message<'a> {
-    kind: &'static str,
+    kind: &'a str,
     bang: bool,
     scope: &'a str,
     summary: &'a str,
@@ -34,7 +37,12 @@ struct Message<'a> {
 }
 
 impl<'a> Message<'a> {
+    #[cfg(test)]
     fn parse(draft: &'a str) -> Self {
+        Self::parse_with(draft, &CommitTemplate::default())
+    }
+
+    fn parse_with(draft: &'a str, template: &CommitTemplate) -> Self {
         let (title, rest) = draft.trim().split_once('\n').unwrap_or((draft.trim(), ""));
         let mut message = Self {
             kind: "chore",
@@ -52,7 +60,7 @@ impl<'a> Message<'a> {
                 Some((kind, raw)) if raw.ends_with(')') => (kind, &raw[..raw.len() - 1]),
                 _ => (header, ""),
             };
-            if let Some(kind) = TYPES.iter().find(|&&k| k == kind) {
+            if template.kinds().any(|(k, _)| k == kind) {
                 message.kind = kind;
                 message.scope = scope;
                 message.bang = prefix.ends_with('!');
@@ -120,7 +128,12 @@ pub(super) struct Guide {
     repo: PathBuf,
     original: String,
     dialog: Option<DialogId>,
-    kind: &'static str,
+    kind: String,
+    pub(super) template: CommitTemplate,
+    pub(super) options: [Entity<TextareaState>; 5],
+    editing: bool,
+    branch: String,
+    ticket: Option<String>,
     bang: bool,
     pub(super) fields: [Entity<TextareaState>; 6],
     error: Option<String>,
@@ -141,9 +154,41 @@ impl Gitok {
         }
         let original = self.drafts.message(repo, cx).to_string();
         let limit = self.settings.title_limit(repo).to_string();
+        let template = self.settings.commit_template(repo);
+        let branch = self
+            .project
+            .workspace()?
+            .find(repo)?
+            .status()?
+            .branch
+            .clone();
+        let branch = if branch.is_detached() {
+            String::new()
+        } else {
+            branch.label()
+        };
         let owner = cx.entity().downgrade();
         let view = cx.new(|cx: &mut Context<Guide>| {
-            let msg = Message::parse(&original);
+            let msg = template.parse(&original);
+            let kind =
+                if original.trim().is_empty() && !template.kinds().any(|(k, _)| k == "chore") {
+                    template.kinds().next().map_or("chore", |(k, _)| k)
+                } else {
+                    msg.kind
+                }
+                .to_owned();
+            let options = [
+                &template.types,
+                &template.scopes,
+                &template.aliases,
+                &template.prefix,
+                &template.branch_pattern,
+            ]
+            .map(|value| {
+                let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 5));
+                input.update(cx, |state, cx| state.set_value(value.clone(), window, cx));
+                input
+            });
             let fields = [
                 msg.scope,
                 msg.summary,
@@ -163,9 +208,14 @@ impl Gitok {
             Guide {
                 owner,
                 repo: repo.to_owned(),
-                kind: msg.kind,
+                kind,
+                options,
+                editing: false,
+                ticket: template.ticket(&branch),
+                branch,
                 bang: msg.bang,
                 fields,
+                template,
                 original,
                 dialog: None,
                 error: None,
@@ -185,6 +235,41 @@ impl Gitok {
 }
 
 impl Guide {
+    pub(super) fn configure(&mut self, cx: &mut Context<Self>) {
+        let [types, scopes, aliases, prefix, branch_pattern] = self
+            .options
+            .each_ref()
+            .map(|f| f.read(cx).value().trim().to_string());
+        let next = CommitTemplate {
+            types,
+            scopes,
+            aliases,
+            prefix,
+            branch_pattern,
+            ..self.template
+        };
+        match next.validate() {
+            Err(e) => self.error = Some(e.to_owned()),
+            Ok(()) => {
+                self.ticket = next.ticket(&self.branch);
+                self.template = next;
+                self.editing = false;
+                self.error = None;
+            }
+        }
+        cx.notify()
+    }
+    pub(super) fn alias(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let msg = self.template.parse(value);
+        self.kind = msg.kind.to_owned();
+        self.bang = msg.bang;
+        for (field, value) in self.fields.iter().zip([msg.scope, msg.summary]) {
+            field.update(cx, |input, cx| {
+                input.set_value(value.to_owned(), window, cx)
+            });
+        }
+        cx.notify();
+    }
     fn preview(&self, cx: &App) -> Result<(String, usize), &'static str> {
         let values = self.fields.each_ref().map(|f| f.read(cx).value());
         let [scope, summary, body, breaking, footer, limit] = values.each_ref().map(|s| s.trim());
@@ -193,8 +278,21 @@ impl Guide {
             .ok()
             .filter(|n| *n > 0)
             .ok_or(text::LIMIT)?;
+        self.template.check_scope(scope)?;
+        let (_, emoji) = self
+            .template
+            .kinds()
+            .find(|(k, _)| *k == self.kind)
+            .ok_or(text::PICK_TYPE)?;
+        let decorated;
+        let summary = if emoji.is_empty() || summary.is_empty() {
+            summary
+        } else {
+            decorated = format!("{emoji} {summary}");
+            &decorated
+        };
         let message = Message {
-            kind: self.kind,
+            kind: &self.kind,
             bang: self.bang,
             scope,
             summary,
@@ -224,7 +322,7 @@ impl Guide {
             {
                 return Err(text::CHANGED.to_owned());
             }
-            app.settings.set_title_limit(&self.repo, limit)?;
+            app.settings.save_guide(&self.repo, limit, &self.template)?;
             if !app
                 .drafts
                 .fill(&self.repo, &self.original, &message, window, cx)
@@ -255,15 +353,136 @@ impl Render for Guide {
             .id("guided-fields")
             .max_h(window.viewport_size().height * 0.57)
             .overflow_y_scroll()
-            .gap_1()
+            .gap_1();
+        if self.editing {
+            for (label, field) in text::TEMPLATE_FIELDS.into_iter().zip(&self.options) {
+                body = body
+                    .child(label)
+                    .child(Textarea::new(field).aria_label(label).text_sm());
+            }
+            return v_flex()
+                .text_sm()
+                .gap_2()
+                .child(body)
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(choice(text::CUSTOM, self.template.custom, cx).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.template.custom = !this.template.custom;
+                                cx.notify()
+                            }),
+                        ))
+                        .child(choice(text::MULTIPLE, self.template.multiple, cx).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.template.multiple = !this.template.multiple;
+                                cx.notify()
+                            }),
+                        )),
+                )
+                .children(
+                    self.error
+                        .clone()
+                        .map(|e| div().text_color(cx.theme().danger).child(e)),
+                )
+                .child(
+                    h_flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            button("cancel-template", navigation::CANCEL, true, cx).on_click(
+                                cx.listener(|this, _, window, cx| this.close(window, cx)),
+                            ),
+                        )
+                        .child(
+                            primary_button("guide-back", text::BACK, true, cx)
+                                .on_click(cx.listener(|this, _, _, cx| this.configure(cx))),
+                        ),
+                );
+        }
+        body =
+            body.child(
+                button("guide-options", text::TEMPLATE, true, cx).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.editing = true;
+                        this.error = None;
+                        cx.notify()
+                    },
+                )),
+            )
             .child(text::TYPE)
-            .child(h_flex().flex_wrap().gap_1().children(TYPES.map(|kind| {
-                choice(kind, self.kind == kind, cx).on_click(cx.listener(move |this, _, _, cx| {
-                    this.kind = kind;
-                    cx.notify()
+            .child(h_flex().flex_wrap().gap_1().children(
+                self.template.kinds().enumerate().map(|(i, (kind, emoji))| {
+                    let key = kind.to_owned();
+                    choice_with_id(
+                        ("guide-type", i),
+                        format!("{kind} {emoji}").trim().to_owned(),
+                        self.kind == kind,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.kind = key.clone();
+                        cx.notify()
+                    }))
+                }),
+            ));
+        let current = self.fields[0].read(cx).value();
+        body = body.child(h_flex().flex_wrap().gap_1().children(
+            self.template.choices().enumerate().map(|(i, name)| {
+                let key = name.to_owned();
+                choice_with_id(
+                    ("guide-scope", i),
+                    key.clone(),
+                    current.split(',').any(|s| s.trim() == name),
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let value = this.template.toggle(&this.fields[0].read(cx).value(), &key);
+                    this.fields[0].update(cx, |state, cx| state.set_value(value, window, cx));
                 }))
-            })));
+            }),
+        ));
+        body = body.child(
+            h_flex()
+                .flex_wrap()
+                .gap_1()
+                .children(
+                    self.template
+                        .shortcuts()
+                        .enumerate()
+                        .map(|(i, (name, value))| {
+                            let value = value.to_owned();
+                            choice_with_id(("guide-alias", i), name.to_owned(), false, cx).on_click(
+                                cx.listener(move |this, _, window, cx| {
+                                    this.alias(&value, window, cx);
+                                }),
+                            )
+                        }),
+                ),
+        );
         for (i, (label, field)) in text::FIELDS.into_iter().zip(&self.fields).enumerate() {
+            if i == 4
+                && let Some(ticket) = self.ticket.clone()
+                && !self.fields[4]
+                    .read(cx)
+                    .value()
+                    .split(|c: char| c.is_whitespace() || c == ',')
+                    .any(|t| t == ticket)
+            {
+                body = body.child(
+                    button("guide-ticket", text::insert(&ticket), true, cx).on_click(cx.listener(
+                        move |this, _, window, cx| {
+                            let footer = this.fields[4].read(cx).value();
+                            let value = format!("{}\nRefs: {}", footer.trim_end(), ticket)
+                                .trim()
+                                .to_owned();
+                            this.fields[4]
+                                .update(cx, |state, cx| state.set_value(value, window, cx));
+                        },
+                    )),
+                );
+            }
             if i == 3 {
                 body = body.child(choice(text::BREAKING, self.bang, cx).on_click(cx.listener(
                     |this, _, _, cx| {

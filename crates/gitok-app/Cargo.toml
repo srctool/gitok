@@ -29,6 +29,7 @@ gitok-core.workspace = true
 jiff.workspace = true
 gpui-kit = { workspace = true, features = ["syntect"] }
 image.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 similar.workspace = true

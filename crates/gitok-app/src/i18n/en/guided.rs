@@ -18,3 +18,25 @@ pub(crate) const LIMIT: &str = "Enter a positive whole number for the title limi
 pub(crate) fn preview(count: usize, limit: usize) -> String {
     format!("Preview · {count}/{limit} title characters")
 }
+pub(crate) const TEMPLATE: &str = "Repository template";
+pub(crate) const BACK: &str = "Back to message";
+pub(crate) const TEMPLATE_FIELDS: [&str; 5] = [
+    "Types with optional emoji, separated by commas (feat ✨, fix 🐛)",
+    "Scopes, separated by commas",
+    "Aliases, one per line (release = chore: prepare release)",
+    "Ticket prefix (# or PROJ-)",
+    "Branch pattern with one number capture, e.g. ^feat/([0-9]+)-",
+];
+pub(crate) const CUSTOM: &str = "Allow custom scopes";
+pub(crate) const MULTIPLE: &str = "Allow multiple scopes";
+pub(crate) const BAD_TYPES: &str =
+    "Enter distinct types with letters, digits or hyphens and at most one emoji per type.";
+pub(crate) const BAD_SCOPE: &str = "Check the scope list and repository scope rules.";
+pub(crate) const BAD_ALIAS: &str =
+    "Use distinct names and a complete message after each equals sign.";
+pub(crate) const BAD_PATTERN: &str =
+    "Enter a ticket prefix and a valid branch pattern with one capture group.";
+pub(crate) const PICK_TYPE: &str = "Choose a type from the repository template.";
+pub(crate) fn insert(ticket: &str) -> String {
+    format!("Add Refs: {ticket}")
+}

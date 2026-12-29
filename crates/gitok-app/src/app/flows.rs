@@ -2961,6 +2961,34 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
         draft == "newer draft",
         format_args!("{draft:?}"),
     );
+    flow.pause(Duration::from_millis(350)).await;
+    let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
+    flow.with_window(|window, cx| {
+        view.update(cx, |guide, cx| {
+            for (field, value) in guide.options.iter().zip([
+                "ship 🚀, fix",
+                "api, ui",
+                "release = ship(api,ui): release",
+                "PROJ-",
+                "^task/([0-9]+)-",
+            ]) {
+                field.update(cx, |state, cx| state.set_value(value, window, cx));
+            }
+            guide.configure(cx);
+            guide.alias("ship(api,ui): release", window, cx);
+        })
+    });
+    flow.draw();
+    flow.with_window(|window, cx| view.update(cx, |guide, cx| guide.apply(window, cx)));
+    let saved = Settings::load(folders::settings()).0;
+    let draft = flow.message(&repo);
+    flow.check(
+        "custom types, scope lists, aliases and emoji stay local to the repository",
+        draft == "ship(api,ui): 🚀 release"
+            && saved.commit_template(&repo).prefix == "PROJ-"
+            && saved.commit_template(&repos.root).prefix == "#",
+        format_args!("{draft:?}"),
+    );
     flow.write(&repo, "");
     flow.pause(Duration::from_millis(350)).await;
     flow.open_project(&repos.root).await;

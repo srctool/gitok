@@ -21,6 +21,7 @@ pub(super) struct Lookup {
     query: Entity<InputState>,
     cancel: Cancel,
     task: Option<Task<()>>,
+    person: Option<(String, String)>,
     rows: Vec<Reference>,
     status: Option<&'static str>,
     account: Option<String>,
@@ -52,6 +53,7 @@ impl Lookup {
             query,
             cancel: Cancel::default(),
             task: None,
+            person: None,
             rows: Vec::new(),
             status: None,
             account: None,
@@ -61,13 +63,14 @@ impl Lookup {
         self.cancel.request();
         self.task = None;
         self.rows.clear();
+        self.person = None;
         self.status = None;
         cx.notify();
         let Some(source) = self.source.clone() else {
             return;
         };
         let term = self.query.read(cx).value().trim().to_owned();
-        if !term.starts_with('#') {
+        if !term.starts_with(['#', '@']) || term.len() < 2 && term.starts_with('@') {
             return;
         }
         self.status = Some(text::LOADING);
@@ -85,20 +88,32 @@ impl Lookup {
                         .into_iter()
                         .find(|r| hosting::matches_source(r, &source))
                         .ok_or(Error::SourceChanged)?;
-                    GitHubProvider::new(&remote, cancel)
+                    let provider = GitHubProvider::new(&remote, cancel)
                         .ok_or(Error::SourceChanged)?
-                        .with_program(program.as_deref())
-                        .references(&term)
+                        .with_program(program.as_deref());
+                    if term.starts_with('@') {
+                        provider
+                            .coauthor(&term)
+                            .map(|mut p| (p.account, vec![], p.items.pop()))
+                    } else {
+                        provider
+                            .references(&term)
+                            .map(|p| (p.account, p.items, None))
+                    }
                 })
                 .await;
             let _ = view.update(cx, |guide, cx| {
                 let lookup = &mut guide.lookup;
                 lookup.task = None;
                 match result {
-                    Ok(page) if lookup.account.as_ref().is_none_or(|a| a == &page.account) => {
-                        lookup.account = Some(page.account);
-                        lookup.status = page.items.is_empty().then_some(text::EMPTY);
-                        lookup.rows = page.items;
+                    Ok((account, rows, person))
+                        if lookup.account.as_ref().is_none_or(|a| a == &account) =>
+                    {
+                        lookup.account = Some(account);
+                        lookup.status =
+                            (rows.is_empty() && person.is_none()).then_some(text::EMPTY);
+                        lookup.rows = rows;
+                        lookup.person = person;
                     }
                     _ => lookup.status = Some(text::OFFLINE),
                 }
@@ -167,7 +182,17 @@ impl Guide {
     }
     #[cfg(not(feature = "production"))]
     pub(in crate::app) fn result_count(&self) -> usize {
-        self.lookup.rows.len()
+        self.lookup.rows.len() + usize::from(self.lookup.person.is_some())
+    }
+    pub(in crate::app) fn pick_author(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.source_current(cx)
+            && let Some((name, email)) = self.lookup.person.take()
+        {
+            self.add_author(&name, &email, window, cx);
+            self.lookup
+                .query
+                .update(cx, |field, cx| field.set_value("", window, cx));
+        }
     }
     pub(super) fn reference_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = v_flex().gap_1();
@@ -180,6 +205,14 @@ impl Guide {
         body = body
             .child(Input::new(&self.lookup.query))
             .children(self.lookup.status);
+        if let Some((name, email)) = &self.lookup.person {
+            let label = format!("{name} <{email}>");
+            body = body.child(choice_with_id("pick-coauthor", label, false, cx).on_click(
+                cx.listener(|guide, _, window, cx| {
+                    guide.pick_author(window, cx);
+                }),
+            ));
+        }
         if self.lookup.rows.iter().any(|row| !row.pull_request) {
             body = body.child(text::CLOSING)
         }

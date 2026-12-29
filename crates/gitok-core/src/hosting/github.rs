@@ -154,6 +154,53 @@ impl GitHubProvider {
         Ok(result.output.stdout)
     }
 
+    /// Look up a single public login. Prefer the GitHub no-reply address
+    /// so adding a trailer never publishes the person's contact address.
+    pub fn coauthor(&self, term: &str) -> Result<Page<(String, String)>, Error> {
+        let login = term.trim().strip_prefix('@').ok_or(Error::Unavailable)?;
+        if login.is_empty()
+            || login.len() > 39
+            || !login
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
+            return Err(Error::Unavailable);
+        }
+        let bytes=self.api("graphql",Some(json!({
+            "query":"query($login:String!){viewer{login} user(login:$login){login name databaseId}}",
+            "variables":{"login":login}
+        })))?;
+        let response: Value = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse)?;
+        if let Some(error) = response["errors"].get(0) {
+            return Err(failure(&error.to_string()));
+        }
+        let data = &response["data"];
+        let user = &data["user"];
+        let canonical = string(&user["login"])?;
+        if !login.eq_ignore_ascii_case(&canonical) {
+            return Err(Error::InvalidResponse);
+        }
+        let id = user["databaseId"]
+            .as_u64()
+            .filter(|id| *id > 0)
+            .ok_or(Error::Unavailable)?;
+        let name = user["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| {
+                !s.is_empty() && !s.contains(['<', '>']) && !s.chars().any(char::is_control)
+            })
+            .unwrap_or(&canonical);
+        Ok(Page {
+            items: vec![(
+                name.to_owned(),
+                format!("{id}+{canonical}@users.noreply.github.com"),
+            )],
+            next: None,
+            account: string(&data["viewer"]["login"])?,
+        })
+    }
+
     /// Exact issue/PR number or a title in the selected repository. The caller
     /// supplies only the dedicated search field, never the commit draft.
     pub fn references(&self, term: &str) -> Result<Page<super::Reference>, Error> {
@@ -489,6 +536,24 @@ mod tests {
         let mut provider = GitHubProvider::new(&remote, Cancel::default()).unwrap();
         provider.fixture = Some(reply);
         provider
+    }
+
+    #[test]
+    fn coauthors_use_verified_logins_and_no_reply_addresses() {
+        let provider = fake(|_, body| {
+            assert_eq!(body.unwrap()["variables"], json!({"login":"ada"}));
+            Ok(json!({"data":{"viewer":{"login":"test"},"user":{"name":"Ada L.","login":"Ada","databaseId":42}}}).to_string().into_bytes())
+        });
+        let person = provider.coauthor("@ada").unwrap();
+        assert_eq!(
+            person.items,
+            vec![(
+                "Ada L.".to_owned(),
+                "42+Ada@users.noreply.github.com".to_owned()
+            )]
+        );
+        assert!(provider.coauthor("@ada/other").is_err());
+        assert!(provider.coauthor("@ada\nRefs: #1").is_err());
     }
 
     #[test]

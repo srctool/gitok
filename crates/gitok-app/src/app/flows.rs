@@ -3187,6 +3187,8 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
     flow.with_window(|window, cx| {
         view.update(cx, |guide, cx| {
             guide.fields[5].update(cx, |input, cx| input.set_value("50", window, cx));
+            guide.add_author("Ada", "ada@example.org", window, cx);
+            guide.add_author("Ada again", "ADA@example.org", window, cx);
             guide.apply(window, cx);
         })
     });
@@ -3195,7 +3197,7 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
     let saved = Settings::load(folders::settings()).0;
     flow.check(
         "guide only fills the draft and remembers the repository limit",
-        draft == "fix(ui)!: keep draft\n\nfirst\nsecond\n\nBREAKING CHANGE: new input\nRefs: #1"
+        draft == "fix(ui)!: keep draft\n\nfirst\nsecond\n\nBREAKING CHANGE: new input\nRefs: #1\nCo-authored-by: Ada <ada@example.org>"
             && saved.title_limit(&repo) == 50
             && saved.title_limit(&repos.root) == 72
             && head == git(&repo, &["rev-parse", "HEAD"])
@@ -3287,11 +3289,23 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
         });
         flow.pause(PAUSE).await;
     }
+    flow.with_window(|w, cx| {
+        view.read(cx)
+            .search_input()
+            .update(cx, |field, cx| field.replace_all("@ada", w, cx))
+    });
+    let start = Instant::now();
+    while flow.with_window(|_, cx| view.read(cx).result_count()) != 1 && start.elapsed() < PATIENCE
+    {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    flow.with_window(|w, cx| view.update(cx, |guide, cx| guide.pick_author(w, cx)));
     flow.with_window(|window, cx| view.update(cx, |guide, cx| guide.apply(window, cx)));
     let draft = flow.message(&repo);
     flow.check(
         "GitHub search allows closing an issue but only referencing a PR",
-        draft == "ship(api,ui): 🚀 release\n\nFixes: #7\nRefs: #8",
+        draft == "ship(api,ui): 🚀 release\n\nFixes: #7\nRefs: #8\nCo-authored-by: Ada <42+ada@users.noreply.github.com>",
         format_args!("{draft:?}"),
     );
     flow.with(|app, _, _| app.settings.set_github_cli(previous).unwrap());
@@ -3333,7 +3347,10 @@ async fn guided_templates(flow: &mut Flow<'_>, repos: &Repos) {
     fs::write(repo.join("README.md"), "new docs").unwrap();
     git(&repo, &["add", "README.md"]);
     flow.open_project(&repo).await;
-    flow.write(&repo, "fix(api): keep draft\n\nDetails\n\nRefs: #1");
+    flow.write(
+        &repo,
+        "fix(api): keep draft\n\nDetails\n\nRefs: #1\nCo-authored-by: Ada <ada@example.org>",
+    );
     let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
     flow.with_window(|window, cx| {
         view.update(cx, |guide, cx| {
@@ -3365,7 +3382,8 @@ async fn guided_templates(flow: &mut Flow<'_>, repos: &Repos) {
     let draft = flow.message(&repo);
     flow.check(
         "switching templates preserves the scope and trailers and saves a separate named copy",
-        draft == "🐛 (api): keep draft\n\nDetails\n\nRefs: #1"
+        draft
+            == "🐛 (api): keep draft\n\nDetails\n\nRefs: #1\nCo-authored-by: Ada <ada@example.org>"
             && templates.selected == TemplateId::Named("Release".into())
             && templates.current().prefix == "REL-"
             && templates.ids().count() == 4
@@ -3401,7 +3419,7 @@ async fn guided_templates(flow: &mut Flow<'_>, repos: &Repos) {
     flow.check(
         "local Auto Commit uses the selected template and preserves the issue decision once",
         generated.starts_with("📝 ")
-            && generated.ends_with("README.md\n\nRefs: #1")
+            && generated.ends_with("README.md\n\nRefs: #1\nCo-authored-by: Ada <ada@example.org>")
             && generated.matches("Refs: #1").count() == 1,
         format_args!("{generated:?}"),
     );
@@ -3412,7 +3430,7 @@ async fn guided_templates(flow: &mut Flow<'_>, repos: &Repos) {
     let input = fs::read_to_string(flow.agent.with_extension("input")).unwrap_or_default();
     flow.check(
         "agent results use the repository format locally without sending template details",
-        generated == "📝 (api): update examples\n\nRefs: #1"
+        generated == "📝 (api): update examples\n\nRefs: #1\nCo-authored-by: Ada <ada@example.org>"
             && input.contains("Conventional Commits")
             && !input.contains("REL-")
             && !input.contains("Release"),

@@ -1,4 +1,5 @@
 //! The dialog owns a copy. Only an explicit apply can replace the original draft.
+mod coauthors;
 mod presets;
 mod references;
 mod template;
@@ -170,6 +171,7 @@ pub(super) struct Guide {
     linked: Option<String>,
     ticket: Option<String>,
     lookup: references::Lookup,
+    authors: coauthors::Form,
     bang: bool,
     pub(super) fields: [Entity<TextareaState>; 6],
     error: Option<String>,
@@ -246,6 +248,7 @@ impl Gitok {
                 copy_name: cx.new(|cx| InputState::new(window, cx)),
                 editing: false,
                 lookup,
+                authors: coauthors::Form::new(window, cx),
                 linked: self.settings.linked_issue(repo, &branch),
                 ticket: template.ticket(&branch),
                 branch,
@@ -415,7 +418,9 @@ impl Render for Guide {
         );
         for (i, (label, field)) in text::FIELDS.into_iter().zip(&self.fields).enumerate() {
             if i == 4 {
-                body = body.child(self.reference_picker(cx));
+                body = body
+                    .child(self.reference_picker(cx))
+                    .child(self.author_form(cx));
             }
             if i == 4
                 && let Some(ticket) = self.linked.clone().or_else(|| self.ticket.clone())

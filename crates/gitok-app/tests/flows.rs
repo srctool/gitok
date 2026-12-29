@@ -70,6 +70,14 @@ fn main() -> ExitCode {
         Some("git") => return pretend_to_be_git(),
         Some("guide-gh") => {
             let request = std::io::read_to_string(io::stdin()).unwrap();
+            if request.contains("databaseId")
+                && request.contains(r#""login":"ada""#)
+                && !request.contains("release")
+            {
+                let result = r#"{"data":{"viewer":{"login":"viewer"},"user":{"login":"ada","name":"Ada","databaseId":42}}}"#;
+                println!("{result}");
+                return ExitCode::SUCCESS;
+            }
             if !request.contains("repo:example/guide") || request.contains("newer draft") {
                 return ExitCode::FAILURE;
             }

@@ -53,7 +53,7 @@ pub(crate) const PICK_TYPE: &str = "Choose a type from the repository template."
 pub(crate) fn insert(ticket: &str) -> String {
     format!("Add Refs: {ticket}")
 }
-pub(crate) const SEARCH: &str = "Search GitHub with #number or #title";
+pub(crate) const SEARCH: &str = "Search GitHub by #number, #title or @username";
 pub(crate) const NO_SOURCE: &str =
     "Choose a GitHub source in Remotes or type references in the footer.";
 pub(crate) const OFFLINE: &str =
@@ -67,3 +67,9 @@ pub(crate) fn result(pr: bool, slug: &str, n: u64, title: &str) -> String {
     format!("{kind} · {slug}#{n} · {title}")
 }
 pub(crate) const KEPT_REFERENCES: &str = "Auto Commit suggested a closing instruction. Your original draft and issue references were kept.";
+
+pub(crate) const ADD_AUTHOR: &str = "Add co-author";
+pub(crate) const AUTHOR_NAME: &str = "Co-author name";
+pub(crate) const AUTHOR_EMAIL: &str = "Email";
+pub(crate) const BAD_AUTHOR: &str = "Enter a name and email without angle brackets or line breaks.";
+pub(crate) const DUPLICATE_AUTHOR: &str = "This email is already credited.";

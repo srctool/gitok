@@ -94,7 +94,7 @@ impl Gitok {
                     },
                     branch.outgoing,
                     if target.push_config.sets_upstream() {
-                        format!("{} · Set this destination as the Pull upstream. For a one-time push, use Remotes → Push to…",target.push_config.summary()).into()
+                        text::publish_hint(&target.push_config.summary()).into()
                     } else {
                         target.push_config.summary().into()
                     },
@@ -170,19 +170,13 @@ impl Gitok {
             },
             RepoState::Uninitialized => blank(
                 match &repo.kind {
-                    RepoKind::Submodule { url: Some(url), .. } => {
-                        format!("Submodule not initialized. Choose Initialize to get its files from {url}.")
-                    }
-                    _ => {
-                        text::SUBMODULE_MISSING_URL.into()
-                    }
+                    RepoKind::Submodule { url: Some(url), .. } => text::initialize_hint(url),
+                    _ => text::SUBMODULE_MISSING_URL.into(),
                 },
                 cx,
             )
             .into_any_element(),
-            RepoState::Failed(error) => {
-                blank(format!("This repository could not be read. {error}"), cx).into_any_element()
-            }
+            RepoState::Failed(error) => blank(text::unreadable(error), cx).into_any_element(),
         };
         page.children(self.render_repo_tabs(cx))
             .child(self.render_heading(repo, cx))
@@ -254,10 +248,7 @@ impl Gitok {
             }
         }
         if repo.drift.is_some() {
-            notes.push(format!(
-                "{} compared to the parent",
-                drift_label(repo.drift)
-            ));
+            notes.push(text::compared_to_parent(&drift_label(repo.drift)));
         }
         heading(repo.name())
             .child(
@@ -362,7 +353,7 @@ impl Gitok {
                         "{label} · {}…",
                         destination.chars().take(21).collect::<String>()
                     ),
-                    None => format!("{label} · Review target"),
+                    None => text::review_target(&label),
                 },
                 _ => label,
             };
@@ -402,10 +393,7 @@ impl Gitok {
                         let url = link.url.clone();
                         alert
                             .title(text::OPEN_PR_CONFIRM)
-                            .description(format!(
-                                "From {}\nInto {}\n\nReview the comparison and submit on GitHub.",
-                                link.from, link.to
-                            ))
+                            .description(text::pull_request(&link.from, &link.to))
                             .confirm()
                             .ok_text(text::OPEN_ON_GITHUB)
                             .centered()
@@ -440,7 +428,7 @@ impl Gitok {
             let progress = job.progress();
             let text = match waiting {
                 0 => progress,
-                _ => format!("{progress}  ·  {waiting} waiting"),
+                _ => text::waiting(&progress, waiting),
             };
             h_flex()
                 .gap_2()
@@ -461,7 +449,7 @@ impl Gitok {
         let cancel = current.and_then(|(job, waiting)| match waiting {
             _ if job.can_cancel() => Some(text::CANCEL.to_owned()),
             0 => None,
-            _ => Some(format!("Cancel {waiting} waiting")),
+            _ => Some(text::cancel_waiting(waiting)),
         });
         h_flex()
             .flex_none()

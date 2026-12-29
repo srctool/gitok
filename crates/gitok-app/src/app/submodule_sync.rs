@@ -102,11 +102,10 @@ impl Gitok {
                         status.branch.label(),
                         short_path(&repo.path)
                     ),
-                    destinations: format!(
-                        "Pull {} · Push {} · {} staged",
+                    destinations: workspace_text::destinations(
                         status.branch.upstream.as_deref().unwrap_or("—"),
                         status.branch.push_config.label().as_deref().unwrap_or("—"),
-                        status.staged.len()
+                        status.staged.len(),
                     ),
                     selected: repo.path == current,
                     staged: !status.staged.is_empty(),
@@ -434,18 +433,17 @@ impl SyncDialog {
         let mut comparisons = Vec::new();
         let title = match step {
             SyncStep::Pull { upstream, tip, .. } => {
-                details.push(format!("{upstream} · {} · Fast-forward only", short(tip)));
-                format!("Pull · {name} · {branch}")
+                details.push(workspace_text::pull_detail(upstream, short(tip)));
+                workspace_text::pull_step(&name, branch)
             }
             SyncStep::CommitStaged { plan, group, .. } => {
-                details.push(format!(
-                    "{} · Push target {}/{}",
-                    group.message,
-                    review.remote().name,
-                    review.remote_branch()
+                details.push(workspace_text::push_target(
+                    &group.message,
+                    &review.remote().name,
+                    review.remote_branch(),
                 ));
                 details.extend(plan.changes().iter().map(super::changes::describe));
-                format!("Commit staged · {name} · {branch}")
+                workspace_text::staged_step(&name, branch)
             }
             SyncStep::CommitPointers {
                 message, pointers, ..
@@ -456,7 +454,7 @@ impl SyncDialog {
                         comparisons.push(
                             button(
                                 format!("sync-compare-{index}-{line}"),
-                                format!("Compare {}", pointer.path.display()),
+                                workspace_text::compare_pointer(pointer.path.display()),
                                 true,
                                 cx,
                             )
@@ -469,7 +467,7 @@ impl SyncDialog {
                     }
                     let target = match pointer.child().created() {
                         Some(oid) => short(oid),
-                        None if pointer.follows_commit() => "new pointer commit",
+                        None if pointer.follows_commit() => workspace_text::NEW_POINTER,
                         None => short(&pointer.oid),
                     };
                     details.push(format!(
@@ -479,7 +477,7 @@ impl SyncDialog {
                         short(&pointer.recorded)
                     ));
                 }
-                format!("Commit pointers · {name} · {branch}")
+                workspace_text::pointer_step(&name, branch)
             }
             SyncStep::Push {
                 target,
@@ -490,20 +488,16 @@ impl SyncDialog {
                 let address = visible(remote.push.as_deref().unwrap_or(&remote.fetch));
                 let tip = match review.created() {
                     Some(oid) => short(oid),
-                    None if *after_commit => "new pointer commit",
+                    None if *after_commit => workspace_text::NEW_POINTER,
                     None => short(&target.commit),
                 };
                 details.push(format!("{tip} → {address}"));
                 details.extend(review.outgoing().iter().cloned());
                 let more = (review.ahead() as usize).saturating_sub(review.outgoing().len());
                 if more > 0 {
-                    details.push(format!("… and {more} earlier commits"));
+                    details.push(workspace_text::earlier_commits(more));
                 }
-                format!(
-                    "Push · {name} · {branch} → {}/{}",
-                    remote.name,
-                    review.remote_branch()
-                )
+                workspace_text::push_step(&name, branch, &remote.name, review.remote_branch())
             }
         };
         v_flex()
@@ -559,10 +553,7 @@ fn short(oid: &str) -> &str {
 impl Render for SyncDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let path = if let Some(picks) = &self.picks {
-            format!(
-                "{} selected · Pull → staged commits → pointer updates and pushes",
-                picks.iter().filter(|p| p.selected).count()
-            )
+            workspace_text::sync_selection(picks.iter().filter(|p| p.selected).count())
         } else {
             short_path(&self.root)
         };
@@ -669,10 +660,7 @@ impl Render for SyncDialog {
                 workspace_text::REVIEW_SYNC_HINT.to_owned()
             };
             if self.skipped > 0 {
-                help.push_str(&format!(
-                    " Uninitialized submodules skipped: {}.",
-                    self.skipped
-                ));
+                help.push_str(&workspace_text::skipped_submodules(self.skipped));
             }
             body = body.child(div().text_size(theme::MEDIUM).text_color(dim).child(help));
             if !plan.is_empty() {

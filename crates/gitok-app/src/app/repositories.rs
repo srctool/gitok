@@ -583,7 +583,7 @@ impl Gitok {
             let rest = if next.is_empty() {
                 workspace_text::THIS_IS_THE_LAST_ONE.to_owned()
             } else {
-                format!("Next: {}", next.join(", then "))
+                workspace_text::next_repositories(&next.join(", then "))
             };
             let progress = div()
                 .id("batching")
@@ -600,9 +600,9 @@ impl Gitok {
                     format!("{turn}: {shown}")
                 });
             let stopping_hint = match lane {
-                Batch::Push => format!("Pushing {name}. {rest}"),
-                Batch::Fetch => format!("Fetching {name}. {rest}"),
-                Batch::Compose => format!("Filling the message of {name}. {rest}"),
+                Batch::Push => workspace_text::pushing_repo(&name, &rest),
+                Batch::Fetch => workspace_text::fetching_repo(&name, &rest),
+                Batch::Compose => workspace_text::composing_repo(&name, &rest),
             };
             h_flex()
                 .gap(px(6.))
@@ -707,10 +707,7 @@ impl Gitok {
                 .into_any_element(),
             );
         } else if let Some(root) = self.sync_root() {
-            let tip = format!(
-                "Smart Submodule Sync. Review pointer commits and pushes for {}",
-                short_path(root)
-            );
+            let tip = workspace_text::sync_hint(&short_path(root));
             let root = root.to_owned();
             buttons.push(
                 icon_button("smart-sync", IconName::FolderSync, tip, cx)
@@ -768,11 +765,8 @@ impl Gitok {
                 match (count, auto) {
                     (0, None) => None,
                     (0, Some(_)) => Some(self.fetch_hint(&repo.path).to_string()),
-                    (1, _) => Some(format!("Show failed operation in {}", repo.name)),
-                    _ => Some(format!(
-                        "Show next of {count} failed operations in {}",
-                        repo.name
-                    )),
+                    (1, _) => Some(workspace_text::failed_operation(&repo.name)),
+                    _ => Some(workspace_text::failed_operations(count, &repo.name)),
                 }
             })
             .collect::<Vec<_>>();
@@ -939,10 +933,9 @@ impl Gitok {
                 let (name, path) = match &self.project.saved {
                     Some(saved) => (
                         saved.name.clone(),
-                        format!(
-                            "Workspace {} · {}",
-                            saved.name,
-                            super::workspaces::repository_count(saved.roots.len())
+                        workspace_text::workspace_summary(
+                            &saved.name,
+                            &super::workspaces::repository_count(saved.roots.len()),
                         ),
                     ),
                     None => (project_name(path), short_path(path)),
@@ -954,7 +947,7 @@ impl Gitok {
                     .px(px(6.))
                     .gap_1()
                     .rounded_md()
-                    .pressable(format!("Projects, {path} is open"), cx)
+                    .pressable(workspace_text::open_project(&path), cx)
                     .child(glow)
                     .child(div().flex_1().min_w_0().truncate().child(name))
                     .child(
@@ -968,7 +961,7 @@ impl Gitok {
                             this.open_chooser(window, cx);
                         }
                     }));
-                this.child(hint(project, format!("{path}. Choose another project")))
+                this.child(hint(project, workspace_text::choose_project(&path)))
             })
             .child(
                 h_flex()
@@ -1254,7 +1247,7 @@ fn repo_item(
 /// Nama branch, atau commit-nya bila HEAD terlepas.
 pub(super) fn branch_label(branch: &Branch) -> String {
     if branch.is_detached() {
-        format!("detached at {}", branch.label())
+        workspace_text::detached_at(&branch.label())
     } else {
         branch.label()
     }

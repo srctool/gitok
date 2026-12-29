@@ -133,6 +133,42 @@ pub(crate) fn limited_results(heading: &str, limit: usize) -> String {
     format!("{heading}  ·  First {} results", super::number(limit))
 }
 
+pub(crate) fn publish_hint(target: &str) -> String {
+    format!(
+        "{target} · Set this destination as the Pull upstream. For a one-time push, use Remotes → Push to…"
+    )
+}
+
+pub(crate) fn initialize_hint(url: &str) -> String {
+    format!("Submodule not initialized. Choose Initialize to get its files from {url}.")
+}
+
+pub(crate) fn unreadable(error: impl std::fmt::Display) -> String {
+    format!("This repository could not be read. {error}")
+}
+
+pub(crate) fn compared_to_parent(drift: &str) -> String {
+    format!("{drift} compared to the parent")
+}
+
+pub(crate) fn review_target(label: &str) -> String {
+    format!("{label} · Review target")
+}
+
+pub(crate) fn pull_request(source: &str, destination: &str) -> String {
+    format!("From {source}\nInto {destination}\n\nReview the comparison and submit on GitHub.")
+}
+
+pub(crate) fn waiting(progress: &str, waiting: usize) -> String {
+    let waiting = super::number(waiting);
+    format!("{progress}  ·  {waiting} waiting")
+}
+
+pub(crate) fn cancel_waiting(waiting: usize) -> String {
+    let waiting = super::number(waiting);
+    format!("Cancel {waiting} waiting")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

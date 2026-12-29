@@ -182,3 +182,115 @@ pub(crate) fn remaining_steps(completed: usize, remaining: usize) -> String {
         super::number(remaining)
     )
 }
+
+pub(crate) fn destinations(pull: &str, push: &str, staged: usize) -> String {
+    let staged = super::number(staged);
+    format!("Pull {pull} · Push {push} · {staged} staged")
+}
+
+pub(crate) fn pull_detail(upstream: &str, tip: &str) -> String {
+    format!("{upstream} · {tip} · Fast-forward only")
+}
+
+pub(crate) fn pull_step(name: &str, branch: &str) -> String {
+    format!("Pull · {name} · {branch}")
+}
+
+pub(crate) fn push_target(message: &str, remote: &str, branch: &str) -> String {
+    format!("{message} · Push target {remote}/{branch}")
+}
+
+pub(crate) fn staged_step(name: &str, branch: &str) -> String {
+    format!("Commit staged · {name} · {branch}")
+}
+
+pub(crate) fn compare_pointer(path: impl std::fmt::Display) -> String {
+    format!("Compare {path}")
+}
+
+pub(crate) fn pointer_step(name: &str, branch: &str) -> String {
+    format!("Commit pointers · {name} · {branch}")
+}
+
+pub(crate) fn push_step(name: &str, branch: &str, remote: &str, target: &str) -> String {
+    format!("Push · {name} · {branch} → {remote}/{target}")
+}
+
+pub(crate) fn sync_selection(count: usize) -> String {
+    let count = super::number(count);
+    format!("{count} selected · Pull → staged commits → pointer updates and pushes")
+}
+
+pub(crate) fn skipped_submodules(count: usize) -> String {
+    let count = super::number(count);
+    format!(" Uninitialized submodules skipped: {count}.")
+}
+
+pub(crate) const NEW_POINTER: &str = "new pointer commit";
+pub(crate) fn earlier_commits(count: usize) -> String {
+    if count == 1 {
+        "… and 1 earlier commit".into()
+    } else {
+        format!("… and {} earlier commits", super::number(count))
+    }
+}
+
+pub(crate) fn next_repositories(names: &str) -> String {
+    format!("Next: {names}")
+}
+
+pub(crate) fn pushing_repo(name: &str, rest: &str) -> String {
+    format!("Pushing {name}. {rest}")
+}
+
+pub(crate) fn fetching_repo(name: &str, rest: &str) -> String {
+    format!("Fetching {name}. {rest}")
+}
+
+pub(crate) fn composing_repo(name: &str, rest: &str) -> String {
+    format!("Filling the message of {name}. {rest}")
+}
+
+pub(crate) fn sync_hint(path: &str) -> String {
+    format!("Smart Submodule Sync. Review pointer commits and pushes for {path}")
+}
+
+pub(crate) fn failed_operation(name: &str) -> String {
+    format!("Show failed operation in {name}")
+}
+
+pub(crate) fn failed_operations(count: usize, name: &str) -> String {
+    let count = super::number(count);
+    format!("Show next of {count} failed operations in {name}")
+}
+
+pub(crate) fn workspace_summary(name: &str, count: &str) -> String {
+    format!("Workspace {name} · {count}")
+}
+
+pub(crate) fn open_project(path: &str) -> String {
+    format!("Projects, {path} is open")
+}
+
+pub(crate) fn choose_project(path: &str) -> String {
+    format!("{path}. Choose another project")
+}
+
+pub(crate) fn detached_at(branch: &str) -> String {
+    format!("detached at {branch}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_preserves_direction_and_commit_counts() {
+        assert_eq!(
+            push_step("café", "main", "origin", "release"),
+            "Push · café · main → origin/release"
+        );
+        assert_eq!(earlier_commits(1), "… and 1 earlier commit");
+        assert_eq!(earlier_commits(1234), "… and 1,234 earlier commits");
+    }
+}

@@ -113,3 +113,62 @@ pub(crate) const UNAVAILABLE: &str = "Unavailable";
 pub(crate) const SETTINGS_FOLDER_UNAVAILABLE: &str = "Settings folder unavailable.";
 pub(crate) const SIDEBAR_CHANGED: &str =
     "Sidebar changed in another window. Reopen Gitok to use its order.";
+
+pub(crate) fn merge_error(error: impl std::fmt::Display) -> String {
+    format!("Cannot preview this merge. {error}")
+}
+
+pub(crate) fn merge_title(source: &str, destination: &str) -> String {
+    format!("Merge {source} into {destination}")
+}
+
+pub(crate) fn merge_tips(
+    source: &str,
+    source_hash: &str,
+    destination: &str,
+    destination_hash: &str,
+) -> String {
+    format!("{source} at {source_hash}  →  {destination} at {destination_hash}")
+}
+
+pub(crate) fn conflicting_paths(count: usize) -> String {
+    let count = super::number(count);
+    format!("Conflicting paths ({count})")
+}
+
+pub(crate) fn compared_changes(destination: &str, count: usize) -> String {
+    let count = super::number(count);
+    format!("Changes compared with {destination} ({count})")
+}
+
+pub(crate) fn merge_summary(incoming: u32, local: u32) -> String {
+    match (incoming, local) {
+        (0, _) => ALREADY_MERGED.to_owned(),
+        (n, 0) => format!(
+            "Fast-forward possible · {} incoming",
+            super::number(n as usize)
+        ),
+        (n, m) => format!(
+            "Diverged histories · {} incoming · {} local",
+            super::number(n as usize),
+            super::number(m as usize)
+        ),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn merge_direction_and_counts_are_unambiguous() {
+        assert_eq!(
+            merge_tips("fix/東京", "123", "main", "456"),
+            "fix/東京 at 123  →  main at 456"
+        );
+        assert_eq!(merge_summary(0, 1), ALREADY_MERGED);
+        assert_eq!(merge_summary(1, 0), "Fast-forward possible · 1 incoming");
+        assert_eq!(
+            merge_summary(1234, 2),
+            "Diverged histories · 1,234 incoming · 2 local"
+        );
+    }
+}

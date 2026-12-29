@@ -92,7 +92,7 @@ impl Review {
                 match result {
                     Err(e) => {
                         v.preview = None;
-                        v.note = Some(format!("Cannot preview this merge. {e}"));
+                        v.note = Some(operations_text::merge_error(e));
                     }
                     Ok(next) if approve && v.preview.as_ref() == Some(&next) => {
                         let action = Action::Merge {
@@ -126,27 +126,20 @@ impl Render for Review {
         let mut body = v_flex()
             .gap_2()
             .text_sm()
-            .child(format!("Merge {} into {}", self.source.name, self.into))
+            .child(operations_text::merge_title(&self.source.name, &self.into))
             .child(controls::MERGE_PREVIEW_SCOPE);
         if let Some(note) = &self.note {
             body = body.child(note.clone());
         }
         let mut label = crate::i18n::preferences::MERGE;
         if let Some(p) = &self.preview {
-            body = body.child(format!(
-                "{} at {}  →  {} at {}",
-                self.source.name,
+            body = body.child(operations_text::merge_tips(
+                &self.source.name,
                 &p.tips[1][..8],
-                self.into,
-                &p.tips[0][..8]
+                &self.into,
+                &p.tips[0][..8],
             ));
-            let summary = match (p.incoming, p.local) {
-                (0, _) => operations_text::ALREADY_MERGED.to_owned(),
-                (incoming, 0) => format!("Fast-forward possible · {incoming} incoming"),
-                (incoming, local) => {
-                    format!("Diverged histories · {incoming} incoming · {local} local")
-                }
-            };
+            let summary = operations_text::merge_summary(p.incoming, p.local);
             body = body.child(summary);
             let mut list = v_flex()
                 .id("merge-paths")
@@ -157,7 +150,7 @@ impl Render for Review {
                 label = operations_text::MERGE_AND_RESOLVE;
                 body = body.child(controls::MERGE_CONFLICTS);
                 list = list
-                    .child(format!("Conflicting paths ({})", p.conflicts.len()))
+                    .child(operations_text::conflicting_paths(p.conflicts.len()))
                     .children(
                         p.conflicts
                             .iter()
@@ -167,10 +160,9 @@ impl Render for Review {
                 body = body.child(controls::MERGE_CLEAN);
             }
             list = list
-                .child(format!(
-                    "Changes compared with {} ({})",
-                    self.into,
-                    p.changed.len()
+                .child(operations_text::compared_changes(
+                    &self.into,
+                    p.changed.len(),
                 ))
                 .children(
                     p.changed

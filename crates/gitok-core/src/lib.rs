@@ -109,3 +109,6 @@ pub use workspace::{Drift, RepoKind, RepoNode, RepoState, Workspace, repository_
 pub use worktree::{
     PullWorktree, Worktree, Worktrees, add_worktree, outermost, remove_worktree, worktrees,
 };
+
+mod sparse;
+pub use sparse::{SparseFolders, SparsePlan};

@@ -131,6 +131,7 @@ pub(super) enum Action {
         url: String,
     },
     RemoveRemote(RemoteEntry),
+    Sparse(Arc<gitok_core::SparsePlan>),
     PushChoice(PushTarget, bool),
 }
 
@@ -350,7 +351,8 @@ impl Action {
             Self::PullWorktree(_) | Self::AddWorktree { .. } | Self::RemoveWorktree(_) => {
                 Kind::Worktree
             }
-            Self::PushChoice(..)
+            Self::Sparse(_)
+            | Self::PushChoice(..)
             | Self::AddRemote { .. }
             | Self::SetRemoteUrl { .. }
             | Self::RemoveRemote(_) => Kind::Config,
@@ -477,6 +479,7 @@ impl Action {
             Self::DropStash(stash) => gitok_core::drop_stash(repo, stash),
             Self::AddRemote { name, url } => gitok_core::add_remote(repo, name, url),
             Self::SetRemoteUrl { remote, url } => gitok_core::set_remote_url(repo, remote, url),
+            Self::Sparse(plan) => plan.apply(repo),
             Self::PushChoice(target, remember) => {
                 gitok_core::set_push_choice(repo, target, *remember)
             }
@@ -533,6 +536,7 @@ impl Action {
             Self::DropStash(_) => text::DELETING_STASH,
             Self::AddRemote { .. } => text::ADDING_REMOTE,
             Self::SetRemoteUrl { .. } => text::CHANGING_REMOTE,
+            Self::Sparse(_) => crate::i18n::sparse::UPDATING,
             Self::PushChoice(..) => text::UPDATING_PUSH_DESTINATION,
             Self::RemoveRemote(_) => text::REMOVING_REMOTE,
         }
@@ -582,6 +586,7 @@ impl Action {
             Self::DropStash(_) => key::DROP_STASH,
             Self::AddRemote { .. } => key::ADD_REMOTE,
             Self::SetRemoteUrl { .. } => key::SET_REMOTE_URL,
+            Self::Sparse(_) => key::SPARSE,
             Self::PushChoice(..) => key::PUSH_CHOICE,
             Self::RemoveRemote(_) => key::REMOVE_REMOTE,
         }
@@ -761,6 +766,7 @@ impl Job {
             (Action::SetRemoteUrl { remote, .. }, Outcome::Done) => {
                 success::changed_remote(&remote.name)
             }
+            (Action::Sparse(_), Outcome::Done) => crate::i18n::sparse::DONE.into(),
             (Action::PushChoice(_, true), Outcome::Done) => success::SAVED_PUSH_DESTINATION.into(),
             (Action::PushChoice(_, false), Outcome::Done) => {
                 success::RESTORED_GIT_PUSH_DEFAULTS.into()

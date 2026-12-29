@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_SPARSE").is_some() {
+            sparse_checkout(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_RERERE").is_some() {
             rerere(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -261,6 +265,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         action_history(&mut flow, &repos).await;
         signature(&mut flow, &repos).await;
         rerere(&mut flow, &repos).await;
+        sparse_checkout(&mut flow, &repos).await;
         agent_worktree(&mut flow, &repos).await;
         changelists(&mut flow, &repos).await;
         guided_message(&mut flow, &repos).await;
@@ -8886,5 +8891,47 @@ async fn rerere(flow: &mut Flow<'_>, repos: &Repos) {
         reviewed,
     );
     flow.with_window(|w, cx| w.close_dialog(cx));
+    flow.open_project(&repos.root).await;
+}
+
+async fn sparse_checkout(flow: &mut Flow<'_>, repos: &Repos) {
+    let repo = repos.beside("sparse-checkout");
+    fs::create_dir_all(repo.join("api")).unwrap();
+    fs::create_dir_all(repo.join("web")).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "api/file", "server");
+    save(&repo, "web/file", "client");
+    flow.open_project(&repo).await;
+    let before = head(&repo);
+    for full in [false, true] {
+        let view = flow.with(|app, w, cx| app.sparse(w, cx).unwrap());
+        for step in 0..2 {
+            let start = Instant::now();
+            while !flow.with_window(|_, cx| view.read(cx).loaded()) && start.elapsed() < PATIENCE {
+                flow.pause(PAUSE).await;
+            }
+            flow.draw();
+            if step == 0 {
+                flow.with_window(|_, cx| view.update(cx, |v, cx| v.test_review(full, cx)));
+            }
+        }
+        let preview = flow.with_window(|_, cx| view.read(cx).preview_matches(full));
+        flow.check(
+            "sparse preview lists the exact path before checkout",
+            preview && repo.join("api/file").exists() != full,
+            preview,
+        );
+        flow.with_window(|w, cx| view.update(cx, |v, cx| v.submit(w, cx)));
+        flow.idle().await;
+        flow.pause(Duration::from_millis(350)).await;
+        let error = flow.error();
+        flow.check(
+            "sparse changes and full restoration preserve HEAD",
+            repo.join("api/file").exists() == full
+                && repo.join("web/file").exists()
+                && head(&repo) == before,
+            error,
+        );
+    }
     flow.open_project(&repos.root).await;
 }

@@ -122,6 +122,13 @@ impl Gitok {
         );
         v_flex()
             .size_full()
+            .child(div().px_6().pb_1().child(
+                button("sparse", crate::i18n::sparse::TITLE, true, cx).on_click(cx.listener(
+                    |app, _, w, cx| {
+                        app.sparse(w, cx);
+                    },
+                )),
+            ))
             .child(components::entry(
                 &self.worktree_name,
                 workspace_text::BRANCH_FOR_THE_NEW_WORKTREE,

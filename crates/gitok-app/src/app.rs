@@ -60,6 +60,7 @@ mod rules;
 mod sessions;
 mod setup;
 mod skeleton;
+mod sparse;
 mod stashes;
 mod submodule_sync;
 mod targets;

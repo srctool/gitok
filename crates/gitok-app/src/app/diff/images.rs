@@ -1,6 +1,6 @@
 //! Perbandingan dua versi gambar. Pembacaan dan dekode hanya di thread latar.
 
-use crate::i18n::review as review_text;
+use crate::i18n::{changes as messages, review as review_text};
 use std::{io::Cursor, path::Path, sync::Arc};
 
 use gitok_core::{Change, FileContent};
@@ -67,10 +67,10 @@ impl Images {
     pub(super) fn render(&self, cx: &App) -> Div {
         h_flex()
             .size_full()
-            .child(self.0[0].render("Before", cx))
+            .child(self.0[0].render(messages::BEFORE, cx))
             .child(
                 self.0[1]
-                    .render("After", cx)
+                    .render(messages::AFTER, cx)
                     .border_l_1()
                     .border_color(cx.theme().border),
             )
@@ -127,7 +127,7 @@ impl Preview {
         let (title, content) = match self {
             Self::Note(note) => (label.to_owned(), div().child(*note).into_any_element()),
             Self::Image(image, w, h) => (
-                format!("{label} · {w} × {h}"),
+                messages::image_dimensions(label, *w, *h),
                 img(image.clone()).size_full().into_any_element(),
             ),
         };

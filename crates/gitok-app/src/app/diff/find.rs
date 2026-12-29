@@ -152,10 +152,8 @@ impl Gitok {
             .px_3()
             .py_1()
             .child(div().w(px(185.)).child(Input::new(&find.input)))
-            .child(format!(
-                "{} / {count}{}",
-                if count > 0 { index + 1 } else { 0 },
-                if find.more { "+" } else { "" }
+            .child(crate::i18n::changes::match_position(
+                index, count, find.more,
             ))
             .child(
                 components::button("prev-match", controls::PREVIOUS, count > 0, cx)

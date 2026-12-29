@@ -1,7 +1,7 @@
 //! Tab Branches: berpindah, membuat, menggabungkan, dan menghapus branch.
 
-use crate::i18n::controls;
 use crate::i18n::review as review_text;
+use crate::i18n::{controls, history as history_text};
 use std::path::PathBuf;
 
 use super::context_menu::Target as MenuTarget;
@@ -215,7 +215,7 @@ fn render_row(
     };
     let enabled = blocked.is_none();
     let end: AnyElement = if branch.is_current {
-        note("current".into()).into_any_element()
+        note(history_text::CURRENT_BRANCH.into()).into_any_element()
     } else {
         // Saat HEAD terlepas tidak ada branch tujuan.
         let merge = into.map(|into| {
@@ -331,7 +331,7 @@ fn render_row(
         )
         .child(copy)
         .child(components::row_facts(
-            format!("{}  ·  {}", branch.updated, branch.subject),
+            history_text::branch_facts(&branch.updated, &branch.subject),
             cx,
         ))
         .child(end)

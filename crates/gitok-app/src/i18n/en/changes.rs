@@ -179,9 +179,35 @@ pub(crate) fn comparison_summary(
     )
 }
 
+pub(crate) fn match_position(index: usize, count: usize, more: bool) -> String {
+    let current = if count == 0 { 0 } else { index + 1 };
+    let suffix = if more { "+" } else { "" };
+    format!("{} / {}{suffix}", number(current), number(count))
+}
+
+pub(crate) fn image_dimensions(label: &str, width: u32, height: u32) -> String {
+    format!(
+        "{label} · {} × {}",
+        number(width as usize),
+        number(height as usize)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diff_counts_distinguish_empty_results_and_truncated_searches() {
+        assert_eq!(match_position(0, 0, false), "0 / 0");
+        assert_eq!(match_position(0, 1, false), "1 / 1");
+        assert_eq!(match_position(999, 2000, true), "1,000 / 2,000+");
+        assert_eq!(
+            image_dimensions(BEFORE, 1920, 1080),
+            "Before · 1,920 × 1,080"
+        );
+        assert_eq!(image_dimensions(AFTER, 7, 5), "After · 7 × 5");
+    }
 
     #[test]
     fn comparison_counts_distinguish_filtered_files_and_type_changes() {

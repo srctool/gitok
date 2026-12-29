@@ -134,3 +134,15 @@ pub(crate) fn fetch_failed(names: &str, reason: &str) -> String {
 pub(crate) fn agent_executable(name: &str) -> String {
     format!("{name} executable · leave blank to use PATH")
 }
+
+pub(crate) fn git_program(version: &str, path: &std::path::Path) -> String {
+    format!("{version} · {}", path.display())
+}
+
+#[test]
+fn git_version_and_path_keep_their_original_digits() {
+    assert_eq!(
+        git_program("2.1234.0.windows.1", std::path::Path::new("東京 1234/git")),
+        "2.1234.0.windows.1 · 東京 1234/git"
+    );
+}

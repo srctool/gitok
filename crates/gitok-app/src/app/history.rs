@@ -522,7 +522,12 @@ impl Gitok {
                                     .gap_1()
                                     .text_size(theme::SMALL)
                                     .text_color(dim)
-                                    .child(div().min_w_0().truncate().child(facts.join("  ·  ")))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(history_text::commit_facts(&facts)),
+                                    )
                                     .child("·")
                                     .child(hint(copy, review_text::COPY_THE_FULL_HASH)),
                             )
@@ -705,25 +710,13 @@ fn summary(commit: &Commit) -> String {
         .iter()
         .map(|oid| oid.get(..7).unwrap_or(oid))
         .collect::<Vec<_>>();
-    let relation = if parents.is_empty() {
-        String::new()
-    } else {
-        format!("{} ← {}", commit.short_oid(), parents.join(", "))
-    };
-    [
-        if relation.is_empty() {
-            commit.short_oid()
-        } else {
-            &relation
-        },
+    history_text::commit_summary(
+        commit.short_oid(),
+        &parents,
         &commit.author,
-    ]
-    .into_iter()
-    .chain(names.map(|item| item.name.as_str()))
-    .map(str::to_owned)
-    .chain((hidden > 0).then(|| history_text::hidden(hidden)))
-    .collect::<Vec<_>>()
-    .join("  ·  ")
+        names.map(|item| item.name.as_str()),
+        hidden,
+    )
 }
 
 /// Paling banyak `limit` nama, lalu jumlah sisanya.
@@ -787,6 +780,13 @@ mod tests {
             refs: Vec::new(),
             subject: String::new(),
         }
+    }
+
+    #[test]
+    fn merge_summary_keeps_the_first_parent_first() {
+        let mut merge = commit("abcdef1234", "2 Jan");
+        merge.parents = vec!["fffffff99".into(), "111111122".into()];
+        assert_eq!(summary(&merge), "abcdef1 ← fffffff, 1111111  ·  Test");
     }
 
     #[test]

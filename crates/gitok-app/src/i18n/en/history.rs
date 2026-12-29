@@ -112,9 +112,47 @@ pub(crate) fn tree_submodule(name: &std::path::Path, oid: &str) -> String {
     format!("{} (submodule {oid:.8})", name.display())
 }
 
+pub(crate) const CURRENT_BRANCH: &str = "current";
+
+pub(crate) fn branch_facts(updated: &str, subject: &str) -> String {
+    format!("{updated}  ·  {subject}")
+}
+
+pub(crate) fn commit_facts(facts: &[String]) -> String {
+    facts.join("  ·  ")
+}
+
+pub(crate) fn commit_summary<'a>(
+    hash: &str,
+    parents: &[&str],
+    author: &'a str,
+    names: impl Iterator<Item = &'a str>,
+    omitted: usize,
+) -> String {
+    let mut summary = hash.to_owned();
+    if !parents.is_empty() {
+        summary.push_str(" ← ");
+        summary.push_str(&parents.join(", "));
+    }
+    for part in std::iter::once(author).chain(names) {
+        summary.push_str("  ·  ");
+        summary.push_str(part);
+    }
+    if omitted > 0 {
+        summary.push_str("  ·  ");
+        summary.push_str(&hidden(omitted));
+    }
+    summary
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn branch_facts_keep_unicode_subjects_and_timestamps() {
+        assert_eq!(branch_facts("2 Jan", "東京 1234"), "2 Jan  ·  東京 1234");
+    }
 
     #[test]
     fn deletion_warning_identifies_the_stash_even_without_a_message() {

@@ -691,7 +691,7 @@ impl Gitok {
         let effect = match &self.git_check.verified {
             _ if checking || self.git_check.pending.is_some() => text::CHECKING_GIT.into(),
             _ if !enabled => text::WAIT_FOR_GIT.into(),
-            Some(git) => format!("{} · {}", git.version, git.path.display()),
+            Some(git) => text::git_program(&git.version, &git.path),
             None => text::NO_GIT_SELECTED.into(),
         };
         setting(

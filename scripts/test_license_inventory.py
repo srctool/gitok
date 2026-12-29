@@ -138,6 +138,28 @@ class NoticeTests(unittest.TestCase):
         self.assertIn(b"// Derived from kurbo.", result)
         self.assertNotIn(b"fn private", result)
 
+    def test_package_includes_historical_and_fruity_credits(self):
+        key = ("objc2-foundation", "0.3.2")
+        rows = HEADER + "objc2-foundation,0.3.2,MIT,\n"
+        result = notices(rows, {key: self.package}, {key: ("summary", [])}, draft=False)
+        for text in (b"Nikolai Vazquez", b"Thom Chiovoloni", b"rodrimati1992",
+                     b"Steven Sheldon", b"Mads Marquart", b"objc2/issues/826"):
+            self.assertIn(text, result)
+        self.assertNotIn(b"(draft)", result)
+
+    def test_unknown_review_cannot_be_packaged(self):
+        key = ("objc2", "0.7.0")
+        with self.assertRaisesRegex(SystemExit, "Unrecognized"):
+            notices(HEADER + "objc2,0.7.0,MIT,\n", {key: self.package},
+                    {key: ("summary", [])}, draft=False)
+
+    def test_font_scan_catches_whole_files(self):
+        (self.folder / "test.TTF").write_bytes(b"font-data")
+        program = self.folder / "gitok"
+        program.write_bytes(b"prefix-font-data-suffix")
+        with self.assertRaisesRegex(SystemExit, "embedded font"):
+            inventory["check_fonts"](program, {("example", "1"): self.package})
+
     def test_invalid_notice_stops_generation(self):
         for data in [b"", b"  ", b"text\0", b"\xff"]:
             with self.subTest(data=data), self.assertRaises(ValueError):

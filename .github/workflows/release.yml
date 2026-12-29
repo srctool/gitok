@@ -27,7 +27,9 @@ defaults:
 jobs:
   prepare:
     name: Prepare
-    if: github.ref_type == 'tag' && !github.event.deleted
+    if: >-
+      (github.ref_type == 'tag' && !github.event.deleted) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -42,6 +44,12 @@ jobs:
       - name: Check whether this version still needs packages
         id: release
         run: |
+          if [ "$GITHUB_REF_TYPE" = branch ]; then
+            echo "Package verification only. No release or version update."
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           tag="$GITHUB_REF_NAME"
           python scripts/release-version.py "$tag"
           version=${tag#v}
@@ -110,10 +118,12 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - name: Apply tag version
+        if: github.ref_type == 'tag'
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         run: ./scripts/package-macos.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
         with:
           name: release-macos
           path: |
@@ -143,11 +153,13 @@ jobs:
           $setup = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Inno Setup installer exited with $($setup.ExitCode)" }
       - name: Apply tag version
+        if: github.ref_type == 'tag'
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         shell: pwsh
         run: ./scripts/package-windows.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
         with:
           name: release-windows
           path: |
@@ -169,18 +181,22 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
       - name: Install Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Test notice generation and library inventory
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
       - name: Install packaging tools
         run: |
           sudo apt-get update
           sudo apt-get install --yes build-essential cmake pkg-config \
             libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libfreetype-dev \
-            rpm flatpak flatpak-builder desktop-file-utils elfutils
+            rpm rpm2cpio cpio flatpak flatpak-builder desktop-file-utils elfutils
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - name: Apply tag version
+        if: github.ref_type == 'tag'
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         run: ./scripts/package-linux.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
         with:
           name: release-linux
           path: |
@@ -197,7 +213,7 @@ jobs:
       contents: write
     name: Publish
     needs: [prepare, macos, windows, linux]
-    if: needs.prepare.outputs.needed == 'true'
+    if: github.ref_type == 'tag' && needs.prepare.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -240,7 +256,7 @@ jobs:
     name: Propose version update on main
     needs: [prepare, publish]
     if: >-
-      !cancelled() && needs.prepare.result == 'success' &&
+      github.ref_type == 'tag' && !cancelled() && needs.prepare.result == 'success' &&
       (needs.publish.result == 'success' || needs.prepare.outputs.needed == 'false')
     permissions:
       contents: write

@@ -49,6 +49,9 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 cp "$program" "$contents/MacOS/$executable.new"
 mv -f "$contents/MacOS/$executable.new" "$contents/MacOS/$executable"   # aman walau aplikasinya sedang terbuka
 cp "$icon" "$contents/Resources/icon.icns"
+if [ "$bundle" = local.gitok ]; then
+    python3 scripts/license-inventory.py --package-notices "$contents/Resources" --binary "$program"
+fi
 cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -50,6 +50,14 @@ function Find-InnoSetup {
 }
 
 function Assert-GitokPackage([string]$Program, [string]$Version) {
+    $folder = Split-Path -Parent $Program
+    foreach ($name in @('LICENSE', 'THIRD-PARTY-NOTICES.txt')) {
+        $source = Join-Path $notices $name
+        $packed = Join-Path $folder $name
+        if ((Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $packed).Hash) {
+            throw "Berkas lisensi berubah di paket Windows $packed"
+        }
+    }
     $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Program)
     if ($info.ProductName -ne 'Gitok') {
         throw "ProductName di paket: $($info.ProductName)"
@@ -78,6 +86,13 @@ try {
     $built = Join-Path $env:CARGO_TARGET_DIR 'release\gitok.exe'
     $exe = Join-Path $stage 'Gitok.exe'
     Copy-Item $built $exe
+    $notices = Join-Path $stage 'licenses'
+    python scripts/license-inventory.py --package-notices $notices --binary $exe
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Gagal membuat pemberitahuan lisensi Windows.'
+    }
+    $license = Join-Path $notices 'LICENSE'
+    $thirdParty = Join-Path $notices 'THIRD-PARTY-NOTICES.txt'
 
     $versionLine = Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1
     $version = $versionLine.Matches[0].Groups[1].Value
@@ -97,11 +112,12 @@ try {
             Remove-Item $artifact
         }
     }
-    Compress-Archive -Path $exe -DestinationPath $zip
+    Compress-Archive -LiteralPath @($exe, $license, $thirdParty) -DestinationPath $zip
 
     $portable = Join-Path $stage 'portable'
     New-Item -ItemType Directory -Path $portable | Out-Null
     Copy-Item $exe (Join-Path $portable 'Gitok.exe')
+    Copy-Item -LiteralPath @($license, $thirdParty) -Destination $portable
     New-Item -ItemType File -Path (Join-Path $portable 'portable') | Out-Null
     Compress-Archive -Path (Join-Path $portable '*') -DestinationPath $portableZip
 
@@ -126,6 +142,8 @@ UninstallDisplayIcon={app}\Gitok.exe
 SetupIconFile=$((Resolve-Path 'assets\icon.ico').Path)
 [Files]
 Source: "$exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "$license"; DestDir: "{app}"; Flags: ignoreversion
+Source: "$thirdParty"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{autoprograms}\Gitok"; Filename: "{app}\Gitok.exe"
 Name: "{autodesktop}\Gitok"; Filename: "{app}\Gitok.exe"; Tasks: desktopicon

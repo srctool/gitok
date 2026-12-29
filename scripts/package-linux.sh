@@ -24,9 +24,20 @@ test "$("$program" --version)" = "$expected"
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
+notices="$stage/notices"
+python3 scripts/license-inventory.py --package-notices "$notices" --binary "$program"
+copy_notices() {
+    mkdir -p "$1"
+    cp "$notices/LICENSE" "$notices/THIRD-PARTY-NOTICES.txt" "$1/"
+}
+verify_notices() {
+    cmp "$notices/LICENSE" "$1/LICENSE"
+    cmp "$notices/THIRD-PARTY-NOTICES.txt" "$1/THIRD-PARTY-NOTICES.txt"
+}
 root="Gitok-$version-linux-x86_64"
 payload="$stage/$root"
 mkdir -p "$payload" dist
+copy_notices "$payload"
 cp "$program" "$payload/gitok"
 cp assets/local.gitok.desktop "$payload/local.gitok.desktop"
 cp assets/icon.png "$payload/local.gitok.png"
@@ -53,39 +64,21 @@ export LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$here/usr/bin/gitok" "$@"
 EOF
 chmod +x "$appdir/AppRun" "$appdir/usr/bin/gitok"
-python3 - "$program" "$appdir/usr/lib" <<'PY'
-import os, subprocess, sys
-program, dest = sys.argv[1], sys.argv[2]
-skip = (
-    "ld-linux", "libc.so", "libm.so", "libdl.so", "libpthread.so", "librt.so",
-    "libresolv.so", "libutil.so", "libanl.so", "libnsl.so", "libBrokenLocale",
-)
-seen = set()
-queue = [program]
-while queue:
-    current = queue.pop()
-    out = subprocess.check_output(["ldd", current], text=True, stderr=subprocess.DEVNULL)
-    for line in out.splitlines():
-        if "=>" not in line:
-            continue
-        path = line.split("=>", 1)[1].strip().split(" ", 1)[0]
-        if not path.startswith("/") or path in seen:
-            continue
-        name = os.path.basename(path)
-        if name.startswith(skip):
-            continue
-        seen.add(path)
-        target = os.path.join(dest, name)
-        if not os.path.exists(target):
-            subprocess.check_call(["cp", "-L", path, target])
-        queue.append(path)
-PY
+license_dir=usr/share/licenses/gitok
+copy_notices "$appdir/$license_dir"
+python3 scripts/appimage_libraries.py "$program" "$appdir/usr/lib" "$stage/LIBRARIES.txt"
+cp "$stage/LIBRARIES.txt" "$appdir/$license_dir/"
+cp docs/licenses/upstream/type2-runtime/LICENSE "$appdir/$license_dir/RUNTIME.txt"
+runtime="$stage/runtime-x86_64"
+curl -fsSL -o "$runtime" \
+  https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  $runtime" | sha256sum -c
 tool="$stage/appimagetool"
 curl -fsSL -o "$tool" \
   https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
 echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  $tool" | sha256sum -c
 chmod +x "$tool"
-ARCH=x86_64 "$tool" --appimage-extract-and-run "$appdir" "$appimage"
+ARCH=x86_64 "$tool" --appimage-extract-and-run --runtime-file "$runtime" "$appdir" "$appimage"
 
 # .deb
 debroot="$stage/deb"
@@ -93,6 +86,8 @@ mkdir -p "$debroot/DEBIAN" "$debroot/usr/bin" \
   "$debroot/usr/share/applications" \
   "$debroot/usr/share/icons/hicolor/512x512/apps" \
   "$debroot/usr/share/metainfo"
+copy_notices "$debroot/usr/share/doc/gitok"
+cp "$notices/LICENSE" "$debroot/usr/share/doc/gitok/copyright"
 cp "$program" "$debroot/usr/bin/gitok"
 cp assets/local.gitok.desktop "$debroot/usr/share/applications/local.gitok.desktop"
 cp assets/icon.png "$debroot/usr/share/icons/hicolor/512x512/apps/local.gitok.png"
@@ -131,11 +126,15 @@ mkdir -p %{buildroot}/usr/bin
 mkdir -p %{buildroot}/usr/share/applications
 mkdir -p %{buildroot}/usr/share/icons/hicolor/512x512/apps
 mkdir -p %{buildroot}/usr/share/metainfo
+mkdir -p %{buildroot}/$license_dir
+cp "$notices/LICENSE" "$notices/THIRD-PARTY-NOTICES.txt" %{buildroot}/$license_dir/
 cp "$program" %{buildroot}/usr/bin/gitok
 cp "$PWD/assets/local.gitok.desktop" %{buildroot}/usr/share/applications/local.gitok.desktop
 cp "$PWD/assets/icon.png" %{buildroot}/usr/share/icons/hicolor/512x512/apps/local.gitok.png
 cp "$PWD/packaging/linux/local.gitok.metainfo.xml" %{buildroot}/usr/share/metainfo/local.gitok.metainfo.xml
 %files
+%license /$license_dir/LICENSE
+%license /$license_dir/THIRD-PARTY-NOTICES.txt
 /usr/bin/gitok
 /usr/share/applications/local.gitok.desktop
 /usr/share/icons/hicolor/512x512/apps/local.gitok.png
@@ -150,6 +149,7 @@ cp "$built_rpm" "$rpm"
 flatpak_id="io.github.srctool.Gitok"
 flatpak_stage="$stage/flatpak"
 mkdir -p "$flatpak_stage"
+copy_notices "$flatpak_stage"
 cp "$program" "$flatpak_stage/gitok"
 cp assets/icon.png "$flatpak_stage/icon.png"
 cp packaging/linux/local.gitok.yml "$flatpak_stage/local.gitok.yml"
@@ -170,14 +170,31 @@ flatpak build-bundle "$stage/repo" "$flatpak" "$flatpak_id"
 check="$stage/check"
 mkdir "$check"
 tar -C "$check" -xzf "$tarball"
+verify_notices "$check/$root"
+dpkg-deb -x "$deb" "$check/deb"
+verify_notices "$check/deb/usr/share/doc/gitok"
+cmp LICENSE "$check/deb/usr/share/doc/gitok/copyright"
+mkdir "$check/rpm"
+rpm2cpio "$rpm" > "$check/package.cpio"
+(cd "$check/rpm" && cpio --quiet -id < "$check/package.cpio")
+verify_notices "$check/rpm/$license_dir"
 test "$("$check/$root/gitok" --version)" = "$expected"
 dpkg-deb --contents "$deb" > "$check/deb.list"
 grep -q './usr/bin/gitok' "$check/deb.list"
 test "$(dpkg-deb -f "$deb" Version)" = "$version"
 rpm -qp --qf '%{VERSION}\n' "$rpm" | grep -qx "$version"
 chmod +x "$appimage"
+image_path="$PWD/$appimage"
+(cd "$check" && "$image_path" --appimage-extract >/dev/null)
+extracted="$check/squashfs-root/$license_dir"
+verify_notices "$extracted"
+cmp "$stage/LIBRARIES.txt" "$extracted/LIBRARIES.txt"
+cmp docs/licenses/upstream/type2-runtime/LICENSE "$extracted/RUNTIME.txt"
+diff -qr "$appdir/usr/lib" "$check/squashfs-root/usr/lib"
 test "$("$appimage" --appimage-extract-and-run --version)" = "$expected"
 flatpak install --user -y "$flatpak"
+installed=$(flatpak info --user --show-location "$flatpak_id")
+verify_notices "$installed/files/share/licenses/gitok"
 # flatpak run membutuhkan bus sistem. Di lingkungan tanpa systemd, nyalakan dulu.
 if [ ! -S /run/dbus/system_bus_socket ]; then
     command -v dbus-daemon >/dev/null

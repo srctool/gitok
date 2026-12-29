@@ -86,12 +86,12 @@ python3 scripts/license-inventory.py --draft-notices
 
 Perintah kedua memeriksa inventaris dan bukti sebelum menulis
 `target/THIRD-PARTY-NOTICES.draft.txt`. Gunakan berkas ini untuk peninjauan
-internal. Paket rilis belum menyertakannya. Indeks mencakup gabungan empat
+internal. Paket memakai versi distribusi yang dijelaskan di bawah. Indeks mencakup gabungan empat
 target. Setiap nama berkas mengacu ke nomor teks di bagian bawah.
 Hanya isi yang identik per byte yang berbagi nomor.
 
-Pada tahap 6 terdapat 873 rujukan berkas dan 70 rujukan header kode
-AccessKit serta Pathfinder, dengan 323 teks unik. Generator mengambil
+Pada tahap 7 terdapat 875 rujukan berkas dan 70 rujukan header kode
+AccessKit serta Pathfinder, dengan 324 teks unik. Generator mengambil
 blok komentar awal yang memuat baris hak cipta. Pemeriksaan ini belum
 mencakup komentar di tengah berkas atau atribusi kode dependensi lain.
 
@@ -110,8 +110,14 @@ objc2 0.6.5, objc2-encode 4.1.0 dan objc2-foundation 0.3.2. Draf menampilkan
 [pemberitahuan historis](upstream/objc2/LICENSE.txt) secara terpisah.
 Berkas historis berasal dari sebelum [perubahan ini](https://github.com/madsmtm/objc2/commit/cfb199226661ec6e4939fcd7cd7531b3c5453076).
 [Pengelola belum memastikan kelengkapan atribusi kontributor lain](https://github.com/madsmtm/objc2/issues/826#issuecomment-6107377999).
-Telusuri asal kode dari [riwayat kontribusi](https://github.com/madsmtm/objc2/issues/23)
-sebelum menutup keempat entri ini.
+Penelusuran [riwayat kontribusi](https://github.com/madsmtm/objc2/issues/23)
+hingga b4167b58, d7d2fa23, 8d214f54 dan 7b1abfd7 menemukan penggabungan
+crate lama milik SSheldon. Riwayat nama berkas LICENSE, AUTHORS dan NOTICE
+tidak menunjukkan teks tambahan untuk empat revisi tersebut. Namun,
+[implementasi ns_string!](https://github.com/madsmtm/objc2/commit/e8d38d54bf083a96cbc930381be8f9527b5a8f5d)
+mengambil kode dari [fruity](https://github.com/nvzqz/fruity/tree/868fd65739c183535a113b54058f994f2ca41736).
+Generator menyertakan kredit dan [kedua lisensi](upstream/fruity).
+Konfirmasi kelengkapan atribusi masih terbuka.
 
 ### Ikon dan data sintaks
 
@@ -144,18 +150,22 @@ di biner akhir sebelum distribusi.
 
 ## Pemeriksaan distribusi
 
-[Workflow rilis](../../.github/workflows/release.yml) menghasilkan sepuluh
-paket. Pada commit 2847b7a, jalur pengemasan berikut belum menyalin berkas
-LICENSE Gitok dan pemberitahuan pihak ketiga secara eksplisit.
+Pengemasan menjalankan `python3 scripts/license-inventory.py --package-notices DIR --binary BIN`
+untuk memeriksa inventaris dan menulis LICENSE serta THIRD-PARTY-NOTICES.txt.
+Versi distribusi mempertahankan sumber dan atribusi empat entri objc2.
+Penanda internal REVIEW hanya muncul dalam draf. Entri tinjauan yang tidak
+dikenal menghentikan pengemasan. Pencarian font hanya mendeteksi salinan
+utuh, sehingga font yang dikompresi atau diubah bisa luput.
 
-| Paket | Sumber | Pemeriksaan berikutnya |
-| --- | --- | --- |
-| macOS ZIP dan DMG | [build-app.sh](../../build-app.sh), [package-macos.sh](../../scripts/package-macos.sh) | Sertakan teks di Contents/Resources sebelum penandatanganan. Periksa hasil ekstraksi ZIP dan volume DMG. |
-| Windows ZIP, ZIP portable dan setup EXE | [package-windows.ps1](../../scripts/package-windows.ps1) | Periksa kedua arsip dan folder hasil instalasi Inno Setup. Ikon ICO ditanam oleh [build.rs](../../crates/gitok-app/build.rs). |
-| Linux tar.gz, DEB dan RPM | [package-linux.sh](../../scripts/package-linux.sh) | Periksa direktori tar dan berkas yang terpasang dari DEB serta RPM. |
-| Linux AppImage | [package-linux.sh](../../scripts/package-linux.sh) | Catat juga pustaka yang disalin dari hasil ldd ke usr/lib dan runtime AppImage. Periksa hasil ekstraksi. |
-| Linux Flatpak | [Manifest](../../packaging/linux/local.gitok.yml) | Periksa isi direktori /app setelah instalasi bundle. |
+| Paket | Lokasi dan cara memeriksa |
+| --- | --- |
+| macOS ZIP dan DMG | [build-app.sh](../../build-app.sh) menyalin kedua berkas ke Contents/Resources sebelum penandatanganan. [Skrip macOS](../../scripts/package-macos.sh) membandingkan hasil ekstraksi ZIP dan volume DMG dengan sumbernya. |
+| Windows ZIP, ZIP portable dan setup EXE | [Skrip Windows](../../scripts/package-windows.ps1) membandingkan hash di samping executable setelah ekstraksi dan instalasi. |
+| Linux tar.gz, DEB dan RPM | [Skrip Linux](../../scripts/package-linux.sh) membandingkan isi direktori utama tar, /usr/share/doc/gitok pada DEB dan /usr/share/licenses/gitok pada RPM setelah ekstraksi. |
+| Linux AppImage | Setelah ekstraksi, periksa /usr/share/licenses/gitok termasuk LIBRARIES.txt dari [pustaka yang disalin](../../scripts/appimage_libraries.py) dan RUNTIME.txt dari [runtime](https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef). Cocokkan kembali lisensi saat mengganti checksum runtime. |
+| Linux Flatpak | [Manifest](../../packaging/linux/local.gitok.yml) memasang berkas di /app/share/licenses/gitok. Skrip Linux membandingkan berkas setelah instalasi bundle. |
 
-Pemeriksaan lokal dengan `unzip -Z1` pada ZIP macOS universal 0.1.0 dan
-0.2.0 hanya menemukan executable, Info.plist, ikon dan data tanda tangan.
-Belum ada verifikasi isi sepuluh artefak rilis terbaru.
+Pada 29 Desember 2026 paket lokal macOS universal 0.2.1 lulus pemeriksaan
+ZIP, DMG dan tanda tangan ad hoc. Tidak ditemukan salinan utuh dari 14
+berkas font dependensi. Hasil ini hanya berlaku untuk build lokal tersebut.
+Lihat [prosedur verifikasi lintas OS](../rilis.md) untuk menguji semua paket.

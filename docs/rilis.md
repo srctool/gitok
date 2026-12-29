@@ -8,6 +8,15 @@ distribusi juga akan memperingatkan.
 Setiap paket dibuat di OS-nya sendiri. [Workflow rilis](../.github/workflows/release.yml)
 menggunakan tag sebagai sumber versi. Tag tetap menunjuk commit asli.
 
+## Verifikasi paket tanpa publikasi
+
+Jalankan `gh workflow run release.yml --ref main` untuk menguji sepuluh
+paket dari commit terbaru di main dengan versi yang ada di repo. Periksa
+langkah Package pada ketiga OS di GitHub Actions. Jalur main melewati
+penerapan versi tag, unggahan artefak, publikasi dan sinkronisasi versi.
+Pengemasan memerlukan Python 3, Cargo dan Git untuk memeriksa
+[inventaris lisensi](licenses/README.md).
+
 ## Prasyarat pengguna dan alat rilis
 
 Pengguna mengikuti [panduan instalasi](instalasi.md). Git CLI diperlukan

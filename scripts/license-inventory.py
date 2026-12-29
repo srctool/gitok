@@ -67,6 +67,31 @@ def check_objc2(folder):
             raise SystemExit(f"objc2 notice mismatch: {path}")
 
 
+FRUITY_BLOBS = {
+    "LICENSE-APACHE": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+    "LICENSE-MIT": "ae418b52dc21f383f4a78a6bada90dd2aa294899",
+}
+
+
+def check_fonts(binary, packages):
+    """Cari salinan utuh font dari sumber dependensi dalam biner rilis."""
+    suffixes = {".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2"}
+    data = binary.read_bytes()
+    if not data:
+        raise SystemExit(f"Empty binary: {binary}")
+    count = 0
+    for package in packages.values():
+        folder = Path(package["manifest_path"]).parent
+        for path in folder.rglob("*"):
+            if path.suffix.lower() not in suffixes or not path.is_file():
+                continue
+            count += 1
+            font = path.read_bytes()
+            if font and font in data:
+                raise SystemExit(f"Review embedded font in {binary}: {path}")
+    print(f"No exact matches for {count} dependency font files in {binary.name}")
+
+
 def cargo(*args):
     return subprocess.check_output(
         ["cargo", *args, "--locked"], cwd=ROOT, encoding="utf-8"
@@ -163,6 +188,10 @@ def check_sources(review, packages):
                 raise SystemExit(f"License mismatch: {path}")
             sources[key][1].append(path)
     check_objc2(OUTPUT / "upstream/objc2")
+    for name, expected in FRUITY_BLOBS.items():
+        path = OUTPUT / "upstream/fruity" / name
+        if not path.is_file() or git_blob(path) != expected:
+            raise SystemExit(f"fruity notice mismatch: {path}")
     return sources
 
 
@@ -264,10 +293,13 @@ def apache_option(key, status, declared):
     return key in OBJC2_APACHE
 
 
-def notices(inventory_csv, packages, sources):
-    index = ["Gitok third-party notices (draft)",
-             "Production dependencies across all release targets.",
-             "Source review is incomplete. See entries marked REVIEW.", ""]
+def notices(inventory_csv, packages, sources, *, draft=True):
+    title = "Gitok third-party notices"
+    index = [title + (" (draft)" if draft else ""),
+             "Production dependencies across all release targets."]
+    if draft:
+        index.append("Source review is incomplete. See entries marked REVIEW.")
+    index.append("")
     texts = {}
 
     def reference(name, data):
@@ -306,7 +338,16 @@ def notices(inventory_csv, packages, sources):
                           (OUTPUT / "upstream/objc2/LICENSE-MIT.txt").read_bytes())
                 reference("Historical objc2 repository notice (LICENSE.txt)",
                           (OUTPUT / "upstream/objc2/LICENSE.txt").read_bytes())
-                index.append("  REVIEW: check earlier contributor notices (objc2 issue 826).")
+                if key == ("objc2-foundation", "0.3.2"):
+                    index.append("  ns_string! derives from fruity by Nikolai Vazquez, "
+                                 "Thom Chiovoloni and rodrimati1992.")
+                    for name in FRUITY_BLOBS:
+                        path = OUTPUT / "upstream/fruity" / name
+                        reference(f"fruity/{name}", path.read_bytes())
+                if draft:
+                    index.append("  REVIEW: check earlier contributor notices (objc2 issue 826).")
+                else:
+                    index.append("  Attribution history: https://github.com/madsmtm/objc2/issues/826")
             elif status != "source-file":
                 index.append(f"  REVIEW: {status}")
         if key[0] == "gpui-kit-assets":
@@ -323,6 +364,9 @@ def notices(inventory_csv, packages, sources):
                 reference(name, header)
         index.append("")
 
+    if not draft and any(line.startswith("  REVIEW:") for line in index):
+        raise SystemExit("Unrecognized notice source. Run --draft-notices for details.")
+
     # Nomor mengacu ke isi yang sama persis, termasuk spasi dan akhir baris.
     result = bytearray("\n".join(index).encode())
     for data, number in texts.items():
@@ -335,23 +379,36 @@ def notices(inventory_csv, packages, sources):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Compare without writing")
-    parser.add_argument("--draft-notices", action="store_true",
-                        help="Check inventory and build a draft under target/")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--draft-notices", action="store_true",
+                      help="Check inventory and build a draft under target/")
+    mode.add_argument("--package-notices", type=Path, metavar="DIR",
+                      help="Generate license files for a release package")
+    parser.add_argument("--binary", type=Path, help="Release binary to inspect for fonts")
     args = parser.parse_args()
+    if bool(args.package_notices) != bool(args.binary):
+        parser.error("--package-notices and --binary must be used together")
+    verify = args.check or args.draft_notices or args.package_notices
     packages, targets = production_packages()
     generated = inventory(packages, targets)
     for name, data in generated.items():
         path = OUTPUT / name
-        if args.check or args.draft_notices:
+        if verify:
             if not path.is_file() or path.read_bytes() != data:
                 raise SystemExit(f"Outdated inventory: {name}")
         else:
             OUTPUT.mkdir(exist_ok=True)
             path.write_bytes(data)
 
-    if args.check or args.draft_notices:
+    if verify:
         sources = check_sources(generated["review.csv"].decode(), packages)
-        if args.draft_notices:
+        if args.package_notices:
+            check_fonts(args.binary, packages)
+            release = notices(generated["cargo.csv"].decode(), packages, sources, draft=False)
+            args.package_notices.mkdir(parents=True, exist_ok=True)
+            (args.package_notices / "LICENSE").write_bytes((ROOT / "LICENSE").read_bytes())
+            (args.package_notices / "THIRD-PARTY-NOTICES.txt").write_bytes(release)
+        elif args.draft_notices:
             draft = notices(generated["cargo.csv"].decode(), packages, sources)
             output = ROOT / "target" / "THIRD-PARTY-NOTICES.draft.txt"
             output.parent.mkdir(exist_ok=True)

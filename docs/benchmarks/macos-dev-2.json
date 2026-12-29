@@ -1,0 +1,68 @@
+{
+  "timestamp": "2026-12-29T09:01:07+07:00",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "cpu": "Apple M3 Pro",
+  "cores": 11,
+  "git": "git version 2.51.0",
+  "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "base": "25ad9282db18abb67dad10358fbf62a256339991",
+  "profile": "dev",
+  "cache": "fresh settings and fixture, OS caches retained, warmed repo switches",
+  "os_version": "27.2.1",
+  "model": "Mac15,6",
+  "memory_bytes": 19327352832,
+  "idle": {
+    "seconds": 6.053,
+    "cpu_percent": 0.0,
+    "rss_bytes": [
+      126418944,
+      126205952,
+      126205952,
+      126205952
+    ],
+    "median_mb": 126.205952
+  },
+  "gui": {
+    "version": "0.2.1",
+    "viewport": "Size { 900px \u00d7 540px }",
+    "fixture": [
+      {
+        "repo": "project",
+        "tracked_entries": 5,
+        "commits": 2
+      },
+      {
+        "repo": "auth",
+        "tracked_entries": 2,
+        "commits": 1
+      },
+      {
+        "repo": "core",
+        "tracked_entries": 2,
+        "commits": 1
+      }
+    ],
+    "startup_us": 1417893,
+    "palette_us": [
+      8389,
+      8001,
+      5183,
+      9503,
+      5800
+    ],
+    "cached_switch_us": [
+      1946,
+      2471,
+      1233,
+      1920,
+      1154,
+      1784,
+      968,
+      1547,
+      946,
+      1565
+    ],
+    "fetch_draws_1s": 0,
+    "idle_draws_9s": 0
+  }
+}

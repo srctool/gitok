@@ -124,12 +124,15 @@ fn main() -> ExitCode {
         ("TERM", "dumb".into()),
     ];
     prepare(&root, &environment);
-    let status = Command::new(gitok)
-        .arg("--check-flows")
+    let mut app = Command::new(gitok);
+    app.arg("--check-flows")
         .arg(root.join("project"))
-        .envs(environment)
-        .status()
-        .unwrap();
+        .envs(environment);
+    if env::var_os("GITOK_BENCHMARK").is_some() {
+        let launch = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
+        app.env("GITOK_LAUNCH_US", launch.as_micros().to_string());
+    }
+    let status = app.status().unwrap();
     if status.success() {
         ExitCode::SUCCESS
     } else {

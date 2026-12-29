@@ -1,0 +1,37 @@
+# Benchmark Gitok Dev
+
+Dari root proyek, jalankan perintah berikut dengan Python 3.9 atau lebih baru, Git, Rust dan sesi desktop aktif. Biarkan jendela Gitok terlihat. Gunakan nama berkas berbeda setiap kali mengulang pengukuran.
+
+```sh
+python3 scripts/benchmark.py > hasil.json
+```
+
+Gunakan `python3 scripts/benchmark.py --release > hasil-release.json` untuk Gitok Dev teroptimasi. Fitur `production` menonaktifkan skenario GUI ini.
+
+Setiap proses memakai pengaturan baru dan proyek Git sementara dari tes `flows`. Repo induk memiliki dua commit dan lima entri terlacak, termasuk dua submodule. Masing-masing submodule memiliki satu commit dan dua entri. Git berjalan lewat program perantara tes. Pemantauan perubahan eksternal dimatikan selama skenario. Cache sistem operasi tetap dipertahankan.
+
+## Cara membaca hasil
+
+- Startup dihitung sejak peluncuran proses Gitok sampai pengecekan Git dan pembacaan proyek awal selesai serta jendela digambar secara eksplisit. Pemeriksaan kesiapan berjalan setiap 50 ms. Kompilasi dan penyiapan repo berada di luar interval ini.
+- Input dihitung sejak pengiriman pintasan palet perintah ke GPUI hingga pemanggilan gambar selesai. Tes memeriksa fokus palet sesudahnya. Ada lima percobaan per proses.
+- Perpindahan repo diukur sepuluh kali antara proyek induk dan auth setelah keduanya dibuka. Tes mengukur pemilihan repo hingga gambar pertama selesai, lalu memeriksa repo aktif dan ketersediaan status. Pembacaan lanjutan bisa tetap berjalan.
+- Kedua pengukuran interaksi memakai render eksplisit. Waktu antrean input OS dan presentasi frame ke monitor belum terukur.
+- `fetch_draws_1s` menghitung render komponen utama selama satu detik saat fetch sengaja diperlambat. Jendela yang tertutup dapat berhenti digambar. Nilai nol tidak memberikan informasi FPS layar.
+- Dua detik setelah fetch selesai, aplikasi dibiarkan diam selama sembilan detik. Skrip membaca CPU kumulatif dan memori residen proses Gitok sebanyak empat kali dengan jeda dua detik. CPU dihitung terhadap satu inti. RAM memakai median dalam MB desimal. Di macOS resolusi waktu CPU dari `ps` adalah 0,01 detik, sehingga selisih 0,01 detik setara sekitar 0,17% selama enam detik.
+
+## Hasil awal macOS
+
+Gitok Dev 0.2.1 dengan profil dev (dependensi eksternal memakai opt-level 1), kode dasar `25ad928` dengan tambahan pengukuran ENG-01. Mac15,6, Apple M3 Pro 11 inti, RAM 18 GiB, macOS 27.2.1, Git 2.51.0, Rust 1.101.0. Data mentah tersedia untuk [proses pertama](macos-dev.json), [kedua](macos-dev-2.json) dan [ketiga](macos-dev-3.json).
+
+Ukuran area aplikasi 900 × 540 piksel logis. Angka interaksi dan RAM merupakan median per proses.
+
+| Metrik | Target | 1 | 2 | 3 | Perbandingan awal |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Startup (detik) | < 1 | 2,035 | 1,418 | 1,447 | Ketiganya di atas target |
+| Palet perintah (ms) | < 100 | 9,108 | 8,001 | 7,926 | Render di bawah target |
+| Animasi (FPS) | ≥ 60 | — | — | — | Tidak ada render otomatis teramati |
+| CPU diam (%) | < 1 | 0,166 | 0,000 | 0,000 | Di bawah target pada resolusi alat |
+| RAM diam (MB) | < 150 | 116,66 | 126,21 | 114,70 | Di bawah target |
+| Perpindahan repo (ms) | < 100 | 1,450 | 1,556 | 0,772 | Render di bawah target |
+
+Pengukuran ini belum mengesahkan [target performa](../../NEXT.md#target-performa). Ulangi pada perangkat acuan macOS, Linux dan Windows dengan build teroptimasi. Catat model perangkat, memori, skala layar dan refresh rate jika belum tersedia di JSON. Untuk FPS dan latensi visual, gunakan pengukuran waktu presentasi frame di layar dengan jendela terlihat penuh. Verifikasi startup dingin secara terpisah karena cache OS dan program perantara Git dapat memengaruhi hasil.

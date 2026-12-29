@@ -84,6 +84,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             core_repo: root.join("libs/core"),
             root,
         };
+        if env::var_os("GITOK_BENCHMARK").is_some() {
+            benchmark(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_MEASURE_PATH").is_some() {
             measure_path(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -250,6 +254,70 @@ pub(super) fn measure<T: gpui_kit::ParentElement>(element: T, index: usize) -> T
             }
         });
     })
+}
+
+async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
+    flow.draw();
+    let ready = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
+    let launch: u128 = env::var("GITOK_LAUNCH_US").unwrap().parse().unwrap();
+    let startup = ready.as_micros().checked_sub(launch).unwrap();
+    let size = flow.with_window(|window, _| window.viewport_size());
+    let mut input = Vec::new();
+    let mut cached = Vec::new();
+    for _ in 0..5 {
+        flow.draw();
+        let start = Instant::now();
+        flow.dispatch_key(shortcuts::PALETTE);
+        flow.draw();
+        input.push(start.elapsed().as_micros());
+        if !flow.palette_state().0 {
+            check::fail("palette did not receive focus");
+        }
+        flow.press("escape");
+        flow.pause(Duration::from_millis(350)).await;
+        flow.draw();
+        if flow.palette_state().0 {
+            check::fail("palette still focused");
+        }
+    }
+    for path in [&repos.auth, &repos.root] {
+        flow.select(path);
+        flow.idle().await;
+        flow.draw();
+    }
+    for path in [&repos.auth, &repos.root].into_iter().cycle().take(10) {
+        let start = Instant::now();
+        flow.select(path);
+        flow.draw();
+        cached.push(start.elapsed().as_micros());
+        if !flow.with(|app, _, _| app.navigation.repo() == Some(path)) {
+            check::fail("repository switch failed");
+        }
+        flow.status(path);
+        flow.idle().await;
+    }
+    flow.with(|_, _, cx| set_reduce_motion_preference(ReduceMotionPreference::Allow, cx));
+    let (_, frames) = flow
+        .drawn_while_fetching(repos, Duration::from_secs(1))
+        .await;
+    flow.pause(Duration::from_secs(2)).await;
+    println!("GITOK_IDLE {}", process::id());
+    let idle_frames = flow.drawn(Duration::from_secs(9)).await;
+    let fixture = [&repos.root, &repos.auth, &repos.core_repo].map(|path| {
+        serde_json::json!({
+            "repo": path.file_name().unwrap().to_string_lossy(),
+            "tracked_entries": git(path, &["ls-files", "-z"]).split_terminator('\0').count(),
+            "commits": git(path, &["rev-list", "--count", "HEAD"]).parse::<usize>().unwrap(),
+        })
+    });
+    println!(
+        "GITOK_RESULT {}",
+        serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"), "viewport": format!("{size:?}"),
+            "fixture": fixture, "startup_us": startup, "palette_us": input,
+            "cached_switch_us": cached, "fetch_draws_1s": frames, "idle_draws_9s": idle_frames,
+        })
+    );
 }
 
 async fn measure_path(flow: &mut Flow<'_>, repos: &Repos) {
@@ -7157,6 +7225,10 @@ impl Flow<'_> {
     /// Tekan dan lepas sebuah tombol, seperti dari keyboard.
     fn press(&mut self, key: &'static str) {
         self.draw();
+        self.dispatch_key(key);
+    }
+
+    fn dispatch_key(&mut self, key: &'static str) {
         let keystroke = Keystroke::parse(key).expect("test button");
         let down = KeyDownEvent {
             keystroke: keystroke.clone(),

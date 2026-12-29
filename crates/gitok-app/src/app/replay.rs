@@ -7,7 +7,7 @@ use crate::components::{button, choice, choice_with_id, primary_button};
 use crate::i18n::controls;
 use crate::i18n::operations as operations_text;
 use crate::i18n::replay as messages;
-use gitok_core::{Ongoing, Operation, Replay};
+use gitok_core::{Ongoing, Operation, RebaseAction as Step, Replay};
 use gpui_kit::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
@@ -15,6 +15,10 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
     px,
+};
+use gpui_kit::{
+    Entity,
+    component::input::{Textarea, TextareaState},
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -25,6 +29,8 @@ pub(super) struct Preview {
     op: Operation,
     pub(super) plan: Option<Arc<Replay>>,
     pub(super) order: Vec<usize>,
+    actions: Vec<Step>,
+    edits: std::collections::HashMap<usize, Entity<TextareaState>>,
     dialog: Option<DialogId>,
     problem: Option<String>,
     load: Option<Task<()>>,
@@ -67,6 +73,8 @@ impl Gitok {
                 op,
                 plan: None,
                 order: vec![],
+                actions: vec![],
+                edits: Default::default(),
                 dialog: None,
                 problem: None,
                 load: None,
@@ -96,6 +104,8 @@ impl Preview {
         self.accepted = false;
         self.problem = None;
         self.order.clear();
+        self.actions.clear();
+        self.edits.clear();
         let repo = self.repo.clone();
         let target = self.target.clone();
         self.load = Some(cx.spawn(async move |view, cx| {
@@ -107,6 +117,7 @@ impl Preview {
                 match result {
                     Ok(plan) => {
                         view.order = (0..plan.commits().len()).collect();
+                        view.actions = vec![Step::Pick; view.order.len()];
                         view.plan = Some(Arc::new(plan));
                     }
                     Err(error) => view.problem = Some(error.to_string()),
@@ -123,14 +134,69 @@ impl Preview {
         }
     }
 
+    pub(super) fn set_step(
+        &mut self,
+        ix: usize,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(plan) = &self.plan else { return };
+        if ix >= self.actions.len() || self.op != Operation::Rebase {
+            return;
+        }
+        if matches!(step, Step::Reword(_)) && !self.edits.contains_key(&ix) {
+            let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
+            input.update(cx, |field, cx| {
+                field.set_value(plan.messages()[ix].clone(), window, cx)
+            });
+            cx.observe(&input, |view, _, cx| {
+                view.accepted = false;
+                cx.notify()
+            })
+            .detach();
+            self.edits.insert(ix, input);
+        }
+        self.actions[ix] = step;
+        self.accepted = false;
+        cx.notify();
+    }
+
+    fn steps(&self, cx: &Context<Self>) -> Vec<Step> {
+        self.actions
+            .iter()
+            .enumerate()
+            .map(|(ix, step)| match step {
+                Step::Reword(_) => Step::Reword(self.edits[&ix].read(cx).value().to_string()),
+                _ => step.clone(),
+            })
+            .collect()
+    }
+
     fn blocked(&self, cx: &Context<Self>) -> Option<&'static str> {
         let plan = self.plan.as_ref()?;
         if self.op == Operation::Rebase {
             if self.order.is_empty() {
                 return Some(operations_text::KEEP_ONE_COMMIT);
             }
-            if self.order.iter().copied().eq(0..plan.commits().len()) {
-                return Some(operations_text::REORDER_HINT);
+            if self.actions[self.order[0]].folds() {
+                return Some(messages::FIRST);
+            }
+            let steps = self.steps(cx);
+            if self
+                .order
+                .iter()
+                .any(|&i| matches!(&steps[i],Step::Reword(text) if text.trim().is_empty()))
+            {
+                return Some(messages::REQUIRED);
+            }
+            if self.order.iter().copied().eq(0..plan.commits().len())
+                && steps.iter().enumerate().all(|(i, step)| {
+                    *step == Step::Pick
+                        || matches!(step,Step::Reword(msg) if msg==&plan.messages()[i])
+                })
+            {
+                return Some(messages::NO_CHANGES);
             }
             if plan.published() && !self.accepted {
                 return Some(operations_text::ACKNOWLEDGE_HISTORY);
@@ -153,11 +219,12 @@ impl Preview {
         if self.dialog.is_none() || self.blocked(cx).is_some() {
             return;
         }
+        let steps = self.steps(cx);
         self.close(window, cx);
         let _ = self.owner.update(cx, |app, cx| {
             app.act(
                 self.repo.clone(),
-                Action::Replay(plan, self.order.clone()),
+                Action::Replay(plan, self.order.clone(), steps),
                 window,
                 cx,
             )
@@ -198,6 +265,18 @@ impl Render for Preview {
                 Operation::Abort => messages::abort(name, tip),
             };
             body = body.child(text);
+            if self.op == Operation::Rebase {
+                let auto = button("autosquash", messages::AUTOSQUASH, true, cx).on_click(
+                    cx.listener(|view, _, _, cx| {
+                        if let Some(plan) = &view.plan {
+                            (view.order, view.actions) = plan.autosquash();
+                            view.accepted = false;
+                            cx.notify();
+                        }
+                    }),
+                );
+                body = body.child(crate::components::hint(auto, messages::AUTO_HINT));
+            }
             let mut rows = v_flex()
                 .id("history-preview")
                 .max_h(px(270.))
@@ -242,6 +321,49 @@ impl Render for Preview {
                     );
                 }
                 rows = rows.child(row);
+                if self.op == Operation::Rebase {
+                    let choices = [
+                        Step::Pick,
+                        Step::Squash,
+                        Step::Fixup,
+                        Step::Reword(String::new()),
+                        Step::Edit,
+                    ];
+                    rows = rows.child(h_flex().flex_wrap().gap_1().children(
+                        choices.into_iter().enumerate().map(|(n, step)| {
+                            let selected = std::mem::discriminant(&self.actions[ix])
+                                == std::mem::discriminant(&step);
+                            choice_with_id(
+                                ("replay-action", ix * 5 + n),
+                                messages::ACTIONS[n],
+                                selected,
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    view.set_step(ix, step.clone(), window, cx)
+                                },
+                            ))
+                        }),
+                    ));
+                    rows = match &self.actions[ix] {
+                        Step::Reword(_) => rows.child(
+                            Textarea::new(&self.edits[&ix])
+                                .aria_label(messages::REWORD)
+                                .text_sm(),
+                        ),
+                        Step::Edit => rows.child(messages::EDIT_HINT),
+                        Step::Fixup => rows.child(messages::FIXUP_HINT),
+                        Step::Squash => rows
+                            .child(messages::SQUASH_HINT)
+                            .child(plan.messages()[ix].clone()),
+                        Step::Pick => rows.children(
+                            plan.messages()[ix]
+                                .split_once('\n')
+                                .map(|(_, body)| body.trim().to_owned()),
+                        ),
+                    };
+                }
             }
             for (ix, commit) in plan
                 .commits()

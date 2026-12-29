@@ -155,3 +155,100 @@ fn rebase_continues_after_the_remaining_commit_is_resolved() {
     assert_eq!(git(repo, &["show", "HEAD:a"]), "resolved");
     assert_eq!(git(repo, &["rev-list", "--count", "HEAD"]), "2");
 }
+
+#[test]
+fn reword_fixup_and_squash_preserve_the_reviewed_messages() {
+    use gitok_core::RebaseAction::*;
+    let dir = repository(&[("a", b"base")]);
+    let repo = dir.path();
+    save(repo, "b", "first");
+    let start = head(repo);
+    save(repo, "c", "second");
+    save(repo, "d", "third");
+    save(repo, "e", "last");
+    let plan = Replay::read(repo, Rebase, Some(&start)).unwrap();
+    let actions = [
+        Reword("New title\n\nKeep $PATH and 'quotes'".into()),
+        Fixup,
+        Squash,
+        Reword("Last".into()),
+    ];
+    assert!(plan.run_actions(repo, &[1, 0, 2, 3], &actions).is_err());
+    plan.run_actions(repo, &[0, 1, 2, 3], &actions).unwrap();
+    assert_eq!(
+        git(repo, &["log", "--format=%s"]),
+        "Last\nNew title\ninitial"
+    );
+    let body = git(repo, &["show", "-s", "--format=%B", "HEAD^"]);
+    assert!(
+        body.contains("Keep $PATH and 'quotes'")
+            && body.contains("d: third")
+            && !body.contains("c: second"),
+        "{body}"
+    );
+    assert_eq!(git(repo, &["show", "HEAD:c"]), "second");
+}
+
+#[test]
+fn autosquash_pairs_only_unique_targets_and_edit_can_continue() {
+    use gitok_core::RebaseAction::*;
+    let dir = repository(&[("a", b"base")]);
+    let repo = dir.path();
+    save(repo, "b", "one");
+    let start = head(repo);
+    save(repo, "c", "two");
+    save(repo, "d", "three");
+    git(repo, &["commit", "--amend", "-m", "fixup! b: one"]);
+    let plan = Replay::read(repo, Rebase, Some(&start)).unwrap();
+    let (order, mut actions) = plan.autosquash();
+    assert_eq!(order, [0, 2, 1]);
+    assert_eq!(actions, [Pick, Pick, Fixup]);
+    actions[1] = Edit;
+    plan.run_actions(repo, &order, &actions).unwrap();
+    git(repo, &["commit", "--amend", "-m", "edited"]);
+    Replay::read(repo, Continue, None)
+        .unwrap()
+        .run(repo, &[])
+        .unwrap();
+    assert_eq!(
+        git(repo, &["log", "--format=%s"]),
+        "edited\nb: one\ninitial"
+    );
+}
+
+#[test]
+fn reword_survives_an_earlier_conflict_and_abort_cleans_up() {
+    use gitok_core::RebaseAction::*;
+    let dir = repository(&[("a", b"base\n")]);
+    let repo = dir.path();
+    save(repo, "a", "second\n");
+    let start = head(repo);
+    save(repo, "a", "third\n");
+    save(repo, "b", "fourth");
+    let tip = head(repo);
+    for abort in [true, false] {
+        let plan = Replay::read(repo, Rebase, Some(&start)).unwrap();
+        assert!(
+            plan.run_actions(repo, &[1, 2], &[Pick, Pick, Reword("new title".into())])
+                .is_err()
+        );
+        if abort {
+            Replay::read(repo, Abort, None)
+                .unwrap()
+                .run(repo, &[])
+                .unwrap();
+            assert_eq!(head(repo), tip);
+        } else {
+            Conflict::read(repo, Path::new("a"))
+                .unwrap()
+                .resolve(repo, "resolved\n")
+                .unwrap();
+            Replay::read(repo, Continue, None)
+                .unwrap()
+                .run(repo, &[])
+                .unwrap();
+            assert_eq!(git(repo, &["show", "-s", "--format=%s"]), "new title");
+        }
+        assert!(!repo.join(".git/rebase-merge").exists());
+    }
+}

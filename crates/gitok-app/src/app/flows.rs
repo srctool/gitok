@@ -193,6 +193,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             end_to_end::run(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_REPLAY").is_some() {
+            editing_history(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_SEARCH").is_some() {
             advanced_search(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
@@ -2854,6 +2858,48 @@ async fn editing_history(flow: &mut Flow<'_>, repos: &Repos) {
         };
         flow.check(op.label(), ok, "history preview failed to apply");
     }
+    let base = git(&repo, &["rev-parse", "HEAD^"]);
+    let commit = gitok_core::commit_by_oid(&repo, &base).unwrap();
+    let dialog = flow.with(|app, window, cx| {
+        app.show_page(Page::History, cx);
+        app.open_details(commit, None, cx);
+        app.preview_history(Operation::Rebase, window, cx);
+        app.replay_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap()
+    });
+    let start = Instant::now();
+    while flow.with_window(|_, cx| dialog.read(cx).plan.is_none())
+        && start.elapsed() < Duration::from_secs(10)
+    {
+        flow.pause(PAUSE).await
+    }
+    flow.with_window(|window, cx| {
+        dialog.update(cx, |view, cx| {
+            view.set_step(
+                0,
+                gitok_core::RebaseAction::Reword(String::new()),
+                window,
+                cx,
+            );
+            view.set_step(1, gitok_core::RebaseAction::Fixup, window, cx);
+        })
+    });
+    flow.draw();
+    flow.with_window(|window, cx| dialog.update(cx, |view, cx| view.submit(window, cx)));
+    flow.idle().await;
+    let log = git(&repo, &["log", "-1", "--format=%s"]);
+    flow.check(
+        "history preview folds the second change and keeps the first message",
+        log == "Edit second"
+            && repo.join("first").exists()
+            && repo.join("second").exists()
+            && git(&repo, &["rev-parse", "HEAD^"])
+                == git(&repo, &["rev-parse", &format!("{base}^")]),
+        format_args!("{log:?}"),
+    );
+    flow.pause(Duration::from_millis(350)).await;
     flow.open_project(&repos.root).await;
 }
 

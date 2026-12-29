@@ -82,7 +82,7 @@ pub use remote::{
     add_remote, check_push, fetch, fetch_unasked, pull, push, remotes, remove_remote,
     set_push_choice, set_remote_url,
 };
-pub use replay::{Operation, Replay};
+pub use replay::{Operation, RebaseAction, Replay};
 pub use review::{Finding, Review, review};
 pub use revision::Revision;
 pub use search::{files, find_commits, matching_change};

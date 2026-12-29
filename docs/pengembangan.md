@@ -401,3 +401,11 @@ Di **Find commits**, cari pesan atau hash seperti biasa, atau gabungkan filter b
 - `-S"old text"` mencari perubahan jumlah kemunculan teks. `-G"^fn login"` mencari pola pada baris yang ditambahkan atau dihapus. Gunakan salah satu dalam satu kueri.
 
 Hasil dengan filter path atau isi membuka diff file pertama yang cocok. Ulangi tes dengan `cargo test --locked -p gitok-core --test search` dan `GITOK_CHECK_SEARCH=1 cargo test --locked -p gitok-app --test flows -- run`.
+
+### Edit history
+
+Urutan pratinjau berjalan dari atas ke bawah. **Pick** mempertahankan commit. **Squash** menggabungkan perubahan dan pesan dengan commit sebelumnya. **Fixup** menyimpan pesan sebelumnya saja. **Reword** membuka pesan lengkap untuk disunting. **Edit** menghentikan rebase agar commit dapat diamend sebelum **Continue**. Gunakan **Abort** untuk kembali ke kondisi awal.
+
+**Autosquash** menyusun ulang daftar dari urutan awal berdasarkan awalan `fixup!` dan `squash!`. Target harus cocok dengan satu judul sebelumnya atau awalan hash minimal empat digit. Tinjau lagi seluruh urutan dan peringatan publikasi sebelum menjalankan rebase. Jika rebase berhenti, gunakan **Continue** dari Gitok agar perubahan pesan berikutnya diterapkan.
+
+Jalankan `cargo test --locked -p gitok-core --test replay` serta `GITOK_CHECK_REPLAY=1 cargo test --locked -p gitok-app --test flows -- run` di repo uji.

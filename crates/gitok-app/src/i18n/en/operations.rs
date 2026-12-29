@@ -102,7 +102,6 @@ pub(crate) const SAVE_REMOTE_HINT: &str = "Save this address in the local reposi
 pub(crate) const USE_FOR_ISSUES_PRS: &str = "Use for Issues & PRs";
 pub(crate) const REMOVE_THIS_REMOTE: &str = "Remove this remote";
 pub(crate) const KEEP_ONE_COMMIT: &str = "Keep at least one commit.";
-pub(crate) const REORDER_HINT: &str = "Reorder or drop a commit to continue.";
 pub(crate) const ACKNOWLEDGE_HISTORY: &str = "Acknowledge the published history warning first.";
 pub(crate) const REPOSITORY_MISSING: &str = "Repository unavailable.";
 pub(crate) const DROP: &str = "Drop";

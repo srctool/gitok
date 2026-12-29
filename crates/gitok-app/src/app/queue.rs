@@ -43,7 +43,11 @@ pub(super) enum Action {
     Grouped(Arc<gitok_core::CommitPlan>, Vec<gitok_core::CommitGroup>),
     Amend(Arc<Revision>, String),
     UndoCommit(Arc<Revision>),
-    Replay(Arc<gitok_core::Replay>, Vec<usize>),
+    Replay(
+        Arc<gitok_core::Replay>,
+        Vec<usize>,
+        Vec<gitok_core::RebaseAction>,
+    ),
     /// Auto Commit: susun pesan untuk kotak pesan di repo ini.
     Compose {
         scope: Scope,
@@ -377,7 +381,7 @@ impl Action {
             Self::Amend(revision, message) => {
                 return revision.amend(repo, message).map(Outcome::Committed);
             }
-            Self::Replay(plan, order) => plan.run(repo, order),
+            Self::Replay(plan, order, actions) => plan.run_actions(repo, order, actions),
             Self::UndoCommit(revision) => revision.undo(repo),
             Self::Grouped(plan, groups) => {
                 let hashes = plan.commit(repo, groups, cancel)?;
@@ -521,7 +525,7 @@ impl Action {
             Self::Stage(_) | Self::StageHunk(..) => key::STAGE,
             Self::Unstage(_) | Self::UnstageHunk(..) => key::UNSTAGE,
             Self::Discard(_) | Self::DiscardHunk(..) => key::DISCARD,
-            Self::Replay(plan, _) => plan.operation().label(),
+            Self::Replay(plan, ..) => plan.operation().label(),
             Self::Grouped(..) => key::GROUPED,
             Self::Commit { .. } => key::COMMIT,
             Self::Amend(..) => key::AMEND,
@@ -681,7 +685,7 @@ impl Job {
                 });
                 success::committed(matches!(self.action, Action::Amend(..)), hash)
             }
-            (Action::Replay(plan, _), Outcome::Done) => {
+            (Action::Replay(plan, ..), Outcome::Done) => {
                 success::replay_finished(crate::i18n::replay::label(plan.operation()))
             }
             (Action::UndoCommit(revision), Outcome::Done) => success::undo(&revision.oid()[..7]),

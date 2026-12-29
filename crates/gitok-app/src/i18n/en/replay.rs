@@ -63,6 +63,18 @@ pub(crate) fn drop_commit(subject: &str) -> String {
     format!("Drop {subject}")
 }
 
+pub(crate) const ACTIONS: [&str; 5] = ["Pick", "Squash", "Fixup", "Reword", "Edit"];
+pub(crate) const AUTOSQUASH: &str = "Autosquash";
+pub(crate) const REWORD: &str = "Replacement commit message";
+pub(crate) const FIRST: &str = "Squash and Fixup need a preceding commit.";
+pub(crate) const REQUIRED: &str = "Enter a replacement message.";
+pub(crate) const EDIT_HINT: &str = "Stops here to allow an amend. Continue or abort from Changes.";
+pub(crate) const FIXUP_HINT: &str = "Keep only the preceding message.";
+pub(crate) const SQUASH_HINT: &str = "Append this message to the preceding one.";
+pub(crate) const AUTO_HINT: &str =
+    "Pair fixup! and squash! with unique earlier targets and reset the proposed order.";
+pub(crate) const NO_CHANGES: &str = "Change an action, move a commit or drop one to continue.";
+
 #[cfg(test)]
 mod tests {
     use super::*;

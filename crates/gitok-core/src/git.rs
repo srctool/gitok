@@ -611,13 +611,51 @@ pub(crate) fn directory(repo: &Path) -> PathBuf {
 
 /// Jalankan operasi riwayat tanpa membuka editor terminal. Hanya kode tetap
 /// yang dijalankan shell. Isi daftar rebase berupa perintah dan hash tervalidasi.
-pub(crate) fn replay(dir: &Path, args: &[&str], sequence: Option<&str>) -> Result<(), GitError> {
+type Sequence<'a> = (&'a str, &'a [(&'a str, &'a str)]);
+pub(crate) fn replay(
+    dir: &Path,
+    args: &[&str],
+    sequence: Option<Sequence<'_>>,
+) -> Result<(), GitError> {
     let mut command = command(dir);
     command.args(args).env("GIT_EDITOR", ":");
-    if let Some(sequence) = sequence {
-        command.env("GITOK_SEQUENCE", sequence).env(
-            "GIT_SEQUENCE_EDITOR",
-            r#"sh -c 'printf "%s" "$GITOK_SEQUENCE" > "$1"' gitok"#,
+    let messages;
+    let mut reword = false;
+    if let Some((sequence, edits)) = sequence {
+        command.env("GITOK_SEQUENCE", sequence);
+        if edits.is_empty() {
+            command.env(
+                "GIT_SEQUENCE_EDITOR",
+                r#"sh -c 'printf "%s" "$GITOK_SEQUENCE" > "$1"' gitok"#,
+            );
+        } else {
+            // Never interpolate message text into a command or the todo list.
+            // Let Git remove these files on completion/abort, including after a conflict.
+            let io = |e: std::io::Error| GitError::Failed(e.to_string());
+            messages = tempfile::tempdir().map_err(io)?;
+            for (oid, text) in edits {
+                std::fs::write(messages.path().join(format!("gitok-{oid}")), text).map_err(io)?;
+            }
+            command.env("GITOK_REWORDS",messages.path()).env("GIT_SEQUENCE_EDITOR",
+                r#"sh -c 'cp "$GITOK_REWORDS"/gitok-* "$(dirname "$1")/" && printf "%s" "$GITOK_SEQUENCE" > "$1"' gitok"#);
+            reword = true;
+        }
+    }
+    if reword
+        || (args == ["rebase", "--continue"] && directory(dir).join("rebase-merge/done").is_file())
+    {
+        command.env(
+            "GIT_EDITOR",
+            r#"sh -c '
+            d=$(git rev-parse --git-path rebase-merge) || exit 1
+            line=$(tail -n 1 "$d/done") || exit 1
+            case "$line" in
+                "reword "*) oid=${line#reword }; oid=${oid%% *} ;;
+                *) exit 0 ;;
+            esac
+            case "$oid" in ""|*[!0-9a-f]*) exit 1 ;; esac
+            if test -f "$d/gitok-$oid"; then cat "$d/gitok-$oid" > "$1"; fi
+        ' gitok"#,
         );
     }
     finish(run(command, &[], None)?).map(drop)

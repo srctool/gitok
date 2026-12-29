@@ -186,10 +186,22 @@ pub fn create_branch_from(repo: &Path, name: &str, base: &BranchEntry) -> Result
     let namespace = if base.is_remote { "remotes" } else { "heads" };
     let target = format!("refs/{namespace}/{}", base.name);
     git::read(repo, ["check-ref-format", &target])?;
-    git::read(repo, ["show-ref", "--verify", "--quiet", &target])?;
+    let oid = git::read(repo, ["show-ref", "--verify", "--hash", &target])?;
+    let oid = String::from_utf8_lossy(&oid);
+    if git::read(repo, ["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok() {
+        git::check_tree_change(repo, oid.trim(), name)?;
+    }
     git::write(
         repo,
-        ["switch", "--quiet", "--no-track", "--create", name, &target],
+        [
+            "switch",
+            "--quiet",
+            "--no-overwrite-ignore",
+            "--no-track",
+            "--create",
+            name,
+            oid.trim(),
+        ],
         Vec::new(),
     )
 }

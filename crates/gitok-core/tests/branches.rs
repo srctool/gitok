@@ -425,3 +425,18 @@ fn cleanup_skips_protected_and_busy_branches_and_rechecks_before_deleting() {
         git(repo, &["rev-parse", "HEAD"])
     );
 }
+
+#[test]
+fn issue_branch_never_overwrites_an_ignored_local_file() {
+    let dir = repository(&[("base", b"old")]);
+    let repo = dir.path();
+    git(repo, &["switch", "-c", "start"]);
+    save(repo, "local.txt", "tracked");
+    git(repo, &["switch", "main"]);
+    save(repo, ".gitignore", "local.txt\n");
+    write(repo, "local.txt", "private");
+    let base = entry(repo, "start");
+    assert!(gitok_core::create_branch_from(repo, "feat/123", &base).is_err());
+    assert_eq!(std::fs::read(repo.join("local.txt")).unwrap(), b"private");
+    assert!(!names(repo).contains(&"feat/123".to_owned()));
+}

@@ -204,6 +204,35 @@ pub(crate) fn staged_step(name: &str, branch: &str) -> String {
     format!("Commit staged · {name} · {branch}")
 }
 
+pub(crate) fn compose_row(detail: &str, label: &str) -> String {
+    format!("{detail} · {label}")
+}
+
+pub(crate) fn member_action(action: &str, path: &std::path::Path) -> String {
+    format!("{action} {}", path.display())
+}
+
+pub(crate) fn sync_member(role: &str, branch: &str, path: &str) -> String {
+    format!("{role} · {branch} · {path}")
+}
+
+pub(crate) fn pointer_change(
+    path: &std::path::Path,
+    branch: &str,
+    recorded: &str,
+    target: &str,
+) -> String {
+    format!("{} ({branch})   {recorded} → {target}", path.display())
+}
+
+pub(crate) fn push_detail(tip: &str, address: &str) -> String {
+    format!("{tip} → {address}")
+}
+
+pub(crate) fn step_number(index: usize) -> String {
+    format!("{}.", super::number(index))
+}
+
 pub(crate) fn compare_pointer(path: impl std::fmt::Display) -> String {
     format!("Compare {path}")
 }
@@ -369,6 +398,30 @@ pub(crate) fn refresh_warning(problem: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_labels_keep_paths_and_group_only_counts() {
+        let path = std::path::Path::new("東京 1234");
+        assert_eq!(member_action(INCLUDE, path), "Include 東京 1234");
+        assert_eq!(member_action(EXCLUDE, path), "Exclude 東京 1234");
+        assert_eq!(compose_row("Staged", "東京 1234"), "Staged · 東京 1234");
+        assert_eq!(selected(1234), "1,234 selected");
+        assert_eq!(step_number(1234), "1,234.");
+    }
+
+    #[test]
+    fn sync_preview_points_from_recorded_commit_to_target() {
+        let path = std::path::Path::new("lib/東京");
+        assert_eq!(
+            pointer_change(path, "fix/1234", "abc1234", "def5678"),
+            "lib/東京 (fix/1234)   abc1234 → def5678"
+        );
+        assert_eq!(
+            pointer_change(path, "main", "abc1234", NEW_POINTER),
+            "lib/東京 (main)   abc1234 → new pointer commit"
+        );
+        assert_eq!(push_detail("def5678", "origin"), "def5678 → origin");
+    }
 
     #[test]
     fn refresh_warning_preserves_the_watcher_error() {

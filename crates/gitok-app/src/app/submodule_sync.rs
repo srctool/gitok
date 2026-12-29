@@ -97,10 +97,10 @@ impl Gitok {
                 };
                 Some(Pick {
                     path: repo.path.clone(),
-                    label: format!(
-                        "{role} · {} · {}",
-                        status.branch.label(),
-                        short_path(&repo.path)
+                    label: workspace_text::sync_member(
+                        role,
+                        &status.branch.label(),
+                        &short_path(&repo.path),
                     ),
                     destinations: workspace_text::destinations(
                         status.branch.upstream.as_deref().unwrap_or("—"),
@@ -470,11 +470,11 @@ impl SyncDialog {
                         None if pointer.follows_commit() => workspace_text::NEW_POINTER,
                         None => short(&pointer.oid),
                     };
-                    details.push(format!(
-                        "{} ({})   {} → {target}",
-                        pointer.path.display(),
+                    details.push(workspace_text::pointer_change(
+                        &pointer.path,
                         pointer.child().branch(),
-                        short(&pointer.recorded)
+                        short(&pointer.recorded),
+                        target,
                     ));
                 }
                 workspace_text::pointer_step(&name, branch)
@@ -491,7 +491,7 @@ impl SyncDialog {
                     None if *after_commit => workspace_text::NEW_POINTER,
                     None => short(&target.commit),
                 };
-                details.push(format!("{tip} → {address}"));
+                details.push(workspace_text::push_detail(tip, address));
                 details.extend(review.outgoing().iter().cloned());
                 let more = (review.ahead() as usize).saturating_sub(review.outgoing().len());
                 if more > 0 {
@@ -509,7 +509,11 @@ impl SyncDialog {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(div().text_color(dim).child(format!("{}.", index + 1)))
+                    .child(
+                        div()
+                            .text_color(dim)
+                            .child(workspace_text::step_number(index + 1)),
+                    )
                     .child(hint(
                         div()
                             .id(("sync-title", index))

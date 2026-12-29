@@ -393,7 +393,7 @@ impl Render for WorkspaceEditor {
                         } else {
                             workspace_text::INCLUDE
                         };
-                        open_row(ix, checked, format!("{label} {}", path.display()), cx)
+                        open_row(ix, checked, workspace_text::member_action(label, path), cx)
                             .track_focus(&place.rows.of(ix, cx))
                             .aria_selected(checked)
                             .child(row_hint(path.display().to_string()))

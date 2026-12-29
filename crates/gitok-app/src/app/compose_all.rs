@@ -1,7 +1,7 @@
 //! Dialog Auto Commit all di sidebar. Pratinjau repo dan pilihannya sebelum
 //! pesannya disusun satu per satu.
 
-use crate::i18n::controls;
+use crate::i18n::{controls, workspace as workspace_text};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -167,9 +167,10 @@ impl Render for ComposeAll {
                         let detail = row
                             .blocked
                             .map_or_else(|| row.detail.clone(), str::to_owned);
-                        let item = open_row(ix, checked, format!("{detail} · {}", row.label), cx)
+                        let label = workspace_text::compose_row(&detail, &row.label);
+                        let item = open_row(ix, checked, label.clone(), cx)
                             .aria_selected(checked)
-                            .child(row_hint(format!("{detail} · {}", row.label)))
+                            .child(row_hint(label))
                             .child(row_icon(icon, color))
                             .child(row_name(row.label.clone()))
                             .child(row_facts(detail, cx));
@@ -195,7 +196,7 @@ impl Render for ComposeAll {
                         div()
                             .flex_1()
                             .text_color(dim)
-                            .child(format!("{} selected", self.selected.len())),
+                            .child(workspace_text::selected(self.selected.len())),
                     )
                     .child(
                         button(

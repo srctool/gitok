@@ -1,6 +1,7 @@
 //! Daftar lintas proyek. Setiap tindakan tetap milik satu repo dan satu sisi diff.
 use super::{Gitok, changes, diff::Source, navigation::Page, repositories::short_path};
 use crate::i18n::controls;
+use crate::i18n::repositories as labels;
 use crate::i18n::review as review_text;
 use crate::{
     components::{self, ListPlace, button, choice},
@@ -141,11 +142,12 @@ impl Gitok {
             && let Some(status) = repo.status()
         {
             target = target
-                .child(div().flex_none().text_color(cx.theme().info).child(format!(
-                    "{} · {}",
-                    repo.name(),
-                    status.branch.label()
-                )))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(cx.theme().info)
+                        .child(labels::target(&repo.name(), &status.branch.label())),
+                )
                 .child(
                     div()
                         .truncate()
@@ -170,7 +172,7 @@ impl Gitok {
         let mut included = false;
         for repo in self.project.workspace().into_iter().flat_map(|w| &w.repos) {
             if repo.kind == RepoKind::Root {
-                project = format!("{} · {}", repo.name(), short_path(&repo.path));
+                project = labels::with_path(&repo.name(), short_path(&repo.path));
                 let group = self.sidebar.group_for(&repo.path);
                 included = view.group.is_none() || group == view.group;
                 groups.extend(group);
@@ -187,11 +189,9 @@ impl Gitok {
                 name: repo.name(),
                 branch: status.branch.label(),
             });
-            let repository = format!(
-                "{} · {} · {}",
-                origin.name,
-                origin.branch,
-                short_path(&repo.path)
+            let repository = labels::with_path(
+                &labels::target(&origin.name, &origin.branch),
+                short_path(&repo.path),
             );
             for area in [Area::Conflicts, Area::Staged, Area::Unstaged] {
                 for change in status.changes(area) {
@@ -215,7 +215,7 @@ impl Gitok {
         }
         let mut rows = Vec::new();
         for (title, files) in sections {
-            rows.push(Row::Heading(format!("{} · {title}", files.len())));
+            rows.push(Row::Heading(labels::section(&title, files.len())));
             rows.extend(files.into_iter().map(Row::File));
         }
         Listing {
@@ -310,7 +310,7 @@ impl Gitok {
                 )
                 .children(groups.iter().cloned().map(|name| {
                     choice(
-                        format!("Group · {name}"),
+                        labels::group_filter(&name),
                         view.group.as_ref() == Some(&name),
                         cx,
                     )
@@ -323,7 +323,7 @@ impl Gitok {
             bar.child(
                 div()
                     .text_color(cx.theme().warning)
-                    .child(format!("Repositories not loaded: {}", listing.unavailable)),
+                    .child(labels::not_loaded(listing.unavailable)),
             )
         });
         let list = if listing.rows.is_empty() {
@@ -388,7 +388,7 @@ impl Entry {
             Area::Unstaged => review_text::UNSTAGED,
             Area::Conflicts => review_text::CONFLICT,
         };
-        let target = format!("{} · {}", self.origin.name, self.origin.branch);
+        let target = labels::target(&self.origin.name, &self.origin.branch);
         let active = owner
             .read_with(cx, |app, _| {
                 app.navigation.repo() == Some(&self.origin.repo)
@@ -400,10 +400,10 @@ impl Entry {
                         .is_some_and(|f| f.is(&Source::Area(self.area), &self.change))
             })
             .unwrap_or(false);
-        let label = format!("{target} · {area} · {}", changes::describe(&self.change));
+        let label = labels::change_label(&target, area, &changes::describe(&self.change));
         let entry = self.clone();
         let owner = owner.clone();
-        let detail = format!("{area} · {target} · {}", short_path(&self.origin.repo));
+        let detail = labels::change_detail(area, &target, &short_path(&self.origin.repo));
         let description = v_flex()
             .flex_1()
             .min_w_0()
@@ -424,9 +424,9 @@ impl Entry {
         let line = components::open_row(ix, active, label.clone(), cx)
             .track_focus(&focus.of(ix, cx))
             .h(px(46.))
-            .child(components::row_hint(format!(
-                "{label} · {}",
-                self.origin.repo.display()
+            .child(components::row_hint(labels::with_path(
+                &label,
+                self.origin.repo.display(),
             )))
             .child(description)
             .when(self.area != Area::Conflicts, |row| {

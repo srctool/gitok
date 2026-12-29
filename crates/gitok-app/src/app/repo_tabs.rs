@@ -1,5 +1,6 @@
 //! Tab hanya menyimpan urutan repo dalam workspace. Layout dan draf tetap
 //! mengikuti path, sedangkan pekerjaan Git tetap berada di antrean.
+use crate::i18n::repositories as labels;
 use std::path::{Path, PathBuf};
 
 use gitok_core::Workspace;
@@ -70,7 +71,7 @@ impl Gitok {
                 .await;
             if let Err(error) = result {
                 let _ = app.update(cx, |app, cx| {
-                    app.notice = Some(format!("Could not open a new window. {error}").into());
+                    app.notice = Some(labels::new_window_error(error).into());
                     cx.notify();
                 });
             }
@@ -142,7 +143,7 @@ impl Gitok {
             let remove = icon_button(
                 ("close-repo-tab", i),
                 IconName::X,
-                format!("Close tab {label}"),
+                labels::close_tab(&label),
                 cx,
             )
             .on_click(

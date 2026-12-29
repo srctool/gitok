@@ -98,12 +98,11 @@ impl Render for Dashboard {
         let repos = app.project.summaries.clone();
         self.selected.retain(|p| app.project.contains(p));
         let count = |filter| repos.iter().filter(|r| r.counts.matches(filter)).count();
-        let totals = format!(
-            "{} repositories    ·    {} changed    ·    {} with conflicts    ·    {} unpushed",
+        let totals = labels::dashboard(
             repos.len(),
             count(Filter::Changed),
             count(Filter::Conflicts),
-            count(Filter::Unpushed)
+            count(Filter::Unpushed),
         );
         let fetch = app
             .fetch_all_targets()
@@ -127,25 +126,24 @@ impl Render for Dashboard {
                         let target = path.clone();
                         let checked = selected.contains(&path);
                         let status = match repo.state {
-                            SummaryState::Ready { .. } => format!(
-                                "{} changed    {} conflicts    ↓{} ↑{}",
+                            SummaryState::Ready { .. } => labels::dashboard_status(
                                 repo.counts.changes,
                                 repo.counts.conflicts,
                                 repo.counts.behind,
-                                repo.counts.outgoing_label()
+                                &repo.counts.outgoing_label(),
                             ),
                             SummaryState::Failed => crate::i18n::operations::UNAVAILABLE.into(),
                             SummaryState::Uninitialized => {
                                 crate::i18n::navigation::NOT_INITIALIZED.into()
                             }
                         };
-                        let name = format!("{}  ·  {}", repo.name, repo.branch);
+                        let name = labels::dashboard_name(&repo.name, &repo.branch);
                         h_flex()
                             .h(px(46.))
                             .gap_2()
                             .child(
                                 choice(
-                                    format!("{} {}", if checked { "✓" } else { "○" }, i + 1),
+                                    crate::i18n::operations::target_choice(checked, i + 1),
                                     checked,
                                     cx,
                                 )
@@ -155,7 +153,7 @@ impl Render for Dashboard {
                             )
                             .child(
                                 ringed(h_flex().id(i))
-                                    .pressable(format!("Open {name}, {status}"), cx)
+                                    .pressable(labels::open_repository(&name, &status), cx)
                                     .flex_1()
                                     .min_w_0()
                                     .gap_2()
@@ -192,7 +190,7 @@ impl Render for Dashboard {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(format!("{} selected", self.selected.len()))
+                    .child(workspace_text::selected(self.selected.len()))
                     .children(
                         [
                             (Batch::Fetch, crate::i18n::navigation::FETCH, fetch),
@@ -200,7 +198,7 @@ impl Render for Dashboard {
                         ]
                         .into_iter()
                         .map(|(batch, title, n)| {
-                            button(title, format!("Review {title} ({n})"), n > 0, cx).when(
+                            button(title, labels::review_batch(title, n), n > 0, cx).when(
                                 n > 0,
                                 |btn| {
                                     btn.on_click(cx.listener(move |view, _, window, cx| {

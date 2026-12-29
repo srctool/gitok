@@ -4,6 +4,7 @@
 //! Daftarnya disimpan oleh [`crate::projects`].
 
 use crate::i18n::controls;
+use crate::i18n::repositories as labels;
 use crate::i18n::review as review_text;
 use std::{
     collections::{HashMap, HashSet},
@@ -321,7 +322,7 @@ fn workspace_row(
     let (opener, selected) = (owner.clone(), saved.clone());
     let mut facts = super::workspaces::repository_count(saved.roots.len());
     if is_current {
-        facts.push_str("  ·  open now");
+        facts = labels::current(&facts);
     }
     let (icon, color) = if is_current {
         (IconName::Check, cx.theme().info)
@@ -337,7 +338,7 @@ fn workspace_row(
     open_row(
         ix,
         is_current,
-        format!("Open workspace {}, {facts}", saved.name),
+        labels::open_workspace(&saved.name, &facts),
         cx,
     )
     .track_focus(&place.rows.of(ix, cx))
@@ -377,10 +378,10 @@ fn project_row(
     };
     let mut facts = entry.path.parent().map(short_path).unwrap_or_default();
     if is_current {
-        facts.push_str("  ·  open now");
+        facts = labels::current(&facts);
     }
     let (chosen, path) = (owner.clone(), entry.path.clone());
-    open_row(ix, false, format!("Open {name}, {facts}"), cx)
+    open_row(ix, false, labels::open_repository(&name, &facts), cx)
         .track_focus(&place.rows.of(ix, cx))
         .child(row_hint(entry.path.display().to_string()))
         .child(row_icon(icon, color))
@@ -415,7 +416,7 @@ fn missing_row(ix: usize, entry: &Entry, owner: &WeakEntity<Gitok>, cx: &App) ->
                 .flex_none()
                 .text_size(theme::SMALL)
                 .text_color(theme.warning)
-                .child("folder not found"),
+                .child(crate::i18n::workspace::FOLDER_NOT_FOUND),
         )
         .child(
             hint(

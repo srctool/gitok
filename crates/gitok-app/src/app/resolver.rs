@@ -8,7 +8,7 @@ use crate::{
     components::{button, primary_button},
     theme,
 };
-use gitok_core::{Area, Conflict};
+use gitok_core::{Area, Cancel, Conflict, Suggestion, git_tools::MERGIRAF};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
@@ -33,6 +33,8 @@ pub(super) struct Resolver {
     pub(super) editor: Entity<TextareaState>,
     pub(super) preview: Option<(String, String, bool)>,
     recorded: Option<gitok_core::RecordedResolution>,
+    pub(super) suggestion: Option<Suggestion>,
+    suggesting: Option<Cancel>,
     task: Option<Task<()>>,
     problem: Option<String>,
     saving: bool,
@@ -94,6 +96,8 @@ impl Gitok {
                 dialog: None,
                 conflict: None,
                 recorded: None,
+                suggestion: None,
+                suggesting: None,
                 preview: None,
                 problem: None,
                 saving: false,
@@ -140,14 +144,90 @@ impl Gitok {
     }
 }
 
+impl Drop for Resolver {
+    fn drop(&mut self) {
+        if let Some(stop) = &self.suggesting {
+            stop.request();
+        }
+    }
+}
+
 impl Resolver {
+    fn active(&self) -> bool {
+        !self.saving && self.task.is_none() && self.suggestion.is_none() && self.dialog.is_some()
+    }
+
+    fn program(&self, cx: &Context<Self>) -> Option<PathBuf> {
+        let owner = self.owner.upgrade()?;
+        let app = owner.read(cx);
+        if app.navigation.repo() != Some(&self.repo) || !self.conflict.as_ref()?.can_suggest() {
+            return None;
+        }
+        app.settings.tool(&self.repo, MERGIRAF).map(PathBuf::from)
+    }
+
+    pub(super) fn suggest(&mut self, cx: &mut Context<Self>) {
+        if !self.active() {
+            return;
+        }
+        let (Some(item), Some(program)) = (self.conflict.clone(), self.program(cx)) else {
+            return;
+        };
+        let stop = Cancel::default();
+        self.suggesting = Some(stop.clone());
+        self.problem = None;
+        self.preview = None;
+        let repo = self.repo.clone();
+        let draft = self.editor.read(cx).value().to_string();
+        self.task = Some(cx.spawn(async move |view, cx| {
+            let approved = program.clone();
+            let (result, draft) = cx
+                .background_spawn(
+                    async move { (item.suggest(&repo, &approved, &draft, &stop), draft) },
+                )
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.task = None;
+                view.suggesting = None;
+                if view.dialog.is_some()
+                    && view.program(cx) == Some(program)
+                    && view.editor.read(cx).value().as_ref() == draft.as_str()
+                {
+                    match result {
+                        Ok(value) => view.suggestion = Some(value),
+                        Err(error) => view.problem = Some(error.to_string()),
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn review_suggestion(
+        &mut self,
+        accept: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(suggestion) = self.suggestion.take() else {
+            return;
+        };
+        if accept && self.active() && self.program(cx).is_some() {
+            self.editor.update(cx, |input, cx| {
+                input.set_value(suggestion.result, window, cx)
+            });
+        }
+        cx.notify();
+    }
+
     pub(super) fn use_recorded(
         &mut self,
         accept: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.saving || self.task.is_some() {
+        if !self.active() {
             return;
         }
         let (Some(item), Some(memory)) = (&self.conflict, &self.recorded) else {
@@ -172,6 +252,9 @@ impl Resolver {
     }
 
     pub(super) fn compare(&mut self, theirs: bool, cx: &mut Context<Self>) {
+        if !self.active() {
+            return;
+        }
         let Some(item) = self.conflict.clone() else {
             return;
         };
@@ -210,10 +293,7 @@ impl Resolver {
         let Some((edited, _, _)) = &self.preview else {
             return;
         };
-        if self.saving
-            || self.dialog.is_none()
-            || self.editor.read(cx).value().as_ref() != edited.as_str()
-        {
+        if !self.active() || self.editor.read(cx).value().as_ref() != edited.as_str() {
             return;
         }
         let action = Action::Resolve(item, edited.clone());
@@ -244,7 +324,7 @@ impl Render for Resolver {
             .overflow_y_scroll()
             .gap_2();
         let mut ready = false;
-        let active = !self.saving;
+        let active = self.active();
         if let Some(item) = &self.conflict {
             let side = |id: &'static str, label: &'static str, text: Option<&str>, theirs: bool| {
                 let enabled = active && text.is_some();
@@ -283,8 +363,46 @@ impl Render for Resolver {
                             .child(text.unwrap_or(review_text::DELETED).to_owned()),
                     )
             };
+            if let Some(suggestion) = &self.suggestion {
+                body = body
+                    .child(controls::suggestion_summary(suggestion.remaining))
+                    .child(
+                        div()
+                            .id("suggestion-patch")
+                            .max_h(px(180.))
+                            .overflow_y_scroll()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(theme::SMALL)
+                            .child(if suggestion.patch.is_empty() {
+                                workspace_text::NO_TEXT_DIFFERENCES.to_owned()
+                            } else {
+                                suggestion.patch.clone()
+                            }),
+                    )
+                    .child(
+                        h_flex().gap_2().children(
+                            [
+                                (controls::SUGGEST_EDIT, true),
+                                (controls::SUGGEST_REJECT, false),
+                            ]
+                            .map(|(label, accept)| {
+                                button(label, label, true, cx).on_click(cx.listener(
+                                    move |v, _, w, cx| v.review_suggestion(accept, w, cx),
+                                ))
+                            }),
+                        ),
+                    );
+            } else if self.suggesting.is_some() {
+                body = body.child(controls::SUGGEST_BUSY);
+            } else if self.program(cx).is_some() {
+                body = body.child(
+                    button("suggest", controls::SUGGEST, active, cx).when(active, |b| {
+                        b.on_click(cx.listener(|v, _, _, cx| v.suggest(cx)))
+                    }),
+                );
+            }
             if let Some(memory) = &self.recorded {
-                let enabled = active && self.task.is_none();
+                let enabled = active;
                 body = body
                     .child(if memory.resolved == item.working() {
                         controls::MEMORY_MATCH
@@ -326,7 +444,9 @@ impl Render for Resolver {
                     Textarea::new(&self.editor)
                         .text_sm()
                         .aria_label(controls::RESOLUTION_RESULT)
-                        .disabled(self.saving),
+                        .disabled(
+                            self.saving || self.suggesting.is_some() || self.suggestion.is_some(),
+                        ),
                 )
                 .child(
                     h_flex().gap_2().children(
@@ -368,7 +488,7 @@ impl Render for Resolver {
                     );
             }
         }
-        if self.task.is_some() {
+        if self.task.is_some() && self.suggesting.is_none() {
             body = body.child(controls::READING_CHANGES);
         }
         v_flex()
@@ -388,10 +508,10 @@ impl Render for Resolver {
                         button(
                             "close-resolver",
                             crate::i18n::navigation::CANCEL,
-                            active,
+                            !self.saving,
                             cx,
                         )
-                        .when(active, |b| {
+                        .when(!self.saving, |b| {
                             b.on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
                         }),
                     )

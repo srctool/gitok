@@ -167,6 +167,20 @@ pub(crate) const FIND_REPOSITORY: &str = "Find repository";
 pub(crate) const ADD_REPOSITORY: &str = "Add Repository…";
 pub(crate) const NEW_GROUP_MENU: &str = "New Group…";
 pub(crate) const NO_MATCHING_REPOSITORIES: &str = "No matching repositories";
+pub(crate) const SUGGEST: &str = "Suggest Resolution";
+pub(crate) const SUGGEST_EDIT: &str = "Edit suggestion";
+pub(crate) const SUGGEST_REJECT: &str = "Keep my edits";
+pub(crate) const SUGGEST_BUSY: &str = "Preparing a Mergiraf suggestion…";
+pub(crate) fn suggestion_summary(remaining: usize) -> String {
+    let count = match remaining {
+        0 => "No conflicts remain".to_owned(),
+        1 => "1 conflict remains".to_owned(),
+        n => format!("{n} conflicts remain"),
+    };
+    format!(
+        "Mergiraf compared with your draft. {count}. Editing the suggestion replaces your draft only."
+    )
+}
 pub(crate) const MEMORY_MATCH: &str = "Git rerere found a recorded resolution matching this file. Review the diff before staging or restore the conflict markers in the editor.";
 pub(crate) const MEMORY_AVAILABLE: &str = "Git rerere found a resolution for a similar conflict. Review it in the editor or keep the original working file.";
 pub(crate) const MEMORY_REVIEW: &str = "Preview recorded resolution";

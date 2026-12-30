@@ -1,6 +1,7 @@
 //! Resolusi konflik teks. Simpan kedua sisi index dan salinan file kerja
 //! agar perubahan dari editor lain tidak tertimpa saat pengguna menyetujui.
 mod memory;
+mod suggestion;
 use crate::{
     GitError, RepoStatus, git,
     paths::path_bytes,
@@ -14,6 +15,7 @@ use std::{
     io::Write as _,
     path::{Path, PathBuf},
 };
+pub use suggestion::Suggestion;
 
 const LIMIT: usize = 512 * 1024;
 const CHANGED: &str =
@@ -25,6 +27,7 @@ const UNSUPPORTED: &str =
 pub struct Conflict {
     path: PathBuf,
     stages: Vec<u8>,
+    base_oid: Option<String>,
     marker_size: usize,
     working: String,
     ours: Option<String>,
@@ -72,6 +75,7 @@ impl Conflict {
         let name = path_bytes(path)?;
         let args = ["--literal-pathspecs", "ls-files", "-u", "-z", "--"];
         let stages = git::read(repo, args.iter().map(OsStr::new).chain([path.as_os_str()]))?;
+        let mut base_oid = None;
         let mut ours = None;
         let mut theirs = None;
         for entry in stages.split(|b| *b == 0).filter(|s| !s.is_empty()) {
@@ -89,6 +93,10 @@ impl Conflict {
             }
             let oid = parts.next().ok_or_else(|| error(CHANGED))?;
             let side = match parts.next() {
+                Some("1") => {
+                    base_oid = Some(oid.to_owned());
+                    continue;
+                }
                 Some("2") => &mut ours,
                 Some("3") => &mut theirs,
                 _ => continue,
@@ -117,6 +125,7 @@ impl Conflict {
             marker_size,
             path: path.to_owned(),
             stages,
+            base_oid,
             working,
             ours,
             theirs,
@@ -152,13 +161,17 @@ impl Conflict {
 
     pub fn preview(&self, edited: &str, against_theirs: bool) -> Result<String, GitError> {
         let result = self.result(edited)?;
-        let dir = tempfile::TempDir::new().map_err(error)?;
         let (label, before) = if against_theirs {
             ("theirs", self.theirs())
         } else {
             ("ours", self.ours())
         };
-        fs::write(dir.path().join(label), before.unwrap_or_default()).map_err(error)?;
+        Self::patch(label, before.unwrap_or_default(), &result)
+    }
+
+    fn patch(label: &str, before: &str, result: &str) -> Result<String, GitError> {
+        let dir = tempfile::TempDir::new().map_err(error)?;
+        fs::write(dir.path().join(label), before).map_err(error)?;
         fs::write(dir.path().join("result"), result).map_err(error)?;
         let patch = git::read_up_to(
             dir.path(),

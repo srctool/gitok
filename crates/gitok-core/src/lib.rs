@@ -80,7 +80,7 @@ pub use branches::{
 };
 pub use cancel::Cancel;
 pub use compare::{ChangeFilter, Comparison, PointerComparison};
-pub use conflict::{Conflict, RecordedResolution};
+pub use conflict::{Conflict, RecordedResolution, Suggestion};
 pub use create::{clone_repository, init_repository, repository_url};
 pub use diff::{Diff, DiffContext, DiffOptions, commit_diff, diff};
 pub use discard::{Trash, discard};

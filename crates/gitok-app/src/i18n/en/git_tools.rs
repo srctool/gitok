@@ -13,6 +13,7 @@ pub const CONFIRM: &str = "Confirm install";
 pub const MANUAL: &str = "Manual installation";
 pub const CANCEL: &str = "Cancel";
 pub const INSTALL_HELP: &str = "Run this command on this computer? After installation, enable the tool separately for this repository.";
+pub const MERGIRAF: &str = "Mergiraf · Suggest a resolution in the conflict editor on request";
 pub const DIFFTASTIC: &str =
     "Difftastic (difft) · Preview structural changes in a full-screen diff";
 pub const CLIFF: &str = "git-cliff · Draft changelogs from reviewed commits in Tag & release and Workspace release manager";

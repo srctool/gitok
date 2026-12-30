@@ -224,6 +224,20 @@ changed lines. If Difftastic falls back to text, takes more than 15 seconds
 or returns a result Gitok cannot verify, Gitok reloads the Git diff.
 The integration was tested with Difftastic 0.72.0.
 
+#### Suggest Resolution
+
+Enable [Mergiraf](https://mergiraf.org/installation.html) for the repository
+under **Settings → Git Tools → Manage tools**. In the conflict editor,
+choose **Suggest Resolution** for a text conflict with a base and both
+sides. Gitok runs Mergiraf on temporary copies and shows the changes
+against your current draft, including the number of conflicts left.
+
+Choose **Keep my edits** to discard the suggestion or **Edit suggestion**
+to replace the draft. Remove any remaining markers and compare the result
+with either side. Only **Save and mark resolved** writes and stages the
+file. If Mergiraf fails or times out, you can keep editing manually.
+The integration was tested with Mergiraf 0.20.0.
+
 #### External diff tools
 
 Under **Settings → External Diff Tool**, Gitok looks for Meld (`meld`),

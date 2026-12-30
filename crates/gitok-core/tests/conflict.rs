@@ -174,3 +174,74 @@ fn direct_stage_and_resolver_reject_the_same_remaining_markers() {
         }
     }
 }
+
+#[test]
+fn suggested_resolution_is_isolated_and_revalidated_before_use() {
+    use gitok_core::{Cancel, git_tools::Tool};
+    let dir = repository(&[("two words.json", b"{\"a\":1,\"b\":1}\n")]);
+    let repo = dir.path();
+    let name = "two words.json";
+    git(repo, &["switch", "-qc", "topic"]);
+    save(repo, name, "{\"a\":1,\"b\":2}\n");
+    git(repo, &["switch", "-q", "main"]);
+    save(repo, name, "{\"a\":2,\"b\":1}\n");
+    assert!(
+        !Command::new("git")
+            .current_dir(repo)
+            .args(["merge", "topic"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let item = Conflict::read(repo, Path::new(name)).unwrap();
+    let stop = Cancel::default();
+    assert!(item.can_suggest());
+    assert!(
+        item.suggest(repo, &repo.join("mergiraf"), item.working(), &stop)
+            .is_err()
+    );
+    let Some(program) = Tool::Mergiraf.check(repo).unwrap() else {
+        eprintln!("skipped  mergiraf unavailable");
+        return;
+    };
+    let suggestion = item
+        .suggest(repo, &program.path, item.working(), &stop)
+        .unwrap();
+    assert_eq!(suggestion.remaining, 0);
+    assert_eq!(suggestion.result.trim(), r#"{"a":2,"b":2}"#);
+    assert!(suggestion.patch.contains("-<<<<<<<"));
+    assert_eq!(item, Conflict::read(repo, Path::new(name)).unwrap());
+    write(repo, name, "manual edits");
+    assert!(
+        item.suggest(repo, &program.path, item.working(), &stop)
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(repo.join(name)).unwrap(), "manual edits");
+}
+
+#[test]
+fn suggestions_keep_configured_conflict_markers_and_require_explicit_resolution() {
+    let dir = conflict();
+    let repo = dir.path();
+    write(repo, ".gitattributes", "* conflict-marker-size=9\n");
+    let item = Conflict::read(repo, Path::new("a file")).unwrap();
+    let cancel = gitok_core::Cancel::default();
+    cancel.request();
+    assert!(
+        item.suggest(repo, Path::new("mergiraf"), item.working(), &cancel)
+            .is_err()
+    );
+    let Some(program) = gitok_core::git_tools::Tool::Mergiraf.check(repo).unwrap() else {
+        eprintln!("skipped  mergiraf unavailable");
+        return;
+    };
+    let suggestion = item
+        .suggest(repo, &program.path, item.working(), &Default::default())
+        .unwrap();
+    assert_eq!(suggestion.remaining, 1);
+    assert!(suggestion.result.contains("<<<<<<<<< Ours"));
+    assert!(item.preview(&suggestion.result, false).is_err());
+    assert!(item.resolve(repo, &suggestion.result).is_err());
+    assert_eq!(item, Conflict::read(repo, Path::new("a file")).unwrap());
+}

@@ -126,6 +126,7 @@ pub(crate) fn run(
 pub(crate) mod cliff;
 pub const CLIFF: &str = "git-cliff";
 pub mod structural;
+pub const MERGIRAF: &str = "mergiraf";
 pub const DIFFTASTIC: &str = "difftastic";
 pub mod sizer;
 pub const SIZER: &str = "git-sizer";
@@ -138,6 +139,7 @@ pub enum Tool {
     Sizer,
     Cliff,
     Difftastic,
+    Mergiraf,
 }
 
 impl Tool {
@@ -148,12 +150,14 @@ impl Tool {
             Self::Sizer => SIZER,
             Self::Cliff => CLIFF,
             Self::Difftastic => DIFFTASTIC,
+            Self::Mergiraf => MERGIRAF,
         }
     }
     pub fn manual(self) -> &'static str {
         match self {
             Self::Actionlint => MANUAL,
             Self::Lfs => "https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md",
+            Self::Mergiraf => "https://mergiraf.org/installation.html",
             Self::Difftastic => "https://difftastic.wilfred.me.uk/installation.html",
             Self::Cliff => "https://git-cliff.org/docs/installation/",
             Self::Sizer => "https://github.com/github/git-sizer#getting-started",
@@ -171,7 +175,7 @@ impl Tool {
         let flag = match self {
             Self::Actionlint => "-version",
             Self::Lfs => "version",
-            Self::Sizer | Self::Cliff | Self::Difftastic => "--version",
+            Self::Sizer | Self::Cliff | Self::Difftastic | Self::Mergiraf => "--version",
         };
         let result = run(&path, &[flag], &[], 8)?;
         let version = String::from_utf8_lossy(&result.stdout)
@@ -243,6 +247,17 @@ impl Tool {
             Self::Actionlint => INSTALL,
             Self::Lfs => LFS_INSTALL,
             Self::Sizer => SIZER_INSTALL,
+            #[cfg(target_os = "macos")]
+            Self::Mergiraf => &["brew", "install", "mergiraf"],
+            #[cfg(not(target_os = "macos"))]
+            Self::Mergiraf => &[
+                "cargo",
+                "install",
+                "mergiraf",
+                "--locked",
+                "--version",
+                "0.20.0",
+            ],
             #[cfg(target_os = "macos")]
             Self::Difftastic => &["brew", "install", "difftastic"],
             #[cfg(not(target_os = "macos"))]

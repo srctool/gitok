@@ -9170,6 +9170,64 @@ async fn rerere(flow: &mut Flow<'_>, repos: &Repos) {
     while flow.with_window(|_, cx| view.read(cx).conflict.is_none()) && start.elapsed() < PATIENCE {
         flow.pause(PAUSE).await;
     }
+    if let Some(path) = gitok_core::find_program("mergiraf") {
+        flow.with(|app, _, _| {
+            app.settings
+                .set_tool(&repo, "mergiraf", Some(&path))
+                .unwrap()
+        });
+        let original = git(&repo, &["ls-files", "-u"]);
+        for accept in [false, true] {
+            flow.with_window(|w, cx| {
+                view.update(cx, |v, cx| {
+                    v.editor
+                        .update(cx, |input, cx| input.set_value("draft\n", w, cx));
+                    v.suggest(cx);
+                });
+            });
+            let start = Instant::now();
+            while flow.with_window(|_, cx| view.read(cx).suggestion.is_none())
+                && start.elapsed() < PATIENCE
+            {
+                flow.pause(PAUSE).await;
+            }
+            flow.draw();
+            let reviewed = flow.with_window(|w, cx| {
+                view.update(cx, |v, cx| {
+                    let shown = v.suggestion.as_ref().is_some_and(|s| {
+                        s.remaining == 1
+                            && s.patch.contains("-draft")
+                            && s.patch.contains("+<<<<<<<")
+                    });
+                    v.compare(false, cx);
+                    v.submit(w, cx);
+                    v.review_suggestion(accept, w, cx);
+                    v.submit(w, cx);
+                    let text = v.editor.read(cx).value();
+                    shown
+                        && v.preview.is_none()
+                        && v.suggestion.is_none()
+                        && if accept {
+                            text.contains("<<<<<<< Ours")
+                        } else {
+                            text.as_ref() == "draft\n"
+                        }
+                })
+            });
+            flow.check(
+                if accept {
+                    "editing a Mergiraf suggestion requires another review before staging"
+                } else {
+                    "rejecting a Mergiraf suggestion keeps the current draft"
+                },
+                reviewed
+                    && git(&repo, &["ls-files", "-u"]) == original
+                    && fs::read(repo.join("file")).unwrap() == b"remembered\n",
+                reviewed,
+            );
+        }
+        flow.with(|app, _, _| app.settings.set_tool(&repo, "mergiraf", None).unwrap());
+    }
     flow.with_window(|w, cx| view.update(cx, |v, cx| v.use_recorded(true, w, cx)));
     let start = Instant::now();
     while flow.with_window(|_, cx| view.read(cx).preview.is_none()) && start.elapsed() < PATIENCE {

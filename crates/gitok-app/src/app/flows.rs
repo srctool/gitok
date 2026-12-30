@@ -7286,7 +7286,12 @@ async fn all_changes(flow: &mut Flow<'_>, repos: &Repos) {
         filtered == (1, 2) && alpha == "Keep alpha",
         format_args!("{filtered:?} {alpha}"),
     );
-    flow.with(|app, window, cx| app.filter_changes(None, window, cx));
+    flow.with(|app, window, cx| {
+        // Menghapus filter membuat posisi gulir baru. Di jendela pendek,
+        // baris beta bisa berada di luar daftar yang digambar.
+        app.filter_changes(None, window, cx);
+        app.reveal_overview_file(&b);
+    });
     flow.click_overview(&b, OVERVIEW_TOGGLE).await;
     flow.idle().await;
     if flow.with(|app, _, _| app.navigation.repo() == Some(&b)) {

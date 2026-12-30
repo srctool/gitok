@@ -138,6 +138,8 @@ pub(super) enum Action {
     Protection(String, bool),
     Ignore(Arc<gitok_core::IgnorePlan>),
     RestoreSnapshot(Arc<gitok_core::snapshots::Restore>),
+    CreateTag(Arc<gitok_core::release::Release>),
+    PublishTag(Arc<gitok_core::release::Release>, usize),
     RestoreLocal(Arc<gitok_core::local_history::Restore>),
 }
 
@@ -355,7 +357,8 @@ impl Action {
             Self::DropStash(_) => Kind::DropStash,
             Self::Pull { .. } => Kind::Pull,
             Self::Fetch => Kind::Fetch,
-            Self::Push(_) => Kind::Push,
+            Self::Push(_) | Self::PublishTag(..) => Kind::Push,
+            Self::CreateTag(_) => Kind::Config,
             Self::SmartSync(..) => Kind::SmartSync,
             Self::PullWorktree(_) | Self::AddWorktree { .. } | Self::RemoveWorktree(_) => {
                 Kind::Worktree
@@ -493,6 +496,8 @@ impl Action {
             Self::Sparse(plan) => plan.apply(repo),
             Self::RestoreLocal(plan) => plan.apply(repo),
             Self::RestoreSnapshot(plan) => plan.apply(repo),
+            Self::CreateTag(plan) => plan.create(repo),
+            Self::PublishTag(plan, i) => plan.publish(repo, *i, cancel),
             Self::Ignore(plan) => plan.apply(repo),
             Self::Protection(pattern, enabled) => {
                 gitok_core::set_branch_protection(repo, pattern, *enabled)
@@ -556,6 +561,8 @@ impl Action {
             Self::Sparse(_) => crate::i18n::sparse::UPDATING,
             Self::RestoreLocal(_) => crate::i18n::local_history::PROGRESS,
             Self::RestoreSnapshot(_) => crate::i18n::snapshots::PROGRESS,
+            Self::CreateTag(_) => crate::i18n::release::CREATING,
+            Self::PublishTag(..) => crate::i18n::release::PUBLISHING,
             Self::Ignore(_) => crate::i18n::ignore::PROGRESS,
             Self::Protection(..) => crate::i18n::protection::UPDATING,
             Self::PushChoice(..) => text::UPDATING_PUSH_DESTINATION,
@@ -611,6 +618,8 @@ impl Action {
             Self::Sparse(_) => key::SPARSE,
             Self::RestoreLocal(_) => key::RESTORE_LOCAL,
             Self::RestoreSnapshot(_) => key::RESTORE_SNAPSHOT,
+            Self::CreateTag(_) => key::CREATE_TAG,
+            Self::PublishTag(..) => key::PUBLISH_TAG,
             Self::Ignore(_) => key::IGNORE,
             Self::Protection(..) => key::PROTECTION,
             Self::PushChoice(..) => key::PUSH_CHOICE,
@@ -852,6 +861,10 @@ impl Job {
             (Action::Sparse(_), Outcome::Done) => crate::i18n::sparse::DONE.into(),
             (Action::RestoreLocal(_), Outcome::Done) => crate::i18n::local_history::DONE.into(),
             (Action::RestoreSnapshot(_), Outcome::Done) => crate::i18n::snapshots::DONE.into(),
+            (Action::CreateTag(plan), Outcome::Done) => crate::i18n::release::created(plan.name()),
+            (Action::PublishTag(plan, _), Outcome::Done) => {
+                crate::i18n::release::published(plan.name())
+            }
             (Action::Ignore(_), Outcome::Done) => crate::i18n::ignore::DONE.into(),
             (Action::Protection(..), Outcome::Done) => crate::i18n::protection::UPDATED.into(),
             (Action::PushChoice(_, true), Outcome::Done) => success::SAVED_PUSH_DESTINATION.into(),

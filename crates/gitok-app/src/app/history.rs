@@ -386,6 +386,7 @@ impl Gitok {
         let oid = commit.oid.clone();
         let browse_repo = repo.clone();
         let browse_oid = oid.clone();
+        let tag_oid = oid.clone();
         let blocked = self.refusal_of(&repo, &self.checkout_action(&oid)?);
         let checkout = button("checkout", controls::CHECK_OUT, blocked.is_none(), cx).when(
             blocked.is_none(),
@@ -420,6 +421,13 @@ impl Gitok {
                     checkout,
                     blocked.unwrap_or(review_text::DETACHED_CHECKOUT),
                 ))
+                .child(
+                    button("tag", crate::i18n::release::TITLE, true, cx).on_click(cx.listener(
+                        move |app, _, w, cx| {
+                            app.release(&tag_oid, w, cx);
+                        },
+                    )),
+                )
                 .child(
                     button("history-operation", controls::EDIT_HISTORY, true, cx).on_click(
                         cx.listener(|this, _, window, cx| {

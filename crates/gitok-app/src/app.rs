@@ -56,6 +56,7 @@ mod pull_composer;
 mod push_check;
 mod push_to;
 mod queue;
+mod release;
 mod remotes;
 mod replay;
 mod repo_tabs;

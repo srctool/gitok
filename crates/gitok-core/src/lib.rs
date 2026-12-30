@@ -45,6 +45,7 @@ mod ongoing;
 mod paths;
 mod process;
 mod proposal;
+pub mod release;
 mod remote;
 mod replay;
 mod review;

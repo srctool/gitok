@@ -38,3 +38,5 @@ pub(crate) const IGNORE: &str = "ignore file";
 pub(crate) const PROTECTION: &str = "update branch protection";
 pub(crate) const PUSH_CHOICE: &str = "update push destination";
 pub(crate) const REMOVE_REMOTE: &str = "remove remote";
+pub(crate) const CREATE_TAG: &str = "create tag";
+pub(crate) const PUBLISH_TAG: &str = "publish tag";

@@ -61,6 +61,7 @@ mod local_history;
 mod profiles;
 mod protection;
 mod recovery;
+mod release;
 mod snapshots;
 #[cfg(feature = "visual-tests")]
 mod visual;
@@ -275,6 +276,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_PROFILES").is_some() {
             profiles::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_RELEASE").is_some() {
+            release::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_IGNORE").is_some() {

@@ -6,6 +6,8 @@ pub(crate) fn label(name: &str) -> &str {
     match name {
         key::CLONE => "clone repository",
         key::INIT => "initialize repository",
+        key::CREATE_TAG => "create local tag",
+        key::PUBLISH_TAG => "publish tag",
         key::RESOLVE => "resolve conflict",
         key::STAGE => "stage",
         key::UNSTAGE => "unstage",

@@ -420,6 +420,18 @@ same path, including unstaged edits. **Show file** returns to the committed
 version. Browsing leaves your checkout and index untouched. Previews support
 UTF-8 text up to 512 KiB. Submodules appear as commit pointers.
 
+### Tags and release notes
+
+In **History**, open a commit and choose **Tag & release**. Enter the tag
+and, optionally, a previous tag on the same line of history. **Review tag**
+builds an editable draft from up to 500 commits through the selected commit.
+Use **Copy draft** before leaving the dialog. The draft stays in the dialog.
+
+**Create local tag** keeps HEAD and staging intact. To publish, review the
+same tag again, choose **Review push** for one remote and check its address.
+**Publish tag** can trigger remote workflows, including automatic releases.
+Gitok does not publish the draft or force an existing tag to move.
+
 ### Checking out an older commit
 
 Open a commit and click its short hash to copy the full hash. To copy a

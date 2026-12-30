@@ -17,7 +17,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -27,7 +26,6 @@ env:
   RUSTUP_TOOLCHAIN: 1.101.0
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
-  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 defaults:
   run:
@@ -36,6 +34,9 @@ defaults:
 # Sama dengan CI: runner dan action dikunci, naikkan secara sadar.
 jobs:
   prepare:
+    permissions:
+      contents: read
+      actions: read
     name: Prepare
     if: >-
       (github.ref_type == 'tag' && !github.event.deleted) ||
@@ -49,9 +50,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Check whether this version still needs packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         id: release
         run: |
           if [ "$GITHUB_REF_TYPE" = branch ]; then
@@ -123,12 +127,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
       - name: Install Rust
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Apply tag version
         if: github.ref_type == 'tag'
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
@@ -194,10 +199,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
       - name: Install Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install Inno Setup
         shell: pwsh
         run: |
@@ -253,6 +259,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
       - name: Install Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
@@ -264,7 +271,7 @@ jobs:
           sudo apt-get install --yes build-essential cmake pkg-config \
             libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libfreetype-dev \
             rpm rpm2cpio cpio imagemagick flatpak flatpak-builder desktop-file-utils elfutils
-      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Apply tag version
         if: github.ref_type == 'tag'
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
@@ -320,6 +327,7 @@ jobs:
           merge-multiple: true
       - name: Publish the GitHub release packages
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.prepare.outputs.sha }}
@@ -358,11 +366,14 @@ jobs:
       contents: write
       pull-requests: write
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
       - name: Open version pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="$GITHUB_REF_NAME"
           branch="release/version-$tag"

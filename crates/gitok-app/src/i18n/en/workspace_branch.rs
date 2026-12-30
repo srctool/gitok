@@ -13,3 +13,20 @@ pub(crate) const MOVED: &str = "Repository no longer in this workspace.";
 pub(crate) fn source(head: &str, count: usize) -> String {
     format!("{head} · local changes {count}")
 }
+
+pub(crate) const SETS: &str = "Branch sets";
+pub(crate) const TASK: &str = "Task name";
+pub(crate) const SAVE: &str = "Save current branches";
+pub(crate) const SAVED: &str = "Saved. Select a task to review its branches.";
+pub(crate) const REVIEW_SETS: &str =
+    "Select a saved task to review. Only Activate switches branches.";
+pub(crate) const SELECT: &str = "Select repositories to save their current branches.";
+pub(crate) const INVALID: &str =
+    "Enter a task name and select repositories with existing local branches.";
+pub(crate) const DUPLICATE: &str = "This task name is already in use.";
+pub(crate) const ACTIVATE: &str = "Activate";
+pub(crate) const PARTIAL: &str = "Activate ready repositories";
+pub(crate) const REMOVE: &str = "Remove";
+pub(crate) const CONFIRM: &str = "Confirm removal";
+pub(crate) const BACK: &str = "Back to branch sets";
+pub(crate) const STALE: &str = "The current branch changed. Reopen Workspace branches to refresh.";

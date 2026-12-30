@@ -2,6 +2,7 @@
 
 use crate::i18n::settings as messages;
 use std::{
+    collections::BTreeMap,
     io,
     path::{Path, PathBuf},
     time::Duration,
@@ -18,6 +19,8 @@ mod templates;
 pub(crate) use templates::{CommitFormat, CommitTemplates, TemplateId};
 
 const FILE: &str = "settings.json";
+
+pub(crate) type BranchSet = BTreeMap<PathBuf, String>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -192,6 +195,7 @@ impl MessageStyle {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Content {
+    branch_sets: BTreeMap<String, BTreeMap<String, BranchSet>>,
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
     github_cli: Option<PathBuf>,
@@ -392,6 +396,47 @@ impl Settings {
             ..self.content.clone()
         })
     }
+    pub(crate) fn branch_sets(&self, scope: &str) -> Option<&BTreeMap<String, BranchSet>> {
+        self.content.branch_sets.get(scope)
+    }
+
+    pub(crate) fn save_branch_set(
+        &mut self,
+        scope: &str,
+        name: &str,
+        branches: BranchSet,
+    ) -> Result<(), String> {
+        use crate::i18n::workspace_branch as text;
+        let name = name.trim();
+        if name.is_empty()
+            || name.chars().any(char::is_control)
+            || branches.is_empty()
+            || branches
+                .iter()
+                .any(|(path, branch)| !path.is_absolute() || branch.is_empty())
+        {
+            return Err(text::INVALID.into());
+        }
+        let mut next = self.content.clone();
+        let sets = next.branch_sets.entry(scope.to_owned()).or_default();
+        if sets.contains_key(name) {
+            return Err(text::DUPLICATE.into());
+        }
+        sets.insert(name.to_owned(), branches);
+        self.save(next)
+    }
+
+    pub(crate) fn remove_branch_set(&mut self, scope: &str, name: &str) -> Result<(), String> {
+        let mut next = self.content.clone();
+        if let Some(sets) = next.branch_sets.get_mut(scope) {
+            sets.remove(name);
+            if sets.is_empty() {
+                next.branch_sets.remove(scope);
+            }
+        }
+        self.save(next)
+    }
+
     pub(crate) fn expected_identity(&self, scope: &str) -> Option<&str> {
         self.content
             .expected_identities
@@ -743,6 +788,44 @@ mod tests {
         assert_eq!(load().pull_draft("base...two"), Default::default());
         load().save_pull_draft("base...one", None).unwrap();
         assert_eq!(load().pull_draft("base...one"), Default::default());
+    }
+
+    #[test]
+    fn branch_sets_are_scoped_and_never_overwrite_a_saved_task() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let read = || load(folder.path()).0;
+        let a = folder.path().join("frontend");
+        let b = folder.path().join("backend");
+        let branches = BranchSet::from([(a.clone(), "feat/login".into()), (b, "main".into())]);
+        let mut settings = read();
+        for name in ["", "   ", "a\nb"] {
+            assert!(
+                settings
+                    .save_branch_set("work", name, branches.clone())
+                    .is_err()
+            );
+        }
+        assert!(
+            settings
+                .save_branch_set("work", "Login", BranchSet::new())
+                .is_err()
+        );
+        settings
+            .save_branch_set("work", " Login ", branches.clone())
+            .unwrap();
+        assert!(
+            settings
+                .save_branch_set("work", "Login", BranchSet::from([(a, "other".into())]))
+                .is_err()
+        );
+        assert_eq!(read().branch_sets("work").unwrap()["Login"], branches);
+        assert!(read().branch_sets("home").is_none());
+        settings
+            .save_branch_set("home", "Login", branches.clone())
+            .unwrap();
+        settings.remove_branch_set("work", "Login").unwrap();
+        assert!(read().branch_sets("work").is_none());
+        assert_eq!(read().branch_sets("home").unwrap()["Login"], branches);
     }
 
     #[test]

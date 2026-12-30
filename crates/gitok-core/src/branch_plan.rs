@@ -12,6 +12,7 @@ pub enum BranchIntent {
 #[derive(Clone, Debug)]
 pub struct BranchPlan {
     repo: PathBuf,
+    worktree: std::sync::Arc<crate::WorktreeGuard>,
     name: String,
     intent: BranchIntent,
     status: RepoStatus,
@@ -25,6 +26,9 @@ impl BranchPlan {
                 "Repository root changed. Refresh the workspace.".into(),
             ));
         }
+        let worktree = crate::WorktreeGuard::capture(repo).ok_or_else(|| {
+            GitError::Failed("Cannot verify the worktree. Refresh the workspace.".into())
+        })?;
         let status = RepoStatus::read_at_root(repo)?;
         if status.lock.is_some() || status.ongoing.is_some() || !status.conflicts.is_empty() {
             return Err(GitError::Failed(
@@ -66,6 +70,7 @@ impl BranchPlan {
         };
         Ok(Self {
             repo: repo.to_owned(),
+            worktree: worktree.into(),
             name: name.to_owned(),
             intent,
             status,
@@ -90,6 +95,11 @@ impl BranchPlan {
     }
 
     pub fn run(&self) -> Result<(), GitError> {
+        if !self.worktree.same_directories(&self.repo) {
+            return Err(GitError::Failed(
+                "The repository moved or was replaced. Review the workspace again.".into(),
+            ));
+        }
         let fresh = Self::review(&self.repo, &self.name, self.intent)?;
         if self.status != fresh.status
             || self.target.as_ref().map(|(_, id)| id) != fresh.target.as_ref().map(|(_, id)| id)

@@ -496,3 +496,35 @@ fn workspace_switch_blocks_busy_and_overwriting_destinations() {
     assert!(BranchPlan::review(repo, "missing", Switch).is_err());
     assert_eq!(git(repo, &["branch", "--show-current"]), "main");
 }
+
+#[test]
+fn workspace_activation_rechecks_ignored_files_and_repository_identity() {
+    use gitok_core::{BranchIntent::Switch, BranchPlan};
+    let dir = repository(&[(".gitignore", b"private.txt\n")]);
+    let root = gitok_core::repository_root(dir.path()).unwrap();
+    let repo = root.as_path();
+    git(repo, &["switch", "-c", "task"]);
+    write(repo, "private.txt", "from task");
+    git(repo, &["add", "-f", "private.txt"]);
+    git(repo, &["commit", "-m", "Track file"]);
+    git(repo, &["switch", "main"]);
+    let plan = BranchPlan::review(repo, "task", Switch).unwrap();
+    write(repo, "private.txt", "private");
+    assert!(plan.run().is_err());
+    assert!(BranchPlan::review(repo, "task", Switch).is_err());
+    assert_eq!(std::fs::read(repo.join("private.txt")).unwrap(), b"private");
+    git(repo, &["branch", "alternative"]);
+    let plan = BranchPlan::review(repo, "alternative", Switch).unwrap();
+    let old = repo.join(".git");
+    let saved = repo.join("previous");
+    std::fs::rename(&old, &saved).unwrap();
+    std::fs::create_dir(&old).unwrap();
+    for entry in std::fs::read_dir(saved).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::rename(entry.path(), old.join(entry.file_name())).unwrap();
+    }
+    std::fs::remove_dir(repo.join("previous")).unwrap();
+    assert!(plan.run().unwrap_err().to_string().contains("replaced"));
+    assert_eq!(git(repo, &["branch", "--show-current"]), "main");
+    assert!(BranchPlan::review(repo, "alternative", Switch).is_ok());
+}

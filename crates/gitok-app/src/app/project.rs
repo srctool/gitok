@@ -166,6 +166,13 @@ impl Gitok {
         self.reload(window, cx);
     }
 
+    pub(super) fn settings_scope(&self) -> Option<String> {
+        if let Some(saved) = &self.project.saved {
+            return Some(format!("workspace:{}", saved.name));
+        }
+        Some(format!("project:{}", self.project.root()?.to_str()?))
+    }
+
     /// Muat ulang atas permintaan pengguna; pesan galat lama ikut dibersihkan.
     /// [`Self::refresh`] otomatis membiarkannya supaya sempat dibaca.
     pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {

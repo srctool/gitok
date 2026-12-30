@@ -48,6 +48,7 @@ use crate::{
     settings::{AUTO_FETCH, Appearance, FontSize, Panel, Pull, Scheme, Settings},
 };
 
+mod branch_sets;
 mod end_to_end;
 #[cfg(feature = "frame-metrics")]
 mod frames;
@@ -5743,7 +5744,7 @@ async fn identity_warning(flow: &mut Flow<'_>, repos: &Repos) {
     let status = flow.status(repo);
     let config = git(repo, &["config", "--local", "--list"]);
     let result = flow.with(|app, _, _| {
-        let key = app.identity_scope().unwrap();
+        let key = app.settings_scope().unwrap();
         let current = status.identity.as_deref().unwrap().clone();
         app.settings
             .set_expected_identity(key.clone(), Some(current))
@@ -8795,6 +8796,7 @@ async fn workspace_branches(flow: &mut Flow<'_>, repos: &Repos) {
         );
     }
     flow.with_window(|w, cx| w.close_dialog(cx));
+    branch_sets::activate(flow, repos, a, b).await;
     flow.open_project(&repos.root).await;
 }
 

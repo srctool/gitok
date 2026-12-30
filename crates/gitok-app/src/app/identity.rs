@@ -14,19 +14,12 @@ use gpui_kit::{
 };
 
 impl Gitok {
-    pub(super) fn identity_scope(&self) -> Option<String> {
-        if let Some(saved) = &self.project.saved {
-            return Some(format!("workspace:{}", saved.name));
-        }
-        Some(format!("project:{}", self.project.root()?.to_str()?))
-    }
-
     pub(super) fn identity_warning(&self, status: &RepoStatus) -> Option<String> {
         self.identity_difference(status.identity.as_deref().map(String::as_str))
     }
 
     pub(super) fn identity_difference(&self, active: Option<&str>) -> Option<String> {
-        let scope = self.identity_scope()?;
+        let scope = self.settings_scope()?;
         let expected = self.settings.expected_identity(&scope)?;
         (Some(expected) != active).then(|| operations_text::identity_mismatch(expected, active))
     }
@@ -36,7 +29,7 @@ impl Gitok {
         status: &RepoStatus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let scope = self.identity_scope();
+        let scope = self.settings_scope();
         let expected = scope
             .as_deref()
             .and_then(|s| self.settings.expected_identity(s));
@@ -78,7 +71,7 @@ impl Gitok {
                 button("expected-identity", action, enabled, cx).when(enabled, |b| {
                     b.on_click(cx.listener(move |app, _, _, cx| {
                         let Some(key) = scope.clone() else { return };
-                        if app.identity_scope().as_ref() != Some(&key) {
+                        if app.settings_scope().as_ref() != Some(&key) {
                             return;
                         }
                         let next = if saved { None } else { current.clone() };

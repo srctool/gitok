@@ -492,6 +492,22 @@ folder. Use **Add repositories…** for independent repositories nested inside
 another repository. Submodules open with their parents and appear only once.
 Gitok flags missing repositories and keeps the others open.
 
+### Saving a task across repositories
+
+In **Branches → Workspace branches → Branch sets**, enter a task name,
+select repositories and choose **Save current branches**. For example, a
+login task can use \`feat/login\` in the frontend and \`main\` in the backend.
+Select repositories with existing local branches. Gitok stores the names
+and paths in local settings for this project or named workspace.
+
+Select a task to compare each current branch with its destination. Opening
+a saved session or reviewing a task leaves branches unchanged. Choose
+**Activate** to switch, or **Activate ready repositories** to skip blocked
+repositories. Resolve missing branches or local conflicts, then choose
+**Review unfinished** to retry only those repositories. Gitok never creates
+a missing branch during activation. Removing a task leaves Git branches
+intact. Renaming a workspace changes which saved tasks are visible.
+
 ### Organizing the sidebar
 
 The number next to a repository counts changed paths. A partially staged

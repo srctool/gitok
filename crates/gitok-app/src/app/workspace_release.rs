@@ -2,6 +2,7 @@ use super::{
     Gitok,
     operations::typed,
     queue::{Action, Job, Outcome},
+    release::Draft,
 };
 use crate::{
     components::{button, primary_button},
@@ -9,9 +10,8 @@ use crate::{
 };
 use gitok_core::{GitError, RemoteEntry, release::Release};
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity,
-    Window,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
     component::{
         WindowExt as _, h_flex,
         input::{Input, InputState},
@@ -85,6 +85,7 @@ struct Row {
     version: Entity<InputState>,
     previous: Entity<InputState>,
     plan: Option<Result<Arc<Release>, String>>,
+    draft: Option<Entity<Draft>>,
     remote: Option<usize>,
 }
 pub(super) struct Panel {
@@ -119,6 +120,7 @@ impl Gitok {
                         version,
                         previous,
                         plan: None,
+                        draft: None,
                         remote: None,
                     }
                 })
@@ -144,7 +146,7 @@ impl Gitok {
 }
 
 impl Panel {
-    pub(super) fn review(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn review(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.reading.is_some() {
             return;
         }
@@ -164,7 +166,7 @@ impl Panel {
             return;
         }
         self.reviewed = true;
-        self.reading = Some(cx.spawn(async move |this, cx| {
+        self.reading = Some(cx.spawn_in(w, async move |this, cx| {
             for (i, path, version, base) in selected {
                 let plan = cx
                     .background_spawn(async move {
@@ -174,8 +176,20 @@ impl Panel {
                     })
                     .await;
                 if this
-                    .update(cx, |p, cx| {
-                        p.rows[i].plan = Some(plan);
+                    .update_in(cx, |p, w, cx| {
+                        let row = &mut p.rows[i];
+                        if let Ok(plan) = &plan {
+                            Draft::bind(
+                                &mut row.draft,
+                                &p.owner,
+                                &p.session,
+                                &row.path,
+                                plan.clone(),
+                                w,
+                                cx,
+                            );
+                        }
+                        row.plan = Some(plan);
                         cx.notify();
                     })
                     .is_err()
@@ -248,7 +262,7 @@ impl Panel {
                     .update(cx, |field, cx| field.set_value("v2", w, cx));
             }
         }
-        self.review(cx);
+        self.review(w, cx);
     }
     #[cfg(not(feature = "production"))]
     pub(super) fn state(&self, path: &Path) -> Option<(usize, bool, bool)> {
@@ -258,6 +272,10 @@ impl Panel {
         let i = self.rows.iter().position(|r| r.path == path)?;
         let item = self.rows[i].plan.as_ref()?;
         Some((i, item.is_ok(), item.as_ref().is_ok_and(|p| p.exists())))
+    }
+    #[cfg(not(feature = "production"))]
+    pub(super) fn draft(&self, i: usize) -> Entity<Draft> {
+        self.rows[i].draft.clone().unwrap()
     }
     #[cfg(not(feature = "production"))]
     pub(super) fn published(&self, i: usize, cx: &gpui_kit::App) -> bool {
@@ -321,23 +339,7 @@ impl Render for Panel {
                     &plan.commit().oid,
                     plan.pointer_count().unwrap_or_default(),
                 ))
-                .child(
-                    div()
-                        .id(("changelog", i))
-                        .max_h(w.viewport_size().height * 0.18)
-                        .overflow_y_scroll()
-                        .child(plan.notes().to_string()),
-                );
-            let copy = plan.clone();
-            row = row.child(
-                button(("copy", i), text::NOTES, true, cx).on_click(cx.listener(
-                    move |p, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy.notes().to_owned()));
-                        p.note = Some(release::COPIED.into());
-                        cx.notify();
-                    },
-                )),
-            );
+                .children(r.draft.clone());
             let kind = if plan.exists() {
                 super::queue::Kind::Push
             } else {
@@ -413,7 +415,7 @@ impl Render for Panel {
         body.child(list).child(
             buttons.child(
                 primary_button("review", text::REVIEW, true, cx)
-                    .on_click(cx.listener(|p, _, _, cx| p.review(cx))),
+                    .on_click(cx.listener(|p, _, w, cx| p.review(w, cx))),
             ),
         )
     }

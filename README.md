@@ -438,7 +438,18 @@ UTF-8 text up to 512 KiB. Submodules appear as commit pointers.
 In **History**, open a commit and choose **Tag & release**. Enter the tag
 and, optionally, a previous tag on the same line of history. **Review tag**
 builds an editable draft from up to 500 commits through the selected commit.
-Use **Copy draft** before leaving the dialog. The draft stays in the dialog.
+Use **Copy draft** or **Save as…** before closing or changing the range.
+Choose a new Markdown file. Gitok leaves existing files untouched.
+
+For optional grouping by Conventional Commits, open **Settings → Git Tools
+→ Manage tools**, select **git-cliff**, check or install it, then enable
+it for the repository. In either release dialog, choose **Draft with
+git-cliff**. Compare the preview with your edits before choosing
+**Replace draft** or **Keep my draft**. Gitok uses its own configuration,
+requests [offline processing without external commands](https://git-cliff.org/docs/usage/args/)
+and checks that the result covers exactly the reviewed commits. Plain
+subjects appear under **Other changes**. If generation fails, you can
+continue editing the original draft.
 
 **Create local tag** keeps HEAD and staging intact. To publish, review the
 same tag again, choose **Review push** for one remote and check its address.
@@ -446,7 +457,8 @@ same tag again, choose **Review push** for one remote and check its address.
 Gitok does not publish the draft or force an existing tag to move.
 
 Open **Workspace release manager** from the command palette to prepare tags
-for each repository’s HEAD and copy individual changelogs. Leave a version
+for each repository’s HEAD and edit each changelog separately. Reviewing
+the same range after creating a tag keeps your edits. Leave a version
 blank to skip that repository. Gitok compares committed submodule pointers
 with the index and nested checkouts. Create each local tag separately, then
 review again to publish. Results stay in this window. After confirmation,

@@ -123,3 +123,38 @@ fn workspace_checks_committed_staged_and_local_pointers_again_before_tagging() {
     fresh.create(&repo).unwrap();
     assert!(Release::workspace(&repo, "v1", "").unwrap().exists());
 }
+
+#[test]
+fn cliff_draft_pins_range_ignores_repo_config_and_never_creates_a_tag() {
+    use gitok_core::git_tools::Tool;
+    let temp = repository(&[("file", b"initial")]);
+    let repo = temp.path();
+    git(repo, &["tag", "-a", "v1", "-m", "first"]);
+    git(
+        repo,
+        &["commit", "--allow-empty", "-m", "feat(api): included"],
+    );
+    git(repo, &["tag", "v1.5"]);
+    git(repo, &["commit", "--allow-empty", "-m", "Plain subject"]);
+    git(repo, &["commit", "--allow-empty", "-m", "fix: next change"]);
+    let oid = git(repo, &["rev-parse", "HEAD"]);
+    git(repo, &["commit", "--allow-empty", "-m", "feat: outside"]);
+    write(repo, "cliff.toml", "not valid TOML");
+    let draft = Release::review(repo, &oid, "v2", "v1").unwrap();
+    assert!(draft.cliff_draft(&repo.join("git-cliff")).is_err());
+    let Some(installed) = Tool::Cliff.check(repo).unwrap() else {
+        eprintln!("skipped  git-cliff unavailable");
+        return;
+    };
+    let md = draft.cliff_draft(&installed.path).unwrap();
+    assert!(
+        md.contains("### Features") && md.contains("**api**: included"),
+        "{md}"
+    );
+    assert!(md.contains("### Other changes") && md.contains("Plain subject"));
+    assert!(md.contains("### Fixes") && md.contains("next change"));
+    assert!(!md.contains("outside") && !md.contains("initial"));
+    assert!(git(repo, &["tag", "-l", "v2"]).is_empty());
+    git(repo, &["tag", "-f", "v1", "HEAD"]);
+    assert!(draft.cliff_draft(&installed.path).is_err());
+}

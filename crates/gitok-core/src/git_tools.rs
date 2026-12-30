@@ -123,6 +123,8 @@ pub(crate) fn run(
     Ok(ran.output)
 }
 
+pub(crate) mod cliff;
+pub const CLIFF: &str = "git-cliff";
 pub mod sizer;
 pub const SIZER: &str = "git-sizer";
 pub const LFS: &str = "git-lfs";
@@ -132,6 +134,7 @@ pub enum Tool {
     Actionlint,
     Lfs,
     Sizer,
+    Cliff,
 }
 
 impl Tool {
@@ -140,12 +143,14 @@ impl Tool {
             Self::Actionlint => ACTIONLINT,
             Self::Lfs => LFS,
             Self::Sizer => SIZER,
+            Self::Cliff => CLIFF,
         }
     }
     pub fn manual(self) -> &'static str {
         match self {
             Self::Actionlint => MANUAL,
             Self::Lfs => "https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md",
+            Self::Cliff => "https://git-cliff.org/docs/installation/",
             Self::Sizer => "https://github.com/github/git-sizer#getting-started",
         }
     }
@@ -156,7 +161,7 @@ impl Tool {
         let flag = match self {
             Self::Actionlint => "-version",
             Self::Lfs => "version",
-            Self::Sizer => "--version",
+            Self::Sizer | Self::Cliff => "--version",
         };
         let result = run(&path, &[flag], &[], 8)?;
         let version = String::from_utf8_lossy(&result.stdout)
@@ -228,6 +233,17 @@ impl Tool {
             Self::Actionlint => INSTALL,
             Self::Lfs => LFS_INSTALL,
             Self::Sizer => SIZER_INSTALL,
+            #[cfg(target_os = "macos")]
+            Self::Cliff => &["brew", "install", "git-cliff"],
+            #[cfg(not(target_os = "macos"))]
+            Self::Cliff => &[
+                "cargo",
+                "install",
+                "git-cliff",
+                "--locked",
+                "--version",
+                "2.14.2",
+            ],
         }
     }
     pub fn installer(self) -> String {

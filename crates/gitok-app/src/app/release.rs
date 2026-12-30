@@ -1,18 +1,19 @@
+mod draft;
 use super::{Gitok, operations::typed, queue::Action};
 use crate::{
     components::{button, primary_button},
     i18n::{controls, release as text},
 };
+pub(super) use draft::Draft;
 use gitok_core::release::Release;
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity,
-    Window,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
     component::{
         WindowExt as _,
         dialog::DialogId,
         h_flex,
-        input::{Input, InputState, Textarea, TextareaState},
+        input::{Input, InputState},
         v_flex,
     },
     div,
@@ -27,7 +28,7 @@ pub(super) struct Panel {
     id: Option<DialogId>,
     name: Entity<InputState>,
     base: Entity<InputState>,
-    notes: Entity<TextareaState>,
+    draft: Option<Entity<Draft>>,
     plan: Option<Arc<Release>>,
     remote: Option<usize>,
     load: Option<Task<()>>,
@@ -50,7 +51,6 @@ impl Gitok {
             let [name, base] = [text::NAME, text::BASE]
                 .map(|hint| cx.new(|cx| InputState::new(w, cx).placeholder(hint)));
             cx.observe(&name, |_, _, cx| cx.notify()).detach();
-            let notes = cx.new(|cx| TextareaState::new(w, cx).auto_grow(3, 7));
             Panel {
                 owner,
                 id: None,
@@ -59,7 +59,7 @@ impl Gitok {
                 session: self.project.session.clone(),
                 name,
                 base,
-                notes,
+                draft: None,
                 plan: None,
                 remote: None,
                 load: None,
@@ -101,10 +101,17 @@ impl Panel {
                 p.load = None;
                 match result {
                     Ok(plan) => {
-                        p.notes.update(cx, |input, cx| {
-                            input.set_value(plan.notes().to_owned(), w, cx)
-                        });
-                        p.plan = Some(Arc::new(plan));
+                        let plan = Arc::new(plan);
+                        Draft::bind(
+                            &mut p.draft,
+                            &p.owner,
+                            &p.session,
+                            &p.repo,
+                            plan.clone(),
+                            w,
+                            cx,
+                        );
+                        p.plan = Some(plan);
                     }
                     Err(e) => p.message = Some(e.to_string()),
                 }
@@ -153,9 +160,13 @@ impl Panel {
     }
     #[cfg(not(feature = "production"))]
     pub(super) fn ready(&self, cx: &gpui_kit::App) -> Option<bool> {
-        self.load
-            .is_none()
-            .then(|| self.plan.is_some() && self.notes.read(cx).value().contains("Edit feature"))
+        self.load.is_none().then(|| {
+            self.plan.is_some()
+                && self
+                    .draft
+                    .as_ref()
+                    .is_some_and(|d| d.read(cx).value(cx).contains("Edit feature"))
+        })
     }
 }
 
@@ -188,7 +199,7 @@ impl Render for Panel {
         body = body
             .child(text::range(plan))
             .child(text::NOTE)
-            .child(Textarea::new(&self.notes).aria_label(text::NOTE));
+            .children(self.draft.clone());
         let mut buttons = h_flex()
             .gap_2()
             .child(
@@ -197,15 +208,6 @@ impl Render for Panel {
                         p.plan = None;
                     }
                     p.message = None;
-                    cx.notify();
-                })),
-            )
-            .child(
-                button("copy", text::COPY, true, cx).on_click(cx.listener(|p, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(
-                        p.notes.read(cx).value().to_string(),
-                    ));
-                    p.message = Some(text::COPIED.into());
                     cx.notify();
                 })),
             );

@@ -161,8 +161,8 @@ impl Render for Tools {
                 Some(Ok(tools)) => format!("{} · {}", text::TEAM, tools.join(", ")),
             })
             .child({
-                let mut tabs = h_flex().gap_2();
-                for tool in [Tool::Actionlint, Tool::Lfs, Tool::Sizer] {
+                let mut tabs = h_flex().flex_wrap().gap_2();
+                for tool in [Tool::Actionlint, Tool::Lfs, Tool::Sizer, Tool::Cliff] {
                     tabs = tabs.child(
                         choice_with_id(tool.name(), tool.name(), tool == self.tool, cx)
                             .on_click(cx.listener(move |v, _, _, cx| v.select(tool, cx))),
@@ -174,6 +174,7 @@ impl Render for Tools {
                 Tool::Actionlint => text::ACTIONLINT,
                 Tool::Lfs => text::LFS,
                 Tool::Sizer => text::SIZER,
+                Tool::Cliff => text::CLIFF,
             })
             .child(match enabled {
                 Some(path) => format!("{} · {}", text::ENABLED, path.display()),

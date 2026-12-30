@@ -60,6 +60,8 @@ pub struct Release {
     base: Option<(String, String)>,
     object: Option<String>,
     notes: String,
+    range: String,
+    commits: Vec<String>,
     destinations: Vec<RemoteEntry>,
     pointers: Option<usize>,
 }
@@ -103,7 +105,7 @@ impl Release {
             ));
         }
         let mut notes = format!("## {name}\n\n");
-        for item in commits {
+        for item in &commits {
             notes.push_str(&format!("- {} ({})\n", item.subject, item.short_oid()));
         }
         let destinations = if object.is_some() {
@@ -119,6 +121,8 @@ impl Release {
             base,
             object,
             notes,
+            range,
+            commits: commits.into_iter().map(|c| c.oid).collect(),
             destinations,
             pointers: None,
         })
@@ -148,6 +152,22 @@ impl Release {
     }
     pub fn notes(&self) -> &str {
         &self.notes
+    }
+    /// Only the reviewed commit set may contribute to the optional draft.
+    pub fn cliff_draft(&self, approved: &Path) -> Result<String, GitError> {
+        self.verify(&self.root)?;
+        let body =
+            crate::git_tools::cliff::generate(&self.root, approved, &self.range, &self.commits)
+                .map_err(failure)?;
+        self.verify(&self.root)?;
+        Ok(format!("## {}\n\n{body}", self.name))
+    }
+    pub fn same_draft(&self, other: &Self) -> bool {
+        self.root == other.root
+            && self.name == other.name
+            && self.range == other.range
+            && self.previous() == other.previous()
+            && self.commits == other.commits
     }
     pub fn tag_object(&self) -> Option<&str> {
         self.object.as_deref()

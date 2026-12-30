@@ -45,7 +45,6 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
     })
     .await;
     flow.click_lines().await;
-    flow.pause(Duration::from_millis(350)).await;
     flow.stage_first_and_third();
     flow.pause(PAUSE).await;
     flow.idle().await;

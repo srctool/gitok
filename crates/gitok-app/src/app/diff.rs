@@ -151,6 +151,17 @@ pub(super) struct Part {
     pub(super) is_busy: bool,
 }
 
+impl Part {
+    fn last_line(&self) -> (DiffSide, usize) {
+        let (side, span) = if self.hunk.ends_with_deletion() {
+            (DiffSide::Original, self.hunk.old)
+        } else {
+            (DiffSide::Modified, self.hunk.new)
+        };
+        (side, span.start + span.count - 1)
+    }
+}
+
 fn parse(patch: &Result<Patch, GitError>) -> Result<Vec<DiffFile>, String> {
     match patch {
         Ok(Patch::Patch(patch)) => {
@@ -166,6 +177,19 @@ fn parse(patch: &Result<Patch, GitError>) -> Result<Vec<DiffFile>, String> {
 }
 
 impl OpenedFile {
+    #[cfg(not(feature = "production"))]
+    pub(super) fn reveal_first_part(&self, cx: &mut Context<Gitok>) {
+        let Some(part) = self.parts.first() else {
+            return;
+        };
+        self.view.update(cx, |view, cx| {
+            if let Some(file) = view.files().first() {
+                let (side, line) = part.last_line();
+                view.scroll_to_line(DiffLinePosition::new(file.path().clone(), side, line), cx);
+            }
+        });
+    }
+
     pub(super) fn reading_position(&self, cx: &App) -> Option<DiffLinePosition> {
         let view = self.view.read(cx);
         view.top_visible_line(self.steady)
@@ -661,13 +685,8 @@ impl Gitok {
         let files = opened.view.read(cx).files();
         let path = files.first().map(|file| file.path().clone());
         let bars = opened.parts.iter().enumerate().filter_map(|(ix, part)| {
-            let hunk = &part.hunk;
-            let (side, span) = if hunk.ends_with_deletion() {
-                (DiffSide::Original, hunk.old)
-            } else {
-                (DiffSide::Modified, hunk.new)
-            };
-            let line = DiffLinePosition::new(path.clone()?, side, span.start + span.count - 1);
+            let (side, last) = part.last_line();
+            let line = DiffLinePosition::new(path.clone()?, side, last);
             Some(DiffAnnotation::line(ix, line))
         });
         let toggle = match opened.source {

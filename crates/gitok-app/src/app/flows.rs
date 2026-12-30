@@ -953,7 +953,6 @@ async fn select_lines(flow: &mut Flow<'_>, repos: &Repos) {
         })
         .await;
         flow.click_lines().await;
-        flow.pause(Duration::from_millis(350)).await;
         if area == Area::Unstaged {
             flow.stage_first_and_third();
         } else {
@@ -995,7 +994,6 @@ async fn select_lines(flow: &mut Flow<'_>, repos: &Repos) {
     })
     .await;
     flow.click_lines().await;
-    flow.pause(Duration::from_millis(350)).await;
     flow.click_control(FIRST_LINE);
     flow.click_control(STASH_LINES);
     flow.pause(PAUSE).await;
@@ -8192,17 +8190,38 @@ impl Flow<'_> {
         CENTERS.with(|c| c.borrow_mut().take().unwrap()[index])
     }
 
-    /// Data hunk dapat tersedia satu frame sebelum tombolnya ikut digambar.
+    // Prepaint dapat mengukur tombol di luar area diff yang terlihat.
+    // Tampilkan akhir hunk dan tunggu dialog siap sebelum mengirim input.
     async fn click_lines(&mut self) {
+        self.with(|app, _, cx| {
+            app.navigation
+                .tab()
+                .file
+                .as_ref()
+                .unwrap()
+                .reveal_first_part(cx);
+        });
         let started = Instant::now();
+        let mut previous = None;
         loop {
-            if let Some((x, y)) = self.control_center(OPEN_LINES) {
+            let open = self.with_window(|window, cx| window.has_active_dialog(cx));
+            let center = self.control_center(if open { FIRST_LINE } else { OPEN_LINES });
+            if let Some((x, y)) = center
+                && previous == Some((open, x, y))
+            {
+                if open {
+                    return;
+                }
                 self.left_click(x, y);
                 self.draw();
-                return;
+                previous = None;
+            } else {
+                previous = center.map(|(x, y)| (open, x, y));
             }
             if started.elapsed() > PATIENCE {
-                check::fail("Lines button did not appear in the diff");
+                check::fail(format_args!(
+                    "Lines dialog not ready: open={open}, center={center:?}"
+                ));
             }
             self.pause(PAUSE).await;
         }

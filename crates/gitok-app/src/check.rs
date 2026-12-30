@@ -34,7 +34,15 @@ impl Check {
         let timeout = Duration::from_secs(match self {
             Self::Window => 60,
             #[cfg(not(feature = "production"))]
-            Self::Flows => 5 * 60,
+            // Di Windows rangkaian GUI lengkap bisa melewati lima menit
+            // saat membuat repo sementara dan menjalankan proses Git.
+            Self::Flows => {
+                if cfg!(windows) {
+                    10 * 60
+                } else {
+                    5 * 60
+                }
+            }
         });
         thread::spawn(move || {
             thread::sleep(timeout);

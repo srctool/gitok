@@ -410,4 +410,14 @@ jobs:
           else
             git push origin "HEAD:refs/heads/$branch"
           fi
-          gh pr create --base main --head "$branch" --title "Sync workspace version to $tag" --body "Match Cargo.toml and Cargo.lock to the published release $tag."
+          if result=$(gh pr create --base main --head "$branch" --title "Sync workspace version to $tag" --body "Match Cargo.toml and Cargo.lock to the published release $tag." 2>&1); then
+            echo "$result"
+          elif [[ "$result" == *"GitHub Actions is not permitted to create or approve pull requests"* ]]; then
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"
+            echo "::warning::Repository policy requires a manual version PR. Open $url"
+            echo "### Manual version PR required" >> "$GITHUB_STEP_SUMMARY"
+            echo "[Review $branch and open the PR]($url) to sync Cargo.toml and Cargo.lock with $tag." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Failed to open version pull request for $branch." >&2
+            exit 1
+          fi

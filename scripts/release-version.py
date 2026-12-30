@@ -1,19 +1,21 @@
 """Samakan versi kedua crate dengan tag tanpa memperbarui dependensi."""
 
+import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 
-def apply(tag):
+def validate(tag):
     number = r"(?:0|[1-9][0-9]*)"
     if not re.fullmatch(rf"v{number}\.{number}\.{number}", tag):
         raise SystemExit("Expected a tag like v1.2.3")
-    version = tag[1:]
-    manifest = Path("Cargo.toml")
-    lock = Path("Cargo.lock")
-    text = manifest.read_bytes().decode()
-    packages = lock.read_bytes().decode()
+    return tag[1:]
+
+
+def updated(tag, text, packages):
+    version = validate(tag)
     pattern = r'(?m)(^\[workspace\.package\]\r?\nversion = ")([^"]+)(")'
     match = re.search(pattern, text)
     if not match:
@@ -26,9 +28,77 @@ def apply(tag):
         packages, count = re.subn(entry, rf'\g<1>{version}\2', packages)
         if count != 1:
             raise SystemExit(f"Unexpected lock entry for {name}")
-    manifest.write_bytes((text[:match.start(2)] + version + text[match.end(2):]).encode())
+    return text[:match.start(2)] + version + text[match.end(2):], packages
+
+
+def apply(tag):
+    manifest = Path("Cargo.toml")
+    lock = Path("Cargo.lock")
+    text, packages = updated(tag, manifest.read_bytes().decode(), lock.read_bytes().decode())
+    manifest.write_bytes(text.encode())
     lock.write_bytes(packages.encode())
 
 
+REPO = "srctool/gitok"
+SIGNING = {"APPLE_ID", "APPLE_ID_PASSWORD", "APPLE_TEAM_ID",
+           "DEV_ID_CERTIFICATE", "DEV_ID_CERTIFICATE_PASSWORD"}
+
+
+def output(*args):
+    try:
+        return subprocess.check_output(args, stderr=subprocess.PIPE, timeout=30).decode()
+    except (OSError, subprocess.SubprocessError) as exc:
+        command = " ".join(args)
+        raise SystemExit(f"Cannot run {command}. Check access and try again.") from exc
+
+
+def api(path):
+    return json.loads(output("gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}"))
+
+
+def check(tag):
+    validate(tag)
+    sha = output("git", "rev-parse", "--verify", "HEAD").strip()
+    print(f"Checking {REPO} · {tag} · {sha}", flush=True)
+    # Ignore local uncommitted edits, just like a build of the pushed tag.
+    updated(tag, output("git", "show", f"{sha}:Cargo.toml"), output("git", "show", f"{sha}:Cargo.lock"))
+    errors = []
+    if api("git/ref/heads/main")["object"]["sha"] != sha:
+        errors.append("HEAD differs from GitHub main. Check the commit before tagging.")
+    if any(ref["ref"] == f"refs/tags/{tag}" for ref in api(f"git/matching-refs/tags/{tag}")):
+        errors.append(f"{tag} already exists on GitHub. Keep the original tag.")
+    if output("git", "tag", "--list", tag).strip():
+        errors.append(f"{tag} already exists locally. Inspect the tag before pushing.")
+    runs = api(f"actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={sha}&status=success&per_page=1")
+    passed = next((run for run in runs["workflow_runs"]
+                   if run["head_sha"] == sha and run["head_branch"] == "main"
+                   and run["event"] == "push" and run["conclusion"] == "success"), None)
+    if not passed:
+        errors.append(f"No successful main push CI for {sha}. Check Actions before tagging.")
+    else:
+        print("Passed CI:", passed["html_url"])
+    result = api("actions/secrets?per_page=100")
+    if len(result["secrets"]) != result["total_count"]:
+        errors.append("Incomplete repository secret list. Verify signing configuration manually.")
+    else:
+        missing = SIGNING.difference(item["name"] for item in result["secrets"])
+        if missing:
+            errors.append("Missing repository signing secrets: " + ", ".join(sorted(missing)))
+        else:
+            print("All five macOS signing secret names exist. Values were not tested.")
+    if not api("actions/permissions/workflow")["can_approve_pull_request_reviews"]:
+        print("Warning: check the Release summary for a manual version PR link if Actions cannot open it.")
+    if output("git", "rev-parse", "--verify", "HEAD").strip() != sha:
+        errors.append("HEAD changed during verification. Run the check again.")
+    if errors:
+        raise SystemExit("\n".join(errors))
+    print(f"Preflight passed for {sha}. No tag was created.")
+
+
 if __name__ == "__main__":
-    apply(sys.argv[1])
+    if len(sys.argv) == 3 and sys.argv[1] == "--check":
+        check(sys.argv[2])
+    elif len(sys.argv) == 2:
+        apply(sys.argv[1])
+    else:
+        raise SystemExit("Usage: python3 scripts/release-version.py [--check] vX.Y.Z")

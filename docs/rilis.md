@@ -118,22 +118,50 @@ Pastikan peluncuran, commit dan push ke remote lokal berhasil. Buka
 panel GitHub dan pastikan panduan instalasi hanya muncul di sana.
 Ulangi setelah memasang `gh` tanpa menutup aplikasi.
 
+## Pemeriksaan sebelum membuat tag
+
+Dari akar repo dengan GitHub CLI yang sudah masuk dan memiliki akses
+membaca metadata Actions, jalankan contoh berikut dengan nomor versi tujuan.
+
+```sh
+python3 -B scripts/release-version.py --check v0.2.4
+```
+
+Mode `--check` hanya membaca data. Skrip memeriksa manifest dan lock
+pada SHA HEAD, kecocokan dengan main GitHub, ketersediaan nama tag
+lokal dan remote, serta keberhasilan CI push pada SHA tersebut.
+Perubahan lokal yang belum masuk commit tidak ikut diperiksa.
+Skrip juga memeriksa keberadaan lima nama secret repo dan memberi
+peringatan jika izin PR bot dinonaktifkan. Nilai secret, validitas
+sertifikat dan hasil notarization baru diuji oleh job penandatanganan.
+
+Jika CI gagal atau masih berjalan, tunggu hasilnya atau perbaiki
+kegagalan sebelum membuat tag. [Release v0.2.3](https://github.com/srctool/gitok/actions/runs/52720280073)
+berhenti di Prepare karena CI pada `3640223` belum lulus. CI yang
+lulus pada commit berikutnya hanya berlaku untuk SHA baru tersebut.
+Jangan memindahkan tag lama.
+
 ## Langkah
 
 1. Gunakan [Semantic Versioning](https://semver.org/lang/id/). Perbarui
    `CHANGELOG.md`, gabungkan perubahan ke `main`, lalu tunggu CI untuk
    commit itu lulus.
-2. Buat dan push tag `vX.Y.Z` pada commit tersebut. Misalnya, setelah
-   memastikan HEAD sesuai dengan commit yang diuji, jalankan
-   `git tag v0.6.0` lalu `git push origin v0.6.0`.
+2. Jalankan pemeriksaan di atas untuk versi tujuan. Buat tag pada SHA
+   yang tercetak. Misalnya untuk v0.2.4, isi variabel `sha` dengan
+   SHA lengkap yang lulus pemeriksaan, lalu jalankan `git tag v0.2.4 "$sha"`.
+   Periksa tujuan tag dengan `git rev-parse v0.2.4^{commit}` sebelum
+   menjalankan `git push origin refs/tags/v0.2.4`.
 3. Workflow menyamakan versi di `Cargo.toml` dan `Cargo.lock` pada salinan
    build macOS, Windows, dan Linux. Setelah sepuluh paket siap, workflow
    menerbitkan rilis. Jika gagal, jalankan ulang dari halaman Actions.
    Penanda berbasis tag pada instalasi manual bisa muncul sebelum paket
    tersedia. Update langsung menunggu aset rilis yang cocok beserta digest.
-4. Tinjau dan gabungkan PR sinkronisasi versi ke `main`. Aktifkan
-   **Allow GitHub Actions to create and approve pull requests** di pengaturan
-   Actions repo agar bot dapat membuka PR. Workflow tidak menggabungkannya.
+4. Tinjau PR sinkronisasi versi ke `main`. Jika GitHub secara eksplisit
+   melarang Actions membuka PR, job **Propose version update on main**
+   menampilkan peringatan dan tautan untuk membuka PR dari branch
+   `release/version-vX.Y.Z` di ringkasan run. Periksa perubahan
+   `Cargo.toml` dan `Cargo.lock` sebelum menggabungkan. Galat lain
+   tetap menggagalkan job. Workflow tidak mengubah izin atau melakukan merge.
 5. Pastikan **Update** menawarkan paket versi yang benar. Pada instalasi
    terkelola, periksa tautan **Update available** ke halaman rilis.
 

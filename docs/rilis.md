@@ -207,6 +207,19 @@ Installer Windows dibuat dengan Inno Setup 6. Paket Linux membutuhkan `rpm`, `rp
 
 ## Ikon dan kapasitas DMG macOS
 
+Untuk memperbarui ikon dari PNG 1024 × 1024, jalankan
+`swift scripts/macos-icons.swift assets` di macOS. Skrip mengompilasi
+ICNS production dan Dev pada ukuran 16 sampai 512 poin, masing-masing
+dengan skala 1× dan 2×. PNG Linux dan ICO Windows tetap terpisah.
+Jika gambar sumber berubah, periksa lagi batas transparan dan garis
+production sebelum mengemas. Pada kanvas 256 piksel, sisi gambar
+sepanjang 206 piksel menyisakan 25 piksel di setiap tepi.
+
+Bandingkan dua bundle dengan nama berbeda di jendela Finder yang sama.
+Buka keduanya dan periksa di Dock pada ukuran dan pembesaran yang sama.
+Gunakan Notes dan Calculator sebagai acuan. Periksa garis hitam, tepi
+transparan dan label Dev, terutama pada ukuran kecil.
+
 `GITOK_DIST_DIR=target/paket-macos ./scripts/package-macos.sh` membuat paket
 uji terpisah dari `dist`. Skrip membuat volume HFS+ sesuai ukuran logis
 aplikasi dan ikon, dengan tambahan 64 MiB untuk metadata dan ruang kerja.

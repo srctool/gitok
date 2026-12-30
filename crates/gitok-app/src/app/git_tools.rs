@@ -162,7 +162,7 @@ impl Render for Tools {
             })
             .child({
                 let mut tabs = h_flex().gap_2();
-                for tool in [Tool::Actionlint, Tool::Lfs] {
+                for tool in [Tool::Actionlint, Tool::Lfs, Tool::Sizer] {
                     tabs = tabs.child(
                         choice_with_id(tool.name(), tool.name(), tool == self.tool, cx)
                             .on_click(cx.listener(move |v, _, _, cx| v.select(tool, cx))),
@@ -173,6 +173,7 @@ impl Render for Tools {
             .child(match self.tool {
                 Tool::Actionlint => text::ACTIONLINT,
                 Tool::Lfs => text::LFS,
+                Tool::Sizer => text::SIZER,
             })
             .child(match enabled {
                 Some(path) => format!("{} · {}", text::ENABLED, path.display()),

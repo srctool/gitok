@@ -92,6 +92,64 @@ pub(crate) fn drift(ahead: u32, behind: u32) -> String {
     format!("Submodule differs from parent · {ahead} ahead · {behind} behind")
 }
 
+pub(crate) const ANALYZE: &str = "Analyze repository size";
+pub(crate) const CANCEL_SIZE: &str = "Cancel analysis";
+pub(crate) const MEASURING: &str = "Analyzing reachable history with git-sizer…";
+
+pub(crate) fn sizes(report: &gitok_core::git_tools::sizer::Report) -> Vec<String> {
+    fn bytes(value: u64) -> String {
+        let mut size = value as f64;
+        for unit in ["B", "KiB", "MiB", "GiB", "TiB"] {
+            if size < 1024.0 {
+                return if unit == "B" {
+                    format!("{value} B")
+                } else {
+                    format!("{size:.1} {unit}")
+                };
+            }
+            size /= 1024.0;
+        }
+        format!("{size:.1} PiB")
+    }
+
+    let number = |value: u64| super::group_digits(&value.to_string());
+    let mut lines = vec![
+        format!(
+            "Commits {} · History depth {}",
+            number(report.unique_commit_count.value),
+            number(report.max_history_depth.value)
+        ),
+        format!(
+            "Distinct blobs {} · {} uncompressed",
+            number(report.unique_blob_count.value),
+            bytes(report.unique_blob_size.value)
+        ),
+    ];
+    for (label, metric, value) in [
+        (
+            "Largest blob",
+            &report.max_blob_size,
+            bytes(report.max_blob_size.value),
+        ),
+        (
+            "Largest checkout",
+            &report.max_checkout_blob_size,
+            bytes(report.max_checkout_blob_size.value),
+        ),
+        (
+            "Most entries in a directory",
+            &report.max_tree_entries,
+            number(report.max_tree_entries.value),
+        ),
+    ] {
+        lines.push(format!("{label} · {value}"));
+        if let Some(path) = metric.location.as_ref().filter(|s| !s.is_empty()) {
+            lines.push(path.clone());
+        }
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

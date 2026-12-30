@@ -123,12 +123,15 @@ pub(crate) fn run(
     Ok(ran.output)
 }
 
+pub mod sizer;
+pub const SIZER: &str = "git-sizer";
 pub const LFS: &str = "git-lfs";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Actionlint,
     Lfs,
+    Sizer,
 }
 
 impl Tool {
@@ -136,12 +139,14 @@ impl Tool {
         match self {
             Self::Actionlint => ACTIONLINT,
             Self::Lfs => LFS,
+            Self::Sizer => SIZER,
         }
     }
     pub fn manual(self) -> &'static str {
         match self {
             Self::Actionlint => MANUAL,
             Self::Lfs => "https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md",
+            Self::Sizer => "https://github.com/github/git-sizer#getting-started",
         }
     }
     pub fn check(self, repo: &Path) -> Result<Option<Installed>, String> {
@@ -151,6 +156,7 @@ impl Tool {
         let flag = match self {
             Self::Actionlint => "-version",
             Self::Lfs => "version",
+            Self::Sizer => "--version",
         };
         let result = run(&path, &[flag], &[], 8)?;
         let version = String::from_utf8_lossy(&result.stdout)
@@ -169,6 +175,12 @@ impl Tool {
                 self.name()
             ));
         }
+        // A binary built with go install can omit the release number.
+        let version = if self == Self::Sizer && version == "git-sizer build" {
+            "git-sizer (version unavailable)".into()
+        } else {
+            version
+        };
         Ok(Some(Installed { path, version }))
     }
 }
@@ -205,11 +217,17 @@ const LFS_INSTALL: &[&str] = &[
 #[cfg(not(windows))]
 const LFS_INSTALL: &[&str] = &["brew", "install", "git-lfs"];
 
+#[cfg(target_os = "macos")]
+const SIZER_INSTALL: &[&str] = &["brew", "install", "git-sizer"];
+#[cfg(not(target_os = "macos"))]
+const SIZER_INSTALL: &[&str] = &["go", "install", "github.com/github/git-sizer@v1.5.0"];
+
 impl Tool {
     fn command(self) -> &'static [&'static str] {
         match self {
             Self::Actionlint => INSTALL,
             Self::Lfs => LFS_INSTALL,
+            Self::Sizer => SIZER_INSTALL,
         }
     }
     pub fn installer(self) -> String {

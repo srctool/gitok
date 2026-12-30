@@ -1,7 +1,11 @@
 //! Tampilan baca-saja atas status terbaru dan masalah yang masih tersimpan.
 use std::{path::PathBuf, sync::Arc};
 
-use gitok_core::{RepoNode, RepoState, redact_diagnostic};
+use gitok_core::{
+    Cancel, RepoNode, RepoState,
+    git_tools::{SIZER, sizer},
+    redact_diagnostic,
+};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
@@ -23,6 +27,20 @@ use crate::{
 pub(super) struct Health {
     owner: WeakEntity<Gitok>,
     session: Arc<()>,
+    size: Option<Analysis>,
+}
+
+struct Analysis {
+    repo: PathBuf,
+    program: PathBuf,
+    cancel: Cancel,
+    lines: Option<Vec<String>>,
+}
+
+impl Drop for Analysis {
+    fn drop(&mut self) {
+        self.cancel.request();
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -47,6 +65,7 @@ struct Row {
     name: String,
     items: Vec<Item>,
     active: bool,
+    sizer: Option<PathBuf>,
 }
 
 pub(super) fn summary(
@@ -133,7 +152,15 @@ impl Gitok {
             path: repo.path.clone(),
             items,
             active,
+            sizer: self.sizer_program(repo),
         }
+    }
+
+    fn sizer_program(&self, repo: &RepoNode) -> Option<PathBuf> {
+        if !matches!(repo.state, RepoState::Ready(_)) {
+            return None;
+        }
+        self.settings.tool(&repo.path, SIZER).map(PathBuf::from)
     }
 
     fn health_rows(&self) -> Vec<Row> {
@@ -182,9 +209,13 @@ impl Gitok {
         ))
     }
 
-    pub(super) fn show_health(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_health(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Entity<Health>> {
         if window.has_active_dialog(cx) || self.project.workspace().is_none() {
-            return;
+            return None;
         }
         let owner = cx.entity();
         let view = cx.new(|cx: &mut Context<Health>| {
@@ -192,19 +223,90 @@ impl Gitok {
             Health {
                 owner: owner.downgrade(),
                 session: self.project.session.clone(),
+                size: None,
             }
         });
+        let content = view.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .title(text::TITLE)
                 .centered()
                 .width(px(650.))
-                .child(view.clone())
+                .child(content.clone())
         });
+        Some(view)
     }
 }
 
 impl Health {
+    fn approved(
+        &self,
+        path: &std::path::Path,
+        program: &std::path::Path,
+        cx: &Context<Self>,
+    ) -> bool {
+        self.owner
+            .read_with(cx, |app, _| {
+                Arc::ptr_eq(&self.session, &app.project.session)
+                    && app.git_ready()
+                    && app
+                        .project
+                        .workspace()
+                        .and_then(|w| w.find(path))
+                        .and_then(|node| app.sizer_program(node))
+                        .as_deref()
+                        == Some(program)
+            })
+            .unwrap_or(false)
+    }
+
+    pub(super) fn analyze(&mut self, repo: PathBuf, program: PathBuf, cx: &mut Context<Self>) {
+        if self.analyzing() || !self.approved(&repo, &program, cx) {
+            return;
+        }
+        let cancel = Cancel::default();
+        self.size = Some(Analysis {
+            repo: repo.clone(),
+            program: program.clone(),
+            cancel: cancel.clone(),
+            lines: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let stop = cancel.clone();
+            let result = cx
+                .background_spawn(async move { sizer::analyze(&repo, &program, &stop) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if cancel.is_requested() {
+                    return;
+                }
+                if let Some(analysis) = &mut view.size {
+                    analysis.lines = Some(match result {
+                        Ok(report) => text::sizes(&report),
+                        Err(message) => vec![message.to_owned()],
+                    });
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn stop_analysis(&mut self, cx: &mut Context<Self>) {
+        self.size = None;
+        cx.notify();
+    }
+
+    pub(super) fn analyzing(&self) -> bool {
+        self.size.as_ref().is_some_and(|s| s.lines.is_none())
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn size_lines(&self) -> Option<&[String]> {
+        self.size.as_ref()?.lines.as_deref()
+    }
+
     fn review(&self, path: PathBuf, item: &Item, window: &mut Window, cx: &mut Context<Self>) {
         let _ = self.owner.update(cx, |app, cx| {
             if !Arc::ptr_eq(&self.session, &app.project.session) {
@@ -241,8 +343,17 @@ impl Render for Health {
             .ok()
             .flatten()
         else {
+            self.size = None;
             return panel.child(text::CHANGED);
         };
+        if self
+            .size
+            .as_ref()
+            .is_some_and(|s| !self.approved(&s.repo, &s.program, cx))
+        {
+            self.size = None;
+        }
+        let busy = self.analyzing();
         let mut list = v_flex()
             .id("health-list")
             .gap_3()
@@ -286,10 +397,44 @@ impl Render for Health {
                         .child(review),
                 );
             }
+            if let Some(program) = row.sizer {
+                let path = row.path;
+                let current = self.size.as_ref().filter(|s| s.repo == path);
+                let stop = busy && current.is_some();
+                let label = if stop {
+                    text::CANCEL_SIZE
+                } else {
+                    text::ANALYZE
+                };
+                let action = button(
+                    format!("health-size-{index}"),
+                    label,
+                    stop || (ready && !busy),
+                    cx,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if stop {
+                        view.stop_analysis(cx);
+                    } else {
+                        view.analyze(path.clone(), program.clone(), cx);
+                    }
+                }));
+                section = section.child(h_flex().child(action));
+                if let Some(current) = current {
+                    if let Some(lines) = &current.lines {
+                        for line in lines {
+                            section = section.child(div().child(line.clone()));
+                        }
+                    } else {
+                        section = section.child(text::MEASURING);
+                    }
+                }
+            }
             list = list.child(section);
         }
         let refresh = button("health-check", navigation::CHECK_AGAIN, ready, cx).on_click(
             cx.listener(|view, _, window, cx| {
+                view.size = None;
                 let _ = view.owner.update(cx, |app, cx| {
                     if Arc::ptr_eq(&view.session, &app.project.session)
                         && app.git_ready()

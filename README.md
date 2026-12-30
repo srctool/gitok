@@ -864,6 +864,24 @@ normal Git uploads.
 Disabling this integration leaves existing tracking rules, filters, hooks
 and local objects in place.
 
+### Analyzing repository size
+
+Open **Settings → Git Tools → Manage tools**, select **git-sizer** and
+check its location. Review the installation command before confirming
+or follow the [manual instructions](https://github.com/github/git-sizer#getting-started).
+Make sure Git and git-sizer are on your PATH. Choose **Enable for this
+repository** for each repository you want to inspect.
+
+Open **Repository Health** and choose **Analyze repository size** under
+the repository name. The report counts objects reachable from Git refs.
+It shows uncompressed blob sizes, history depth, the largest checkout
+and locations worth inspecting. A large file can remain in history after
+you delete it. Local edits and files that are only staged are excluded.
+The totals differ from disk usage because Git compresses objects.
+
+Choose **Cancel analysis** to stop. Gitok stops the scan after two minutes.
+Disabling git-sizer leaves the executable installed.
+
 ### Checking outgoing workflows locally
 
 In **Settings → Git Tools → Manage tools**, choose **Check actionlint**.

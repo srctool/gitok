@@ -137,5 +137,68 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         off && program.exists(),
         off,
     );
+    // Use the same Git Tools dialog and local-only activation boundary.
+    use gitok_core::git_tools::{SIZER, Tool};
+    flow.with_window(|_, cx| tools.update(cx, |v, cx| v.select(Tool::Sizer, cx)));
+    wait(flow).await;
+    let off = flow.with(|app, _, _| app.settings.tool(&repo, SIZER).is_none());
+    flow.check("checking git-sizer never enables analysis", off, off);
+    if gitok_core::find_program(SIZER).is_some() {
+        flow.with_window(|_, cx| tools.update(cx, |v, cx| v.toggle(true, cx)));
+        let program = flow.with(|app, _, _| app.settings.tool(&repo, SIZER).unwrap().to_owned());
+        let panel = flow.with(|app, w, cx| app.show_health(w, cx).unwrap());
+        flow.draw();
+        let idle = flow.with_window(|_, cx| {
+            !panel.read(cx).analyzing() && panel.read(cx).size_lines().is_none()
+        });
+        flow.check(
+            "opening Repository Health does not run git-sizer",
+            idle,
+            idle,
+        );
+        let stopped = flow.with_window(|_, cx| {
+            panel.update(cx, |p, cx| {
+                p.analyze(repo.clone(), program.clone(), cx);
+                let started = p.analyzing();
+                p.stop_analysis(cx);
+                started && !p.analyzing() && p.size_lines().is_none()
+            })
+        });
+        flow.check("cancel clears a running analysis", stopped, stopped);
+        flow.with_window(|_, cx| {
+            panel.update(cx, |p, cx| p.analyze(repo.clone(), program.clone(), cx))
+        });
+        let start = Instant::now();
+        while flow.with_window(|_, cx| panel.read(cx).analyzing()) {
+            if start.elapsed() > PATIENCE {
+                check::fail("git-sizer timed out");
+            }
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let lines = flow.with_window(|_, cx| panel.read(cx).size_lines().unwrap().join(" "));
+        flow.check(
+            "repository size identifies a committed blob without changing refs",
+            lines.contains("Largest blob")
+                && lines.contains(file)
+                && git(&repo, &["show-ref"]) == refs,
+            &lines,
+        );
+        flow.with_window(|_, cx| tools.update(cx, |v, cx| v.toggle(false, cx)));
+        flow.draw();
+        let disabled = flow.with_window(|w, cx| {
+            let off = panel.update(cx, |p, cx| {
+                p.analyze(repo.clone(), program, cx);
+                !p.analyzing() && p.size_lines().is_none()
+            });
+            w.close_dialog(cx);
+            off
+        });
+        flow.check(
+            "disabling git-sizer hides its report and prevents another run",
+            disabled,
+            disabled,
+        );
+    }
     flow.open_project(&repos.root).await;
 }

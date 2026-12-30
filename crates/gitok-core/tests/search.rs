@@ -105,3 +105,30 @@ fn advanced_search_filters_and_opens_the_matching_file() {
         assert!(find_commits(repo, bad, 2).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn workspace_search_matches_issue_numbers_and_never_reads_a_missing_child_as_its_parent() {
+    use gitok_core::workspace_commits;
+    let repo = repository(&[("one", b"first")]);
+    let path = repo.path();
+    git(
+        path,
+        &[
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Resolve task",
+            "-m",
+            "Fixes owner/project#42.",
+        ],
+    );
+    git(path, &["commit", "--allow-empty", "-m", "Fixes #420"]);
+    let found = workspace_commits(path, "#42", 1).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].subject, "Resolve task");
+    assert_eq!(workspace_commits(path, "-Sfirst", 5).unwrap().len(), 1);
+    assert_eq!(workspace_commits(path, "Fixes", 5).unwrap().len(), 2);
+    let child = path.join("child");
+    std::fs::create_dir(&child).unwrap();
+    assert!(workspace_commits(&child, "Fixes", 5).is_err());
+}

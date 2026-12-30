@@ -31,6 +31,7 @@ pub(crate) mod snapshots;
 pub(crate) mod success;
 pub(crate) mod workspace;
 pub(crate) mod workspace_branch;
+pub(crate) mod workspace_search;
 
 pub(crate) fn number(count: usize) -> String {
     group_digits(&count.to_string())

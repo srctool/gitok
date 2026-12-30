@@ -61,6 +61,7 @@ mod recovery;
 mod snapshots;
 #[cfg(feature = "visual-tests")]
 mod visual;
+mod workspace_search;
 
 /// Berisi lama jeda dan potongan perintah git yang harus diperlambat.
 const SLOW_GIT: &str = "GITOK_SLOW_GIT";
@@ -250,6 +251,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_SNAPSHOTS").is_some() {
             snapshots::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_WORKSPACE_SEARCH").is_some() {
+            workspace_search::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_IGNORE").is_some() {

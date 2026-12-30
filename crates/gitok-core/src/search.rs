@@ -31,6 +31,32 @@ pub fn files(repo: &Path) -> Result<Vec<PathBuf>, GitError> {
     Ok(paths)
 }
 
+/// A workspace member can be an empty submodule directory. Git would
+/// otherwise silently walk up and return commits from its parent.
+pub fn workspace_commits(repo: &Path, query: &str, limit: usize) -> Result<Vec<Commit>, GitError> {
+    let root = crate::repository_root(repo)?;
+    if !same_file::is_same_file(repo, root).unwrap_or(false) {
+        return Err(GitError::NotARepository(repo.to_owned()));
+    }
+    let query = query.trim();
+    if let Some(issue) = query.strip_prefix('#')
+        && !issue.is_empty()
+        && issue.bytes().all(|b| b.is_ascii_digit())
+    {
+        // Do not let #42 also match #420. Only ASCII digits enter this pattern.
+        return commits(
+            repo,
+            &[
+                &format!("--max-count={limit}"),
+                "--extended-regexp",
+                &format!("--grep=#{issue}([^0-9]|$)"),
+                "HEAD",
+            ],
+        );
+    }
+    find_commits(repo, query, limit)
+}
+
 /// Paling banyak `limit` commit dari riwayat HEAD. Cari teks biasa di seluruh
 /// pesan, juga awalan hash mulai empat digit. HEAD harus punya commit.
 pub fn find_commits(repo: &Path, query: &str, limit: usize) -> Result<Vec<Commit>, GitError> {

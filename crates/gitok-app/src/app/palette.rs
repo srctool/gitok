@@ -49,6 +49,7 @@ enum Choice {
     Health,
     LocalHistory,
     Snapshots,
+    WorkspaceSearch,
     Settings,
     Refresh,
     Page(Page),
@@ -246,6 +247,10 @@ impl Gitok {
                 Choice::LocalHistory,
             ));
             entries.push(Entry::new(crate::i18n::snapshots::TITLE, Choice::Snapshots));
+            entries.push(Entry::new(
+                crate::i18n::workspace_search::TITLE,
+                Choice::WorkspaceSearch,
+            ));
             entries.push(Entry::new(text::DAILY_SUMMARY, Choice::Daily));
             if self.project.workspace().is_some_and(|w| w.repos.len() > 1) {
                 entries.push(Entry::new(text::ALL_CHANGES, Choice::AllChanges));
@@ -399,6 +404,9 @@ impl Palette {
             match choice {
                 Choice::Open => app.choose_folder(None, window, owner),
                 Choice::Projects => app.open_chooser(window, owner),
+                Choice::WorkspaceSearch => {
+                    app.workspace_search(window, owner);
+                }
                 Choice::Snapshots => {
                     app.snapshots(window, owner);
                 }

@@ -105,6 +105,11 @@ magnifying glass in the lower left. Type an action name, select it with
   unchanged files in your file manager.
 - **Find commits** searches commit messages and hash prefixes of at least
   four characters in the history of `HEAD`. Press **Enter** to open a commit.
+- **Search workspace history** runs the search across selected repositories.
+  Try `#42` for an issue number, `-S"old name"` for a change in the number of
+  occurrences, or `-Gpattern` for added or removed lines. Each repository
+  reports up to 30 matches independently. **Open** switches to the source
+  repository and shows the commit or the matching file diff.
 
 The palette shows up to 60 results. Narrow your search if needed.
 **Esc** clears the search field when it contains text and closes the

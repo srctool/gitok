@@ -96,7 +96,7 @@ pub use remote::{
 pub use replay::{Operation, RebaseAction, Replay};
 pub use review::{Finding, Review, review};
 pub use revision::Revision;
-pub use search::{files, find_commits, matching_change};
+pub use search::{files, find_commits, matching_change, workspace_commits};
 pub use stash::{
     Restored, Stash, apply_stash, drop_stash, pop_stash, stash, stash_details, stashes,
 };

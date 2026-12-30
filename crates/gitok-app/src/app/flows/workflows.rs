@@ -201,4 +201,172 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         );
     }
     flow.open_project(&repos.root).await;
+    if let Some(program) = gitok_core::find_program("difft") {
+        structural_diff(flow, repos, &program).await;
+    }
+}
+
+async fn structural_diff(flow: &mut Flow<'_>, repos: &Repos, program: &Path) {
+    use gitok_core::git_tools::DIFFTASTIC;
+    let repo = repos.beside("syntax-test");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    let name = "two words.rs";
+    save(&repo, name, "fn main() { f(0); }\n");
+    save(&repo, "fallback.unknownext", "before\n");
+    save(&repo, "format.rs", "fn example() { f(1); }\n");
+    save(&repo, "format.rs", "fn example(){f(1);}\n");
+    fs::write(repo.join(name), "fn main() { f(1); }\n").unwrap();
+    git(&repo, &["add", name]);
+    fs::write(repo.join(name), "fn main(){ f(2); }\n").unwrap();
+    fs::write(repo.join("fallback.unknownext"), "after\n").unwrap();
+    flow.open_project(&repo).await;
+    flow.open_file(Path::new(name));
+    let original = |app: &mut Gitok| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| !f.parts.is_empty())
+    };
+    flow.until("the original Rust diff", original).await;
+    let off = flow.with(|app, _, cx| {
+        app.toggle_full_screen(cx);
+        app.structural_diff(cx);
+        let unchanged = !app.navigation.tab().file.as_ref().unwrap().reviewing();
+        app.settings
+            .set_tool(&repo, DIFFTASTIC, Some(program))
+            .unwrap();
+        app.structural_diff(cx);
+        unchanged
+    });
+    flow.check("structural diff stays off before consent", off, off);
+    flow.until("the Difftastic preview", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.syntax_preview().is_some() || !f.parts.is_empty())
+    })
+    .await;
+    flow.draw();
+    let protected = flow.with(|app, _, _| {
+        let f = app.navigation.tab().file.as_ref().unwrap();
+        let target = vec![f.change.clone()];
+        let pair = f.syntax_preview().is_some_and(|p| {
+            p.language == "Rust"
+                && p.rows.len() == 2
+                && p.rows[0].text.contains("f(1)")
+                && p.rows[1].text.contains("f(2)")
+        });
+        pair && f.parts.is_empty()
+            && [
+                Action::Stage(target.clone()),
+                Action::Unstage(target.clone()),
+                Action::Discard(target),
+            ]
+            .iter()
+            .all(|action| app.refusal_of(&repo, action).is_some())
+    });
+    flow.check(
+        "structural preview compares index to disk and blocks mutations",
+        protected,
+        protected,
+    );
+    flow.with(|app, _, cx| app.display_diff(Default::default(), cx));
+    flow.until("restored Git hunks", original).await;
+    let restored = flow.with(|app, _, cx| {
+        let restored = !app.navigation.tab().file.as_ref().unwrap().reviewing();
+        app.structural_diff(cx);
+        app.toggle_full_screen(cx);
+        restored
+    });
+    flow.until("exiting while Difftastic loads", original).await;
+    flow.check(
+        "restoring or exiting preserves index and working file",
+        restored
+            && git(&repo, &["show", ":two words.rs"]) == "fn main() { f(1); }"
+            && fs::read_to_string(repo.join(name)).unwrap() == "fn main(){ f(2); }\n",
+        restored,
+    );
+    flow.open_file(Path::new("fallback.unknownext"));
+    flow.until("unsupported text file", original).await;
+    flow.with(|app, _, cx| {
+        app.toggle_full_screen(cx);
+        app.structural_diff(cx);
+    });
+    flow.until("fallback Git diff", original).await;
+    let returned = flow.with(|app, _, cx| {
+        let fallback = app
+            .navigation
+            .tab()
+            .file
+            .as_ref()
+            .unwrap()
+            .patch_text()
+            .is_some_and(|s| s.contains("+after"));
+
+        app.toggle_full_screen(cx);
+        fallback
+    });
+    flow.check(
+        "unsupported languages return to the Git diff",
+        returned,
+        returned,
+    );
+    let pair = std::sync::Arc::new(gitok_core::Comparison::read(&repo, "HEAD^", "HEAD").unwrap());
+    let change = pair.changes(&repo).unwrap().pop().unwrap();
+    flow.with(|app, _, cx| {
+        app.clear_news();
+        app.show_page(Page::History, cx);
+        app.open_comparison(
+            super::super::compare::Range {
+                pair: pair.clone(),
+                filter: Default::default(),
+            },
+            cx,
+        );
+        app.open_file(Source::Compare(pair), change, cx);
+    });
+    flow.until("formatting comparison", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.patch_text().is_some())
+    })
+    .await;
+    flow.with(|app, _, cx| {
+        app.toggle_full_screen(cx);
+        app.structural_diff(cx);
+    });
+    flow.until("syntax-only comparison", |app| {
+        app.navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.syntax_preview().is_some())
+            || app.notice.is_some()
+    })
+    .await;
+    flow.draw();
+    let same = flow.with(|app, _, cx| {
+        let same = app
+            .navigation
+            .tab()
+            .file
+            .as_ref()
+            .unwrap()
+            .syntax_preview()
+            .is_some_and(|p| p.rows.is_empty());
+        app.toggle_full_screen(cx);
+        app.settings.set_tool(&repo, DIFFTASTIC, None).unwrap();
+        same
+    });
+    flow.check(
+        "a revision comparison identifies formatting-only changes",
+        same,
+        same,
+    );
+    flow.open_project(&repos.root).await;
 }

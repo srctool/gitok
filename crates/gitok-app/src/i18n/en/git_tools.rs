@@ -13,6 +13,8 @@ pub const CONFIRM: &str = "Confirm install";
 pub const MANUAL: &str = "Manual installation";
 pub const CANCEL: &str = "Cancel";
 pub const INSTALL_HELP: &str = "Run this command on this computer? After installation, enable the tool separately for this repository.";
+pub const DIFFTASTIC: &str =
+    "Difftastic (difft) · Preview structural changes in a full-screen diff";
 pub const CLIFF: &str = "git-cliff · Draft changelogs from reviewed commits in Tag & release and Workspace release manager";
 pub const SIZER: &str = "git-sizer · Analyze reachable Git objects on request in Repository Health";
 pub const ACTIONLINT: &str = "actionlint · Check outgoing GitHub Actions workflows locally";

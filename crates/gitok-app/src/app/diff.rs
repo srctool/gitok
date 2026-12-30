@@ -5,6 +5,7 @@ mod find;
 mod images;
 mod lines;
 mod review;
+mod structural;
 
 use crate::i18n::review as review_text;
 use crate::i18n::{changes as changes_text, controls};
@@ -91,6 +92,7 @@ pub(super) struct OpenedFile {
     pub(super) change: Change,
     pub(super) view: Entity<DiffState>,
     full_screen: bool,
+    structural: Option<structural::View>,
     find: Option<find::Find>,
     bands: Vec<find::Band>,
     anchor: Rc<Cell<Option<DiffLinePosition>>>,
@@ -218,7 +220,9 @@ impl Gitok {
             // mengikuti baris sumber saat lebar panel berubah.
             file.anchor.set(file.reading_position(cx));
             file.full_screen = !file.full_screen;
-            if !file.full_screen && file.display != DiffOptions::default() {
+            if !file.full_screen
+                && (file.structural.is_some() || file.display != DiffOptions::default())
+            {
                 self.display_diff(DiffOptions::default(), cx);
             }
             cx.notify();
@@ -294,6 +298,7 @@ impl Gitok {
             source,
             change,
             full_screen: false,
+            structural: None,
             find: None,
             bands: vec![],
             anchor: Rc::new(Cell::new(saved)),
@@ -379,6 +384,13 @@ impl Gitok {
         let (Some(repo), Some(opened)) = (repo, self.navigation.file_mut()) else {
             return;
         };
+        if opened.structural.take().is_some() {
+            // A refresh invalidates the snapshots and must restore a real patch.
+            opened.display = DiffOptions::default();
+            opened.restoring_patch = true;
+            opened.shown = None;
+            opened.note = Some(review_text::LOADING_CHANGES.into());
+        }
         let display = opened.display;
         let (source, change) = (opened.source.clone(), opened.change.clone());
         opened.load = cx.spawn(async move |this, cx| {
@@ -450,8 +462,9 @@ impl Gitok {
 
 impl OpenedFile {
     pub(super) fn reviewing(&self) -> bool {
-        matches!(self.source, Source::Area(_))
-            && (self.restoring_patch || self.display != DiffOptions::default())
+        self.structural.is_some()
+            || (matches!(self.source, Source::Area(_))
+                && (self.restoring_patch || self.display != DiffOptions::default()))
     }
 
     pub(super) fn is(&self, source: &Source, change: &Change) -> bool {
@@ -963,6 +976,12 @@ impl Gitok {
             components::button("find-diff", controls::FIND, true, cx)
                 .on_click(cx.listener(|app, _, window, cx| app.find_diff(window, cx))),
         );
+        if self.structural_program(file).is_some() {
+            bar = bar.child(
+                components::button("structural-diff", review_text::STRUCTURAL, true, cx)
+                    .on_click(cx.listener(|app, _, _, cx| app.structural_diff(cx))),
+            );
+        }
         bar = bar.children(change_controls(&file.view, cx));
         if display.ignore_whitespace {
             bar = bar.child(
@@ -991,6 +1010,9 @@ impl Gitok {
     }
 
     fn render_file(&self, opened: &OpenedFile, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(view) = &opened.structural {
+            return view.render(opened, cx);
+        }
         let files = opened.view.read(cx).files();
         let has_files = !files.is_empty();
         let count = |lines: fn(&DiffFile) -> usize| files.iter().map(lines).sum::<usize>();

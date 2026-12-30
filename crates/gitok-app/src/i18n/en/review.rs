@@ -1,3 +1,16 @@
+pub(crate) const STRUCTURAL: &str = "Structural Diff";
+pub(crate) const STRUCTURAL_LOADING: &str = "Comparing syntax with Difftastic…";
+pub(crate) const STRUCTURAL_SAME: &str =
+    "No syntax changes detected. Restore the original diff to review formatting.";
+pub(crate) const STRUCTURAL_LIMIT: &str =
+    "This change exceeds the Structural Diff preview limit. Showing the Git diff.";
+pub(crate) const STRUCTURAL_UNSUPPORTED: &str =
+    "Difftastic could not compare syntax for this file. Showing the Git diff.";
+pub(crate) const STRUCTURAL_INVALID: &str =
+    "Could not verify the Difftastic result. Showing the Git diff.";
+pub(crate) const STRUCTURAL_TIMEOUT: &str = "Difftastic timed out. Showing the Git diff.";
+pub(crate) const STRUCTURAL_MISSING: &str =
+    "Difftastic is missing or moved. Check its installation in Git Tools.";
 pub(crate) const READY_FOR_REVIEW: &str = "Ready for review";
 pub(crate) const FAILED: &str = "Failed";
 pub(crate) const RUNNING: &str = "Running";

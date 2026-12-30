@@ -77,7 +77,7 @@ impl Gitok {
         let Some(file) = self.navigation.file_mut() else {
             return;
         };
-        if !matches!(file.shown, Some(Shown::Text(Ok(_)))) {
+        if file.structural.is_some() || !matches!(file.shown, Some(Shown::Text(Ok(_)))) {
             return;
         }
         let find = file.find.get_or_insert_with(|| {

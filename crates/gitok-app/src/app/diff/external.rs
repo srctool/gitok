@@ -73,7 +73,10 @@ fn executable(tool: &DiffTool) -> Result<PathBuf, String> {
     gitok_core::find_program(name).ok_or_else(|| messages::missing_tool(name))
 }
 
-fn copies(names: [&Path; 2], pair: [FileContent; 2]) -> Result<(TempDir, [PathBuf; 2]), String> {
+pub(super) fn copies(
+    names: [&Path; 2],
+    pair: [FileContent; 2],
+) -> Result<(TempDir, [PathBuf; 2]), String> {
     let mut builder = tempfile::Builder::new();
     builder.prefix("gitok-diff-");
     #[cfg(unix)]

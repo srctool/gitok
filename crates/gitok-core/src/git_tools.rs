@@ -125,6 +125,8 @@ pub(crate) fn run(
 
 pub(crate) mod cliff;
 pub const CLIFF: &str = "git-cliff";
+pub mod structural;
+pub const DIFFTASTIC: &str = "difftastic";
 pub mod sizer;
 pub const SIZER: &str = "git-sizer";
 pub const LFS: &str = "git-lfs";
@@ -135,6 +137,7 @@ pub enum Tool {
     Lfs,
     Sizer,
     Cliff,
+    Difftastic,
 }
 
 impl Tool {
@@ -144,24 +147,31 @@ impl Tool {
             Self::Lfs => LFS,
             Self::Sizer => SIZER,
             Self::Cliff => CLIFF,
+            Self::Difftastic => DIFFTASTIC,
         }
     }
     pub fn manual(self) -> &'static str {
         match self {
             Self::Actionlint => MANUAL,
             Self::Lfs => "https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md",
+            Self::Difftastic => "https://difftastic.wilfred.me.uk/installation.html",
             Self::Cliff => "https://git-cliff.org/docs/installation/",
             Self::Sizer => "https://github.com/github/git-sizer#getting-started",
         }
     }
     pub fn check(self, repo: &Path) -> Result<Option<Installed>, String> {
-        let Some(path) = available(self.name(), repo) else {
+        let executable = if self == Self::Difftastic {
+            "difft"
+        } else {
+            self.name()
+        };
+        let Some(path) = available(executable, repo) else {
             return Ok(None);
         };
         let flag = match self {
             Self::Actionlint => "-version",
             Self::Lfs => "version",
-            Self::Sizer | Self::Cliff => "--version",
+            Self::Sizer | Self::Cliff | Self::Difftastic => "--version",
         };
         let result = run(&path, &[flag], &[], 8)?;
         let version = String::from_utf8_lossy(&result.stdout)
@@ -233,6 +243,17 @@ impl Tool {
             Self::Actionlint => INSTALL,
             Self::Lfs => LFS_INSTALL,
             Self::Sizer => SIZER_INSTALL,
+            #[cfg(target_os = "macos")]
+            Self::Difftastic => &["brew", "install", "difftastic"],
+            #[cfg(not(target_os = "macos"))]
+            Self::Difftastic => &[
+                "cargo",
+                "install",
+                "difftastic",
+                "--locked",
+                "--version",
+                "0.72.0",
+            ],
             #[cfg(target_os = "macos")]
             Self::Cliff => &["brew", "install", "git-cliff"],
             #[cfg(not(target_os = "macos"))]

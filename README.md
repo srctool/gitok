@@ -206,6 +206,24 @@ theme. To change only the diff colors, choose **Light**, **Dark**, **Paper**,
 or **Midnight**. Your choice applies to all text diffs and persists across
 restarts. Changing the theme preserves your reading position.
 
+#### Structural Diff
+
+Under **Settings → Git Tools → Manage tools**, select **difftastic**,
+check the `difft` executable or install it, then enable it for the current
+repository. See the [Difftastic installation guide](https://difftastic.wilfred.me.uk/installation.html)
+for manual setup.
+
+In **Full Screen**, choose **Structural Diff** to compare local copies of
+both versions. Gitok highlights changed tokens on the original lines.
+A formatting-only edit can show no syntax changes. Use **Restore original
+diff** to see every change before staging, unstaging or discarding it.
+This preview is read-only. Closing it also cancels a pending comparison.
+
+Gitok accepts UTF-8 text up to 512 KiB per side and displays up to 500
+changed lines. If Difftastic falls back to text, takes more than 15 seconds
+or returns a result Gitok cannot verify, Gitok reloads the Git diff.
+The integration was tested with Difftastic 0.72.0.
+
 #### External diff tools
 
 Under **Settings → External Diff Tool**, Gitok looks for Meld (`meld`),

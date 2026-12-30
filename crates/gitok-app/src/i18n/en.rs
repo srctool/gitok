@@ -27,6 +27,7 @@ pub(crate) mod review;
 pub(crate) mod rules;
 pub(crate) mod sessions;
 pub(crate) mod settings;
+pub(crate) mod snapshots;
 pub(crate) mod success;
 pub(crate) mod workspace;
 pub(crate) mod workspace_branch;

@@ -50,6 +50,7 @@ mod review;
 mod revision;
 mod search;
 mod selective;
+pub mod snapshots;
 mod stash;
 pub use selective::stash_selection;
 mod status;

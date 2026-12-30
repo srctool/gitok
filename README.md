@@ -462,6 +462,22 @@ destination while the problem is open. It does not query GitHub for a
 complete list of rules. Branches protected by default for cleanup only
 need an explicit rule to show commit and push warnings.
 
+### Workspace snapshots
+
+Open **Workspace snapshots** in the command palette before running an agent
+or changing several repositories. Enter a name and choose **Review snapshot**.
+Check each repository, branch, HEAD, staged paths, working files, nested
+submodule pointers, skipped paths and the total size. Use **Exclude** to
+leave out additional files. Only **Save snapshot** stores the reviewed data.
+If a repository changes, review it again before saving.
+
+The snapshot records changes relative to HEAD, including separate staged
+and working text. It skips unavailable repositories, conflicts, sensitive
+or ignored files, links, binary data and files over 512 KiB. Capture is
+limited to 256 paths and 8 MiB of file data. A **Partial** label means
+some content is missing. Snapshots are unencrypted, stored outside the
+workspace and listed for the same set of repository roots.
+
 ### Local History
 
 Right-click a file in **Changes → Local History** and choose **Save working

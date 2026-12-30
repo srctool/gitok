@@ -25,14 +25,36 @@ impl Store {
         name: &str,
         limit: usize,
     ) -> Result<Self, GitError> {
+        Self::open_many(folder, std::slice::from_ref(&repo), name, limit)
+    }
+
+    pub(crate) fn open_many(
+        folder: &Path,
+        repos: &[&Path],
+        name: &str,
+        limit: usize,
+    ) -> Result<Self, GitError> {
         let invalid = || failure("Local versions must be stored outside the repository.");
-        if !folder.is_absolute() || folder.starts_with(repo) {
+        if !folder.is_absolute()
+            || repos.is_empty()
+            || repos.iter().any(|repo| folder.starts_with(repo))
+        {
             return Err(invalid());
         }
-        let root = repo.canonicalize().map_err(failure)?;
+        let roots = repos
+            .iter()
+            .filter(|p| p.exists())
+            .map(|p| p.canonicalize())
+            .collect::<io::Result<Vec<_>>>()
+            .map_err(failure)?;
+        if roots.is_empty() {
+            return Err(invalid());
+        }
         let inside = |path: &Path| {
-            path.ancestors()
-                .any(|p| p == root || same_file::is_same_file(p, &root).unwrap_or(false))
+            roots.iter().any(|root| {
+                path.ancestors()
+                    .any(|p| p == root || same_file::is_same_file(p, root).unwrap_or(false))
+            })
         };
         let ancestor = folder
             .ancestors()

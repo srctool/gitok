@@ -64,6 +64,7 @@ mod rules;
 mod sessions;
 mod setup;
 mod skeleton;
+mod snapshots;
 mod sparse;
 mod stashes;
 mod submodule_sync;

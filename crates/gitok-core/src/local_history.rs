@@ -13,7 +13,7 @@ use std::{
 
 const STORE: &str = "local-history-v1.json";
 const QUOTA: usize = 8 * 1024 * 1024;
-const MAX_FILE: usize = 512 * 1024;
+pub(crate) const MAX_FILE: usize = 512 * 1024;
 const COUNT: usize = 256;
 const WEEK_MS: i64 = 7 * 24 * 3600 * 1000;
 
@@ -146,7 +146,7 @@ pub(crate) fn check_path(repo: &Path, path: &Path) -> Result<(), GitError> {
     Ok(())
 }
 
-fn read(repo: &Path, path: &Path) -> Result<Option<String>, GitError> {
+pub(crate) fn read(repo: &Path, path: &Path) -> Result<Option<String>, GitError> {
     check_path(repo, path)?;
     let file = repo.join(path);
     let invalid = || failure("Local History supports regular UTF-8 text files up to 512 KiB.");

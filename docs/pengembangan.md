@@ -129,6 +129,13 @@ pemulihan tab History dan draf, pemberitahuan operasi terputus, HEAD, indeks
 dan file kerja aktual, serta memastikan tidak ada pengulangan commit atau
 pemulihan kedua.
 
+Tes yang sama menghentikan Gitok sebelum Push ke origin dikirim dan setelah
+server fork menerima Push manual ke branch lain, tepat sebelum Gitok menerima
+hasilnya. Saat dibuka kembali, klik **Check remote** harus membedakan commit
+yang belum ada dari commit yang sudah diterima. Perubahan alamat dan server
+offline harus menghasilkan status belum pasti. Tes memeriksa jumlah Push,
+HEAD, staging, dan perbandingan dengan hasil Fetch terakhir.
+
 Untuk [regresi visual](../crates/gitok-app/tests/visual/README.md) di macOS,
 jalankan `GITOK_VISUAL=check cargo test --locked -p gitok-app --features visual-tests --test flows -- run`.
 Tes membandingkan 12 tampilan Gitok Dev dengan gambar referensi.

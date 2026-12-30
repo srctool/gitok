@@ -1,8 +1,13 @@
 //! Snapshot lokal selama operasi. Kunci terpisah dari JSON yang diganti atomik.
 //! Proses lain hanya dapat mengambil snapshot setelah pemiliknya berhenti.
 use super::{Gitok, Pending, Session, folders, storage};
-use crate::i18n::sessions as messages;
-use gitok_core::Workspace;
+use crate::app::{
+    notice::{Kind, Notice},
+    push_check::PushCheck,
+    queue::Action,
+};
+use crate::i18n::{job_keys, operations, sessions as messages};
+use gitok_core::{PushCheckpoint, Workspace};
 use gpui_kit::{Context, Window};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -21,6 +26,8 @@ struct Snapshot {
     session: Session,
     jobs: Vec<String>,
     heads: HashMap<PathBuf, Option<String>>,
+    #[serde(default)]
+    pushes: HashMap<PathBuf, PushCheckpoint>,
 }
 
 struct Live {
@@ -131,12 +138,20 @@ impl Gitok {
         let Some(ws) = self.project.workspace() else {
             return;
         };
-        let mut jobs = self
+        let mut jobs = Vec::new();
+        let mut pushes = HashMap::new();
+        for job in self
             .operations
             .active()
             .filter(|job| ws.find(&job.repo).is_some())
-            .map(|job| format!("{} · {}", job.action.name(), job.repo.display()))
-            .collect::<Vec<_>>();
+        {
+            jobs.push(format!("{} · {}", job.action.name(), job.repo.display()));
+            if let Action::Push(target) = &job.action
+                && let Some(saved) = PushCheckpoint::capture(target)
+            {
+                pushes.insert(job.repo.clone(), saved);
+            }
+        }
         if jobs.is_empty() {
             return;
         }
@@ -158,6 +173,7 @@ impl Gitok {
             session,
             jobs,
             heads,
+            pushes,
         };
         let result = if let Some(live) = self.recovery.0.iter_mut().find(|item| {
             item.saved.session.root == saved.session.root
@@ -227,7 +243,34 @@ impl Gitok {
             text.push('\n');
             text.push_str(&note.text);
         }
-        self.notice = Some(text.into());
+        let mut pushes = saved
+            .pushes
+            .into_iter()
+            .filter(|(repo, _)| ws.find(repo).and_then(|node| node.status()).is_some())
+            .collect::<Vec<_>>();
+        if pushes.is_empty()
+            && saved.jobs.iter().any(|job| {
+                job.split_once(" · ")
+                    .is_some_and(|(key, _)| key == job_keys::PUSH)
+            })
+        {
+            text.push('\n');
+            text.push_str(operations::PUSH_TARGET_UNKNOWN);
+        }
+        // Setiap repo tetap bisa diperiksa dari sidebar. Utamakan tab aktif.
+        pushes.sort_by_key(|(path, _)| (self.navigation.repo() == Some(path), path.clone()));
+        let mut notice: Notice = text.into();
+        for (repo, checkpoint) in pushes {
+            notice.kind = Kind::Operation {
+                repo,
+                step: job_keys::PUSH,
+                expanded: false,
+                review: None,
+                push: Some(Box::new(PushCheck::interrupted(checkpoint))),
+            };
+            self.project.problems.remember(&notice);
+        }
+        self.notice = Some(notice);
     }
 }
 
@@ -241,6 +284,7 @@ mod tests {
             Snapshot {
                 session: super::super::tests::sample(root, ""),
                 jobs: vec!["commit".into()],
+                pushes: HashMap::new(),
                 heads: HashMap::from([(root.to_owned(), Some("abc".into()))]),
             },
         )
@@ -281,6 +325,21 @@ mod tests {
         assert_eq!(saved.session.drafts[root], "draft");
         assert_eq!(saved.jobs, ["commit"]);
         assert!(take(dir.path(), root, None).unwrap().is_none());
+    }
+
+    #[test]
+    fn legacy_push_without_destination_still_restores_drafts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Path::new("repo");
+        let file = interrupt(start(dir.path(), root)).join(FILE);
+        let mut data: serde_json::Value =
+            serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        data.as_object_mut().unwrap().remove("pushes");
+        data["jobs"] = serde_json::json!(["push · repo"]);
+        fs::write(file, serde_json::to_vec(&data).unwrap()).unwrap();
+        let saved = take(dir.path(), root, None).unwrap().unwrap();
+        assert!(saved.pushes.is_empty());
+        assert_eq!(saved.session.drafts[root], "draft");
     }
 
     #[test]

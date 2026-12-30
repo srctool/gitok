@@ -36,7 +36,7 @@ impl Problems {
                 Action::Push(target),
             ) = (&notice.kind, action)
             {
-                return check.target != *target;
+                return !check.matches(target);
             }
             false
         });

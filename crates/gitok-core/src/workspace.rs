@@ -106,6 +106,7 @@ pub fn repository_root(folder: &Path) -> Result<PathBuf, GitError> {
 
 /// Simpan identitas kedua direktori selama aksi menunggu. Path yang sama
 /// bisa menunjuk ke repo baru atau ke gitdir worktree lain.
+#[derive(Hash)]
 pub struct WorktreeGuard {
     root: same_file::Handle,
     git_dir: same_file::Handle,

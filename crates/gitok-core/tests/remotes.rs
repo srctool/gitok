@@ -1226,3 +1226,33 @@ fn interrupted_push_verification_never_replays_or_follows_a_changed_url() {
     );
     assert_eq!(head(&repo), original);
 }
+
+#[test]
+fn interrupted_push_verification_requires_the_original_worktree_and_manual_destination() {
+    use gitok_core::{PushCheckpoint, PushReceipt::*};
+    let store = Remotes::new(&["team", "mine"]);
+    let (_, repo) = store.pair("team");
+    git(&repo, &["remote", "add", "fork", &store.url("mine")]);
+    let fork = gitok_core::remotes(&repo)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.name == "fork")
+        .unwrap();
+    let (target, _) = status(&repo)
+        .branch
+        .push_target()
+        .unwrap()
+        .for_remote(&repo, &fork, "review")
+        .unwrap();
+    let pending = PushCheckpoint::capture(&target).unwrap();
+    assert_eq!(pending.verify(&repo), BranchMissing);
+    push_chosen(&repo, &target, &Cancel::default()).unwrap();
+    assert_eq!(pending.verify(&repo), Found);
+
+    // Klon baru punya path, HEAD, dan tujuan yang sama.
+    std::fs::rename(&repo, store.path().join("old")).unwrap();
+    let replacement = store.clone("team", "second");
+    git(&replacement, &["remote", "add", "fork", &store.url("mine")]);
+    assert_eq!(head(&replacement), target.commit);
+    assert_eq!(pending.verify(&replacement), Unknown);
+}

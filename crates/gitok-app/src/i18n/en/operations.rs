@@ -61,6 +61,8 @@ pub(crate) const COMMIT_FOUND_ON_REMOTE: &str = "Commit found on remote";
 pub(crate) const REMOTE_BRANCH_NOT_FOUND: &str = "Branch not found on the remote";
 pub(crate) const COMMIT_NOT_FOUND: &str =
     "Commit not found. Compare the destination before pushing again";
+pub(crate) const PUSH_TARGET_UNKNOWN: &str =
+    "Push status unknown. Could not verify the original repository and destination.";
 pub(crate) const PUSH_UNKNOWN: &str =
     "Push status unknown. Check the connection and try checking again";
 pub(crate) const NEW_DESTINATION: &str = "New branch. Push once will create it.";

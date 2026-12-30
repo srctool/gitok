@@ -24,7 +24,7 @@ pub(super) struct Destination {
     pub(super) branch: String,
     address: String,
     address_id: u64,
-    recovery_id: [u8; 32],
+    recovery_id: Option<[u8; 32]>,
     github: Option<String>,
     pull_request: Option<PullRequestLink>,
     tracking_ref: Option<String>,
@@ -312,7 +312,18 @@ fn resolve(
         branch: dst.into(),
         address,
         address_id: STATE.hash_one(urls),
-        recovery_id: <sha2::Sha256 as sha2::Digest>::digest(urls.as_bytes()).into(),
+        // URL yang sama juga bisa dipakai klon pengganti di path semula.
+        recovery_id: crate::WorktreeGuard::capture(repo).map(|guard| {
+            use sha2::Digest as _;
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut key = DefaultHasher::new();
+            guard.hash(&mut key);
+            sha2::Sha256::new()
+                .chain_update(key.finish().to_le_bytes())
+                .chain_update(urls.as_bytes())
+                .finalize()
+                .into()
+        }),
         track: merges.is_empty() && same && specs.is_empty() && tracking_ref.is_some(),
         tracking_ref,
         separate_url: remote.push.is_some(),
@@ -351,32 +362,48 @@ impl PushCheckpoint {
             remote: route.remote.clone(),
             destination: route.branch.clone(),
             manual: route.manual,
-            address: route.recovery_id,
+            address: route.recovery_id?,
         })
     }
 
-    /// Hanya baca. Jangan mengirim ulang meskipun hasil belum diketahui.
-    pub fn verify(&self, repo: &Path) -> PushReceipt {
+    pub fn commit(&self) -> &str {
+        &self.commit
+    }
+
+    pub fn label(&self) -> String {
+        format!("{}/{}", self.remote, self.destination)
+    }
+
+    /// Bangun ulang tujuan dari konfigurasi lokal, tanpa menghubungi server.
+    fn restore(&self, repo: &Path) -> Option<super::PushTarget> {
         if !matches!(self.commit.len(), 40 | 64)
             || !self.commit.bytes().all(|b| b.is_ascii_hexdigit())
         {
-            return PushReceipt::Unknown;
+            return None;
         }
         let manual = self
             .manual
             .then_some((self.remote.as_str(), self.destination.as_str()));
-        let Ok(push_config) = PushConfig::read_for(repo, &self.branch, manual) else {
-            return PushReceipt::Unknown;
-        };
+        let push_config = PushConfig::read_for(repo, &self.branch, manual).ok()?;
         let target = super::PushTarget {
             branch: self.branch.clone(),
             commit: self.commit.clone(),
             push_config,
         };
-        if Self::capture(&target).as_ref() != Some(self) {
-            return PushReceipt::Unknown;
-        }
-        check_push(repo, &target).unwrap_or(PushReceipt::Unknown)
+        (Self::capture(&target).as_ref() == Some(self)).then_some(target)
+    }
+
+    /// Kembalikan tujuan tervalidasi untuk perbandingan dan pencegahan Push ganda.
+    pub fn check(&self, repo: &Path) -> Option<(super::PushTarget, PushReceipt)> {
+        let target = self.restore(repo)?;
+        let receipt = check_push(repo, &target).unwrap_or(PushReceipt::Unknown);
+        Some((target, receipt))
+    }
+
+    /// Hanya baca. Jangan mengirim ulang meskipun hasil belum diketahui.
+    pub fn verify(&self, repo: &Path) -> PushReceipt {
+        self.check(repo)
+            .map_or(PushReceipt::Unknown, |(_, receipt)| receipt)
     }
 }
 

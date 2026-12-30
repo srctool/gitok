@@ -4,13 +4,22 @@ use super::{
     notice::{BatchFailure, Kind, Notice},
 };
 use crate::i18n::operations as operations_text;
-use gitok_core::{PushReceipt, PushTarget};
+use gitok_core::{PushCheckpoint, PushReceipt, PushTarget};
 use gpui_kit::{AppContext as _, Context, Window};
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq)]
+enum Source {
+    Live(PushTarget),
+    Interrupted {
+        saved: PushCheckpoint,
+        checked: Option<PushTarget>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct PushCheck {
-    pub(super) target: PushTarget,
+    source: Source,
     pending: Option<Arc<()>>,
     result: Option<String>,
 }
@@ -18,9 +27,40 @@ pub(super) struct PushCheck {
 impl PushCheck {
     pub(super) fn new(target: PushTarget) -> Self {
         Self {
-            target,
+            source: Source::Live(target),
             pending: None,
             result: None,
+        }
+    }
+
+    pub(super) fn interrupted(saved: PushCheckpoint) -> Self {
+        Self {
+            source: Source::Interrupted {
+                saved,
+                checked: None,
+            },
+            pending: None,
+            result: None,
+        }
+    }
+
+    pub(super) fn recovered(&self) -> bool {
+        matches!(self.source, Source::Interrupted { .. })
+    }
+
+    pub(super) fn target(&self) -> Option<&PushTarget> {
+        match &self.source {
+            Source::Live(target) => Some(target),
+            Source::Interrupted { checked, .. } => checked.as_ref(),
+        }
+    }
+
+    pub(super) fn matches(&self, target: &PushTarget) -> bool {
+        match &self.source {
+            Source::Live(original) => original == target,
+            Source::Interrupted { saved, .. } => {
+                PushCheckpoint::capture(target).as_ref() == Some(saved)
+            }
         }
     }
 
@@ -29,7 +69,13 @@ impl PushCheck {
     }
 
     pub(super) fn summary(&self) -> String {
-        let label = self.target.push_config.label().unwrap_or_default();
+        let (commit, label) = match &self.source {
+            Source::Live(target) => (
+                target.commit.as_str(),
+                target.push_config.label().unwrap_or_default(),
+            ),
+            Source::Interrupted { saved, .. } => (saved.commit(), saved.label()),
+        };
         let state = if self.checking() {
             operations_text::CHECKING_REMOTE
         } else {
@@ -37,7 +83,7 @@ impl PushCheck {
                 .as_deref()
                 .unwrap_or(operations_text::PUSH_NOT_CONFIRMED)
         };
-        crate::i18n::remotes::push_check(state, &self.target.commit, &label)
+        crate::i18n::remotes::push_check(state, commit, &label)
     }
 }
 
@@ -98,11 +144,26 @@ impl Gitok {
         }
         let token = Arc::new(());
         check.pending = Some(token.clone());
-        let target = check.target.clone();
+        let mut source = check.source.clone();
         cx.notify();
         cx.spawn_in(window, async move |owner, cx| {
-            let result = cx
-                .background_spawn(async move { gitok_core::check_push(&path, &target) })
+            let (source, result) = cx
+                .background_spawn(async move {
+                    let result = match &mut source {
+                        Source::Live(target) => gitok_core::check_push(&path, target),
+                        Source::Interrupted { saved, checked } => match saved.check(&path) {
+                            Some((target, receipt)) => {
+                                *checked = Some(target);
+                                Ok(receipt)
+                            }
+                            None => {
+                                *checked = None;
+                                Ok(PushReceipt::Unknown)
+                            }
+                        },
+                    };
+                    (source, result)
+                })
                 .await;
             let _ = owner.update(cx, |app, cx| {
                 let Some((repo, check)) =
@@ -118,11 +179,14 @@ impl Gitok {
                     return;
                 }
                 check.pending = None;
-                let confirmed = matches!(result, Ok(PushReceipt::Found));
-                let message = match result {
+                check.source = source;
+                let message = match &result {
                     Ok(PushReceipt::Found) => {
-                        app.confirmed_pushes
-                            .insert(repo.clone(), check.target.clone());
+                        let target = check.target().expect("receipt for a verified target");
+                        app.confirmed_pushes.insert(repo.clone(), target.clone());
+                        app.project
+                            .problems
+                            .resolved(repo, &super::queue::Action::Push(target.clone()));
                         operations_text::COMMIT_FOUND_ON_REMOTE.into()
                     }
                     Ok(PushReceipt::BranchMissing) => {
@@ -133,14 +197,19 @@ impl Gitok {
                         app.confirmed_pushes.remove(repo);
                         operations_text::COMMIT_NOT_FOUND.into()
                     }
+                    Ok(PushReceipt::Unknown) if check.target().is_none() => {
+                        operations_text::PUSH_TARGET_UNKNOWN.into()
+                    }
                     Ok(PushReceipt::Unknown) => operations_text::PUSH_UNKNOWN.into(),
                     Err(error) => gitok_core::redact_diagnostic(&error.to_string()),
                 };
                 check.result = Some(message);
-                if confirmed {
-                    app.project
-                        .problems
-                        .resolved(repo, &super::queue::Action::Push(check.target.clone()));
+                if !batch
+                    && check.recovered()
+                    && !matches!(result, Ok(PushReceipt::Found))
+                    && let Some(notice) = &app.notice
+                {
+                    app.project.problems.remember(notice);
                 }
                 cx.notify();
             });

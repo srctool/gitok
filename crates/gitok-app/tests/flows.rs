@@ -282,35 +282,8 @@ fn crash_and_reopen(gitok: &Path, root: &Path, environment: &[(&str, OsString)])
     app.arg("--check-flows")
         .arg(&project)
         .envs(environment.iter().map(|(k, v)| (k, v)));
-    let mut child = app
-        .env("GITOK_CHECK_RECOVERY", "interrupt")
-        .spawn()
-        .unwrap();
-    let started = std::time::Instant::now();
-    while !root.join("slow.ready").exists() {
-        if child.try_wait().unwrap().is_some() {
-            return ExitCode::FAILURE;
-        }
-        if started.elapsed() > Duration::from_secs(60) {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("no active operation to interrupt");
-        }
-        thread::sleep(Duration::from_millis(25));
-    }
-    child.kill().unwrap();
-    assert!(!child.wait().unwrap().success());
-    // Tunggu Git anak selesai agar tes juga mencakup hasil yang tiba setelah aplikasi mati.
-    let started = std::time::Instant::now();
-    while !fs::read_to_string(root.join("slow.log"))
-        .unwrap_or_default()
-        .contains("finished")
-    {
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "interrupted command did not finish"
-        );
-        thread::sleep(Duration::from_millis(50));
+    if !interrupt(&mut app, root, "interrupt") {
+        return ExitCode::FAILURE;
     }
     let auth = project.join("libs/auth");
     let git = |args: &[&str]| {
@@ -341,7 +314,53 @@ fn crash_and_reopen(gitok: &Path, root: &Path, environment: &[(&str, OsString)])
             return ExitCode::FAILURE;
         }
     }
+    for (phase, restore) in [
+        ("before-push", "restore-missing"),
+        ("after-push", "restore-found"),
+    ] {
+        if !interrupt(&mut app, root, phase)
+            || !app
+                .env("GITOK_CHECK_RECOVERY", restore)
+                .status()
+                .unwrap()
+                .success()
+        {
+            return ExitCode::FAILURE;
+        }
+    }
     ExitCode::SUCCESS
+}
+
+fn interrupt(app: &mut Command, root: &Path, phase: &str) -> bool {
+    let mut child = app.env("GITOK_CHECK_RECOVERY", phase).spawn().unwrap();
+    let started = std::time::Instant::now();
+    while !root.join("slow.ready").exists() {
+        if child.try_wait().unwrap().is_some() {
+            return false;
+        }
+        if started.elapsed() > Duration::from_secs(60) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("no active operation to interrupt");
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    fs::remove_file(root.join("slow.ready")).unwrap();
+    // Tunggu Git anak selesai agar tes juga mencakup hasil yang tiba setelah aplikasi mati.
+    let started = std::time::Instant::now();
+    while !fs::read_to_string(root.join("slow.log"))
+        .unwrap_or_default()
+        .contains("finished")
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "interrupted command did not finish"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    true
 }
 
 /// Gunakan proyek yang sama, tetapi pengaturan baru untuk setiap peluncuran.
@@ -430,6 +449,20 @@ fn pretend_to_be_git() -> ExitCode {
         use std::os::unix::process::CommandExt as _;
         // Tanpa proses tambahan, supaya pembatalan sampai langsung ke git.
         panic!("could not run git: {}", command.exec());
+    }
+    // Tahan balasan Git tepat sebelum atau sesudah Push diterima server lokal.
+    if is_slow && let Ok(phase) = fs::read_to_string(slow.with_extension("push")) {
+        if phase == "after-push" {
+            assert!(command.status().unwrap().success());
+        }
+        let ready = slow.with_extension("ready");
+        fs::write(&ready, "ready").unwrap();
+        let start = std::time::Instant::now();
+        while ready.exists() && start.elapsed() < Duration::from_secs(30) {
+            thread::sleep(Duration::from_millis(25));
+        }
+        log(&slow, "finished");
+        return ExitCode::FAILURE;
     }
     let status = command.status().unwrap();
     if is_slow {

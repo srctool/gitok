@@ -1,6 +1,6 @@
 use std::{fs, path::Path, time::Duration};
 
-use super::{Flow, Page, check, git, head, subject};
+use super::{Action, Flow, Page, check, git, head, notice, save, subject};
 
 pub(super) async fn run(flow: &mut Flow<'_>, phase: &str) {
     let root = flow.with(|app, _, _| app.project.root().unwrap().to_owned());
@@ -70,6 +70,91 @@ pub(super) async fn run(flow: &mut Flow<'_>, phase: &str) {
             );
             flow.stop_counting();
         }
+        "before-push" | "after-push" => {
+            flow.select(&root);
+            if phase == "before-push" {
+                save(&root, "local.txt", "not sent yet\n");
+                fs::write(root.join("staged.txt"), "keep staged\n").unwrap();
+                git(&root, &["add", "staged.txt"]);
+                let fork = root.parent().unwrap().join("core.git");
+                git(&root, &["remote", "add", "fork", fork.to_str().unwrap()]);
+            }
+            flow.reload().await;
+            let target = push_target(flow, &root, phase == "after-push");
+            fs::write(flow.slow.with_extension("push"), phase).unwrap();
+            flow.count_git(&[" push "]);
+            flow.with(|app, window, cx| app.act(root.clone(), Action::Push(target), window, cx));
+            flow.pause(Duration::from_secs(30)).await;
+            check::fail("test process did not interrupt Push");
+        }
+        "restore-missing" | "restore-found" => {
+            let found = phase == "restore-found";
+            let target = push_target(flow, &root, found);
+            let notice = flow.error();
+            if !found {
+                let url = git(&root, &["remote", "get-url", "origin"]);
+                let fork = git(&root, &["remote", "get-url", "fork"]);
+                git(&root, &["remote", "set-url", "origin", &fork]);
+                let changed = check_remote(flow).await;
+                flow.check(
+                    "a changed push URL stays unverified",
+                    changed.contains("Push status unknown"),
+                    changed,
+                );
+                git(&root, &["remote", "set-url", "origin", &url]);
+
+                let remote = root.parent().unwrap().join("app.git");
+                let offline = remote.with_extension("offline");
+                fs::rename(&remote, &offline).unwrap();
+                let unavailable = check_remote(flow).await;
+                fs::rename(offline, remote).unwrap();
+                flow.check(
+                    "an offline server stays unverified",
+                    unavailable.contains("Push status unknown"),
+                    unavailable,
+                );
+            }
+            let result = check_remote(flow).await;
+            let blocked =
+                flow.with(|app, _, _| app.refusal_of(&root, &Action::Push(target.clone())));
+            let expected = if found {
+                "Commit found on remote"
+            } else {
+                "Commit not found"
+            };
+            flow.check(
+                "Check remote verifies the original Push after restart",
+                notice.contains("No operation was replayed")
+                    && result.contains(expected)
+                    && result.contains(&target.push_config.label().unwrap())
+                    && (blocked == Some("Commit already confirmed on the remote")) == found,
+                format_args!("{notice} {result} {blocked:?}"),
+            );
+            let remote = root.parent().unwrap().join("app.git");
+            let fork = root.parent().unwrap().join("core.git");
+            let intact = head(&remote) == git(&root, &["rev-parse", "HEAD^"])
+                && subject(&root) == "Edit local.txt"
+                && git(&root, &["diff", "--cached", "--name-only"]) == "staged.txt"
+                && (!found || git(&fork, &["rev-parse", "refs/heads/review"]) == head(&root))
+                && flow.slow_counts() == (1, 1);
+            flow.check(
+                "restart never repeats Push or changes HEAD or staging",
+                intact,
+                result,
+            );
+            if !found {
+                flow.click_control(super::COMPARE_PUSH);
+                flow.until("comparison for interrupted Push", |app| {
+                    app.navigation
+                        .tab()
+                        .commit
+                        .as_ref()
+                        .is_some_and(|c| c.comparison.is_some() && c.details.is_some())
+                })
+                .await;
+            }
+            flow.stop_counting();
+        }
         "clean" => {
             let notice = flow.error();
             let clean = flow.message(&root).is_empty()
@@ -79,4 +164,34 @@ pub(super) async fn run(flow: &mut Flow<'_>, phase: &str) {
         }
         _ => check::fail("unknown recovery phase"),
     }
+}
+
+fn push_target(flow: &mut Flow<'_>, root: &Path, manual: bool) -> gitok_core::PushTarget {
+    let target = flow.status(root).branch.push_target().unwrap();
+    if !manual {
+        return target;
+    }
+    let fork = gitok_core::remotes(root)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.name == "fork")
+        .unwrap();
+    target.for_remote(root, &fork, "review").unwrap().0
+}
+
+async fn check_remote(flow: &mut Flow<'_>) -> String {
+    flow.draw();
+    flow.click_control(super::CHECK_REMOTE);
+    let summary = |app: &super::Gitok| {
+        let notice::Kind::Operation {
+            push: Some(check), ..
+        } = &app.notice.as_ref()?.kind
+        else {
+            return None;
+        };
+        (!check.checking()).then(|| check.summary())
+    };
+    flow.until("interrupted Push receipt", |app| summary(app).is_some())
+        .await;
+    flow.with(|app, _, _| summary(app).unwrap())
 }

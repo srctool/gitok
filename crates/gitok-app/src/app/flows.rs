@@ -363,7 +363,8 @@ pub(super) const SYNC: usize = 22;
 pub(super) const DIAGNOSTICS: usize = 23;
 pub(super) const FIRST_TAB: usize = 24;
 pub(super) const STASH_LINES: usize = FIRST_TAB + Page::ALL.len();
-const CONTROL_COUNT: usize = STASH_LINES + 1;
+pub(super) const CHECK_REMOTE: usize = STASH_LINES + 1;
+const CONTROL_COUNT: usize = CHECK_REMOTE + 1;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {

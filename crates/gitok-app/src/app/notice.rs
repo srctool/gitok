@@ -202,7 +202,11 @@ impl Gitok {
                 let name = repo.file_name().unwrap_or_default().to_string_lossy();
                 let staged_first = step == crate::i18n::job_keys::COMMIT;
                 let step = crate::i18n::jobs::label(step);
-                let details = operation_details(&name, step, &text);
+                let details = if push.as_ref().is_some_and(|check| check.recovered()) {
+                    gitok_core::redact_diagnostic(&text)
+                } else {
+                    operation_details(&name, step, &text)
+                };
                 let summary = push.as_ref().map(|check| check.summary());
                 let shown = if expanded {
                     match summary {
@@ -286,9 +290,13 @@ impl Gitok {
                                 cx.listener(|app, _, window, cx| app.check_remote(window, cx)),
                             );
                         }
+                        #[cfg(not(feature = "production"))]
+                        let button = super::flows::measure(button, super::flows::CHECK_REMOTE);
                         actions = actions.child(button);
-                        if check.target.push_config.tracking_ref().is_some() {
-                            let target = check.target.clone();
+                        if let Some(target) = check.target()
+                            && target.push_config.tracking_ref().is_some()
+                        {
+                            let target = target.clone();
                             let source = repo.clone();
                             let compare = outlined(
                                 crate::components::button(
@@ -330,7 +338,8 @@ impl Gitok {
                                 app.show_page(super::navigation::Page::Remotes, cx)
                             }));
                             actions = actions.child(choose);
-                            if let Some(slug) = check.target.push_config.github() {
+                            if let Some(slug) = check.target().and_then(|t| t.push_config.github())
+                            {
                                 let url = format!("https://github.com/{slug}/fork");
                                 actions = actions.child(
                                     outlined(

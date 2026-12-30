@@ -6,6 +6,7 @@ pub(crate) mod agents;
 pub(crate) mod changes;
 pub(crate) mod cleanup;
 pub(crate) mod controls;
+pub(crate) mod dependency_graph;
 pub(crate) mod discard;
 pub(crate) mod guided;
 pub(crate) mod health;

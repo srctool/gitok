@@ -18,6 +18,7 @@ mod compose_all;
 mod context_menu;
 mod daily;
 mod dashboard;
+mod dependency_graph;
 mod dialog;
 mod diff;
 mod diff_theme;

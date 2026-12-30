@@ -32,6 +32,22 @@ menyamarkan pola kredensial dan direktori pengguna sebelum membentuk
 `GitError::Failed`. Keluaran yang berhasil tetap berupa byte asli agar nama
 file dan isi blob tidak berubah. Riwayat Activity hanya menyimpan ringkasan.
 
+## Diagnosis operasi yang terhenti
+
+Di [health.rs](../crates/gitok-core/src/health.rs), buat `OperationContext`
+saat pengguna menyetujui operasi. Sertakan tujuan eksplisit untuk **Push once**.
+Jalankan `diagnose` di luar thread UI agar pembacaan status tidak menahan
+jendela. Diagnosis memeriksa identitas worktree, operasi aktif, konflik, kunci
+index, HEAD dan upstream. Perubahan tab tidak mengubah repo yang diperiksa.
+
+`CommandResult::Blocked` berarti pemeriksaan awal menghentikan operasi.
+Kegagalan proses saja belum memastikan hasilnya. Untuk penulisan beberapa
+file, `GitError::WriteFailed` membawa jumlah file yang selesai, tersisa
+dan belum terverifikasi. Gunakan `outcome` untuk langkah terakhir dan
+`overall()` untuk rangkaian yang sudah menyelesaikan beberapa langkah.
+Hanya `check_push` yang menanyakan hasil ke server. Keduanya tidak
+mengulangi operasi tulis. Contoh ada di [tes diagnosis](../crates/gitok-core/tests/health.rs).
+
 ## Pemilik keadaan
 
 `Gitok` di [app.rs](../crates/gitok-app/src/app.rs) menyatukan bagian-bagian ini.

@@ -29,6 +29,7 @@ mod git;
 pub use git::{Signature, SignatureProblem, verify_signature};
 mod github;
 mod grouping;
+pub mod health;
 mod history;
 pub mod hosting;
 mod recovery;

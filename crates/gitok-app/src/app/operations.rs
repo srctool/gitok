@@ -353,6 +353,7 @@ impl Gitok {
                 if matches!(
                     error,
                     GitError::Failed(_)
+                        | GitError::WriteFailed { .. }
                         | GitError::WouldOverwrite { .. }
                         | GitError::NotInstalled
                         | GitError::Unavailable(_)

@@ -85,13 +85,20 @@ pub fn discard(repo: &Path, changes: &[Change], trash: &impl Trash) -> Result<()
             )));
         }
         let untouched = created[index + 1..].iter().chain(&existing);
-        return Err(GitError::Failed(outcome(
-            format!("{path} could not be moved to the {name}. {reason}"),
-            [
-                (format!("Already in the {name}"), moved.iter().collect()),
-                ("Not touched".into(), untouched.collect()),
-            ],
-        )));
+        return Err(GitError::WriteFailed {
+            files: crate::health::FileProgress {
+                completed: moved.len(),
+                remaining: changes.len() - moved.len(),
+                unverified: 0,
+            },
+            detail: outcome(
+                format!("{path} could not be moved to the {name}. {reason}"),
+                [
+                    (format!("Already in the {name}"), moved.iter().collect()),
+                    ("Not touched".into(), untouched.collect()),
+                ],
+            ),
+        });
     }
     let restored = cleaned
         // Bisa saja baru muncul selagi file lain dipindahkan.
@@ -128,18 +135,25 @@ pub fn discard(repo: &Path, changes: &[Change], trash: &impl Trash) -> Result<()
             Some(_) => unknown.push(file),
         }
     }
-    Err(GitError::Failed(outcome(
-        format!("{error}\nReview the current files and index before retrying."),
-        [
-            (
-                format!("Already in the {}", trash.name()),
-                moved.iter().collect(),
-            ),
-            ("Restored".into(), done),
-            ("Not restored".into(), left),
-            ("Unverified".into(), unknown),
-        ],
-    )))
+    Err(GitError::WriteFailed {
+        files: crate::health::FileProgress {
+            completed: moved.len() + done.len(),
+            remaining: left.len(),
+            unverified: unknown.len(),
+        },
+        detail: outcome(
+            format!("{error}\nReview the current files and index before retrying."),
+            [
+                (
+                    format!("Already in the {}", trash.name()),
+                    moved.iter().collect(),
+                ),
+                ("Restored".into(), done),
+                ("Not restored".into(), left),
+                ("Unverified".into(), unknown),
+            ],
+        ),
+    })
 }
 
 /// Periksa semua yang bisa diketahui sebelum file pertama disentuh.

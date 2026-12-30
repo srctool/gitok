@@ -28,6 +28,11 @@ pub enum GitError {
     NoFolder(PathBuf),
     /// Git berjalan tetapi gagal; isinya pesan dari git.
     Failed(String),
+    /// Hasil pembacaan ulang per file setelah operasi gagal.
+    WriteFailed {
+        detail: String,
+        files: crate::health::FileProgress,
+    },
     /// Kandidat dari simulasi Git. UI hanya membuka entri status yang cocok.
     WouldOverwrite { path: PathBuf, destination: String },
     /// Dihentikan atas permintaan pengguna; isinya akibat yang perlu diketahui.
@@ -52,7 +57,7 @@ impl fmt::Display for GitError {
                  connected.",
                 path.display()
             ),
-            Self::Failed(message) => f.write_str(message),
+            Self::Failed(message) | Self::WriteFailed { detail: message, .. } => f.write_str(message),
             Self::WouldOverwrite { path, destination } => f.write_str(&diagnostics::redact(&format!(
                 "Local changes to {} would be overwritten by {destination}. Move or back up the file before continuing.",
                 path.display()

@@ -79,14 +79,26 @@ fn index_failure(repo: &Path, changes: &[Change], staging: bool, error: GitError
             unknown.push(file);
         }
     }
-    GitError::Failed(crate::discard::outcome(
-        format!("{error}\nReview the current files and index before retrying."),
-        [
-            ("Staged".into(), staged),
-            ("Unstaged".into(), unstaged),
-            ("Unverified".into(), unknown),
-        ],
-    ))
+    let (completed, remaining) = if staging {
+        (staged.len(), unstaged.len())
+    } else {
+        (unstaged.len(), staged.len())
+    };
+    GitError::WriteFailed {
+        files: crate::health::FileProgress {
+            completed,
+            remaining,
+            unverified: unknown.len(),
+        },
+        detail: crate::discard::outcome(
+            format!("{error}\nReview the current files and index before retrying."),
+            [
+                ("Staged".into(), staged),
+                ("Unstaged".into(), unstaged),
+                ("Unverified".into(), unknown),
+            ],
+        ),
+    }
 }
 
 /// Commit isi area stage. Hook dan tanda tangan berlaku seperti di terminal.

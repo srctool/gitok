@@ -191,7 +191,9 @@ fn a_partial_write_reports_only_confirmed_results_and_preserves_the_rest() {
         for path in ["a", "b", "c"] {
             common::write(dir, path, "edited");
         }
-        let changes = common::status(dir).unstaged;
+        let status = common::status(dir);
+        let context = gitok_core::health::OperationContext::capture(dir, &status.branch, None);
+        let changes = status.unstaged;
         let git = real.display();
         let fake = script(
             tools.path(),
@@ -227,7 +229,19 @@ if "%~4"=="--literal-pathspecs" if "%~5"=="{op}" (
             gitok_core::discard(dir, &changes, &common::NoTrash)
         };
         gitok_core::set_git_program(None);
-        let error = result.unwrap_err().to_string();
+        use gitok_core::health::{CommandResult, FileProgress, Outcome};
+        let failure = result.unwrap_err();
+        let report = context.diagnose(CommandResult::Failed(&failure), 0);
+        assert_eq!(report.outcome, Outcome::Partial);
+        assert_eq!(
+            report.files,
+            Some(FileProgress {
+                completed: 1,
+                remaining: 1,
+                unverified: 1
+            })
+        );
+        let error = failure.to_string();
         assert_eq!(common::git(dir, &["rev-parse", "HEAD"]), before);
         assert_eq!(fs::read(dir.join("c")).unwrap(), b"edited");
         assert!(fs::read(dir.join("b")).unwrap().starts_with(b"truncated"));

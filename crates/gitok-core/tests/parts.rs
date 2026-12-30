@@ -46,7 +46,12 @@ fn parts(dir: &Path, area: Area, name: &str) -> (Change, Vec<Hunk>) {
 
 fn message<T: std::fmt::Debug>(result: Result<T, GitError>) -> String {
     match result {
-        Err(GitError::Failed(message)) => message,
+        Err(
+            GitError::Failed(message)
+            | GitError::WriteFailed {
+                detail: message, ..
+            },
+        ) => message,
         other => panic!("{other:?}"),
     }
 }

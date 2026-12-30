@@ -120,8 +120,12 @@ impl WorktreeGuard {
         })
     }
 
-    pub fn matches(&self, repo: &Path) -> bool {
+    pub(crate) fn same_directories(&self, repo: &Path) -> bool {
         Self::capture(repo).is_some_and(|now| now.root == self.root && now.git_dir == self.git_dir)
+    }
+
+    pub fn matches(&self, repo: &Path) -> bool {
+        self.same_directories(repo)
             && repository_root(repo).is_ok_and(|root| {
                 same_file::Handle::from_path(root).is_ok_and(|actual| actual == self.root)
             })

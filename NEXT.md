@@ -4,9 +4,9 @@
 
 ## Urutan kerja
 
-**Aktif · [UX-19.22 — Verifikasi ulang cakupan](#fase-c-verifikasi-lintas-platform)**
+**Aktif · [UX-21.01 — Combobox di Settings](#ux-21-combobox-di-settings)**
 
-Verifikasi pemulihan, anomali dan lima klik pada macOS, Windows dan Linux. Selama CI berjalan, lanjutkan `FEAT-64` sesuai antrean fitur.
+Sambil menunggu kesepakatan cakupan Ignore di `FEAT-32.01`, uji combobox pertama dengan klik dan keyboard sebelum memperluasnya ke semua pilihan.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -21,17 +21,17 @@ Kerjakan satu butir sampai terverifikasi. Urutan di bawah mendahulukan risiko ke
 | 3 · Selesai | [`FEAT-33.01` · Diagnosis bersama](#repository-health) | Gunakan kasus `UX-19.14`–`UX-19.18` untuk membedakan operasi yang ditolak, berhasil sebagian, atau belum pasti hasilnya. Sertakan repo dan target asal. |
 | 4 · Selesai | [`UX-19.19` · Akses → `UX-19.20` · Commit](#akses-dan-commit-yang-ditolak) | Diagnosis membedakan masalah koneksi, akses, dan aturan server. Draf tetap ada saat Commit gagal. Satu konfirmasi setelah perbaikan menghasilkan satu commit. |
 | 5 · Selesai | [`FEAT-33.02`–`FEAT-33.04` · Repository Health](#repository-health) | Pesan operasi, Changes, dan panel menawarkan tindakan yang sama. Dalam tes dua repo, pulihkan satu dari terminal. Hanya masalah yang terbukti selesai yang hilang. |
-| 6 | [`UX-19.21` → `UX-19.22` · Verifikasi lintas platform](#fase-c-verifikasi-lintas-platform) | Tambahkan kasus anomali, jalankan matriks OS dan versi Git, lalu perbarui [peta cakupan](docs/cakupan-git.md) dengan bukti dan kekurangannya. |
+| 6 · Selesai | [`UX-19.21` → `UX-19.22` · Verifikasi lintas platform](#fase-c-verifikasi-lintas-platform) | Tambahkan kasus anomali, jalankan matriks OS dan versi Git, lalu perbarui [peta cakupan](docs/cakupan-git.md) dengan bukti dan kekurangannya. |
 
-**Sudah diverifikasi** · [Fase A](#fase-a-perlindungan-data-dan-target-operasi) (`UX-19.09`–`UX-19.13`) dan [Fase B](#fase-b-diagnosis-dan-pemulihan) (`UX-19.14`–`UX-19.20`). Gunakan tesnya untuk mendeteksi regresi. [Audit pada `c02321d`](docs/cakupan-git.md) merekam kondisi sebelum perbaikan.
+**Sudah diverifikasi** · [Fase A](#fase-a-perlindungan-data-dan-target-operasi) (`UX-19.09`–`UX-19.13`), [Fase B](#fase-b-diagnosis-dan-pemulihan) (`UX-19.14`–`UX-19.20`) dan [Fase C](#fase-c-verifikasi-lintas-platform). Gunakan tesnya untuk mendeteksi regresi. [Audit pada `c02321d`](docs/cakupan-git.md) merekam kondisi sebelum perbaikan.
 
 ### Antrean fitur
 
-**Dahulukan [Workspace Branch Sets](#workspace-dan-submodule) (`FEAT-64`) setelah stabilisasi.** Fase A sudah memenuhi prasyaratnya. Mulai pengujian fase C dahulu. Bila hanya menunggu perangkat atau hasil CI, lanjutkan fitur yang siap sambil membiarkan verifikasi terkait terbuka. Regresi P0 tetap mendapat prioritas tertinggi.
+Workspace Branch Sets selesai. Lanjutkan dari baris terbuka pertama. Bila hanya menunggu perangkat atau hasil CI, lanjutkan fitur yang siap sambil membiarkan verifikasi terkait terbuka. Regresi P0 tetap mendapat prioritas tertinggi.
 
 | Urut | Hasil yang dituju | Urutan dan dependensi |
 | --- | --- | --- |
-| 1 | [Aktifkan satu tugas di beberapa repo](#workspace-dan-submodule) | `FEAT-64` memakai pratinjau `FEAT-55`. Uji dua repo dengan branch berbeda, kegagalan sebagian, dan buka ulang sesi tanpa checkout. |
+| 1 · Selesai | [Aktifkan satu tugas di beberapa repo](#workspace-dan-submodule) | `FEAT-64` memakai pratinjau `FEAT-55`. Uji dua repo dengan branch berbeda, kegagalan sebagian, dan buka ulang sesi tanpa checkout. |
 | 2 | Cegah perubahan yang tidak disengaja | [`FEAT-54` · Protected Branch](#operasi-git-sehari-hari) lalu [`FEAT-32` · Gitignore Assistant](#gitignore-assistant). Sepakati cakupan aturan di `FEAT-32.01` sebelum implementasi `.02`–`.04`. |
 | 3 | [Rapikan Settings](#ux-21-combobox-di-settings) | `UX-21.01`–`UX-21.05`. Uji klik dan keyboard pada komponen pertama sebelum memperluasnya ke semua pilihan. |
 | 4 | [Pulihkan perubahan lokal](#riwayat-lokal-dan-snapshot) | `FEAT-24` lalu `FEAT-25.01`–`FEAT-25.03`. Tentukan pengecualian file sensitif, kuota, dan retensi saat merancang penyimpanan. |
@@ -480,9 +480,7 @@ Gunakan enam kondisi `UX-19.15`–`UX-19.20` sebagai tes penerimaan [Repository 
 #### Fase C. Verifikasi lintas platform
 
 - [x] `UX-19.21` **Perluas matriks anomali.** Uji kepemilikan repo yang ditolak Git, benturan nama referensi saat Fetch, objek Git hilang, perubahan mode executable dan file dengan `assume-unchanged` atau `skip-worktree`. Catat gejala, dampak dan langkah pemulihan yang terverifikasi untuk tiap kasus. **Selesai 30 Desember 2026**. Commit `d693a87`. Lima [tes](crates/gitok-core/tests/anomalies.rs) lulus di macOS dengan Git 2.51.0. [Hasil verifikasi](docs/cakupan-git.md#fase-c--diagnosis-dan-pemulihan) mencakup kedua flag indeks.
-- [ ] `UX-19.22` **Verifikasi ulang cakupan.** Jalankan [tes workspace dan GUI](docs/pengembangan.md) untuk alur terdampak di macOS, Windows dan Linux. Sertakan pemulihan setelah interupsi serta Git minimum dan versi yang lebih baru sesuai `ENG-07`. Perbarui [peta cakupan](docs/cakupan-git.md) dengan hasil per platform, bukti tes dan kasus yang belum diuji. Pastikan alur harian yang sehat tetap memenuhi `UX-19.08`.
-
-  **Checkpoint 30 Desember 2026 pukul 11.56 WIB**. [CI 3c1bf60](https://github.com/srctool/gitok/actions/runs/52674998239) lulus 11 job pada percobaan pertama. Pemulihan otomatis dilewati karena CI sukses. Tes anomali lokal lulus pada d693a87. Berikutnya verifikasi matriks pemulihan dan lima klik di ketiga OS.
+- [x] `UX-19.22` **Verifikasi ulang cakupan.** Jalankan [tes workspace dan GUI](docs/pengembangan.md) untuk alur terdampak di macOS, Windows dan Linux. Sertakan pemulihan setelah interupsi serta Git minimum dan versi yang lebih baru sesuai `ENG-07`. Perbarui [peta cakupan](docs/cakupan-git.md) dengan hasil per platform, bukti tes dan kasus yang belum diuji. Pastikan alur harian yang sehat tetap memenuhi `UX-19.08`. **Selesai 30 Desember 2026**. [CI da89824](https://github.com/srctool/gitok/actions/runs/52682947007) lulus 11/11 job. Core pada Git 2.38.0 dan 2.56.1 di ketiga OS. GUI lulus 61 pemeriksaan tambahan per OS. [Hasil dan batas pengujian](docs/cakupan-git.md#verifikasi-lintas-platform--30-desember-2026).
 
 ### UX-20: Git CLI dan GitHub CLI
 
@@ -536,6 +534,8 @@ Jika pengguna mengatur [`gh` sebagai credential helper](https://cli.github.com/m
 Ganti deretan tombol pilihan tunggal di [Settings](crates/gitok-app/src/app/preferences.rs) dengan satu combobox per pengaturan. Saat tertutup, kontrol hanya menampilkan nilai aktif dan panah di sebelah kanan label. Jumlah opsi tidak boleh menambah tinggi baris.
 
 - [ ] `UX-21.01` Buat [komponen combobox bersama](crates/gitok-app/src/components.rs). Tampilkan daftar di atas konten tanpa menggeser pengaturan lain. Tandai nilai aktif, batasi tinggi daftar sesuai ruang jendela, dan izinkan pengguna menggulir daftar panjang.
+
+  **Checkpoint 30 Desember 2026 pukul 12.16 WIB**. Kuota tersisa 44%, batas berhenti 10%. Acuan e426887. Prototipe lokal di `components/combobox.rs` dan `app/preferences.rs` lolos cargo check. Uji Editor dan Terminal di jendela Dev, termasuk Enter, Spasi, Esc dan perubahan yang gagal disimpan. Pantau juga CI untuk FEAT-64 dan FEAT-54.
 - [ ] `UX-21.02` Mulai dari **Editor**, **Terminal**, dan **Agent**. Tawarkan hanya editor dan terminal yang terpasang. Jika daftarnya kosong, nonaktifkan kontrol dan jelaskan alasannya. Untuk Agent, pertahankan **No AI**, status ketersediaan, pemeriksaan program, dan tombol pemulihan seperti **Check again**.
 - [ ] `UX-21.03` Terapkan pola yang sama pada **External Diff Tool**, **Auto Fetch**, **When pulling**, **Theme**, **Font size**, **Start with**, dan **Motion**. Pertahankan keterangan dampak pilihan dan aksi **Choose executable…**. Jika pengguna membatalkan dialog, pertahankan nilai sebelumnya.
 - [ ] `UX-21.04` Dukung klik dan keyboard. Gunakan Tab untuk berpindah kontrol, Enter atau Spasi untuk membuka daftar, ↑/↓ untuk memindahkan sorotan, dan Enter untuk memilih. Esc atau klik di luar menutup daftar tanpa mengubah nilai. Jika validasi atau penyimpanan gagal, tampilkan alasannya dan pertahankan nilai lama.
@@ -712,7 +712,7 @@ Tabel ini menunjukkan hubungan [template commit](#alat-kerja-git), [Issues dan P
 | 7 | `FEAT-55` | Buat atau pindah branch di beberapa repo sekaligus |
 | 8 | `FEAT-56` | Uji PR di worktree terpisah |
 | 9 | `FEAT-58` | Susun dan kirim PR dari Gitok |
-| 10 | [`FEAT-64`](#workspace-dan-submodule) · direncanakan | Simpan dan aktifkan kembali kombinasi branch per tugas |
+| 10 | [`FEAT-64`](#workspace-dan-submodule) · selesai | Simpan dan aktifkan kembali kombinasi branch per tugas |
 
 #### Operasi Git sehari-hari
 
@@ -721,7 +721,7 @@ Tabel ini menunjukkan hubungan [template commit](#alat-kerja-git), [Issues dan P
 - [x] `FEAT-51` **Advanced History Search**. Perluas **Find commits** dengan filter penulis, rentang tanggal, branch, dan path. Tambahkan [pencarian di diff](https://git-scm.com/docs/git-log) untuk menemukan perubahan jumlah kemunculan teks (`-S`) atau pola pada baris yang ditambahkan atau dihapus (`-G`). Buka hasil langsung pada diff yang cocok. **Selesai 30 Desember 2026 pukul 04.54 WIB**. Commit a3fd26c. Tiga tes pencarian core, Clippy dan skenario GUI GITOK_CHECK_SEARCH lulus. Kueri branch, path berisi spasi dan -G membuka diff yang sesuai tanpa checkout.
 - [x] `FEAT-52` **Branch Cleanup**. Kelompokkan branch lokal yang sudah digabung ke branch acuan, kehilangan upstream, atau lama tidak aktif. Tampilkan waktu fetch terakhir dan commit yang belum masuk ke acuan. Kecualikan branch aktif, branch yang dilindungi, dan branch yang dipakai worktree lain. Minta konfirmasi sebelum menghapus branch lokal. Biarkan branch remote tetap utuh. **Selesai 30 Desember 2026 pukul 05.01 WIB**. Commit 670ad36. Tes Git dan GUI macOS lulus untuk proteksi, worktree, perubahan tip setelah pratinjau, konfirmasi dan remote yang tetap utuh. Branch aktif menjadi acuan. Ambang tidak aktif 90 hari.
 - [x] `FEAT-53` **Issue to Branch**. Dari detail issue di `FEAT-18`, pilih repo dan branch asal, lalu sunting usulan nama seperti `feat/123-google-login`. Simpan kaitan dengan repo sumber dan nomor issue agar `FEAT-27` bisa menyarankan footer `Refs` yang tepat, termasuk untuk fork. Uji dua repo dengan nomor issue yang sama. **Selesai 30 Desember 2026 pukul 04.46 WIB**. Commit 2f1652a. Delapan belas skenario GUI macOS lulus, termasuk dua sumber dengan nomor issue sama, pemilihan basis dan nama yang disunting. Git menolak bentrok atau perubahan lokal yang akan tertimpa.
-- [ ] `FEAT-54` **Protected Branch**. Izinkan pengguna menandai branch atau pola nama yang dilindungi per repo. Tampilkan peringatan sebelum commit atau push, termasuk dalam operasi massal. Bedakan aturan lokal dari aturan GitHub yang diketahui. Tawarkan pembuatan branch baru sambil mempertahankan draf dan perubahan lokal.
+- [x] `FEAT-54` **Protected Branch**. Izinkan pengguna menandai branch atau pola nama yang dilindungi per repo. Tampilkan peringatan sebelum commit atau push, termasuk dalam operasi massal. Bedakan aturan lokal dari aturan GitHub yang diketahui. Tawarkan pembuatan branch baru sambil mempertahankan draf dan perubahan lokal. **Selesai 30 Desember 2026**. [e426887](https://github.com/srctool/gitok/commit/e426887) memakai `gitok.protectedBranch` untuk nama dan awalan. Pada macOS 596 tes workspace dan 11 pemeriksaan GUI lulus, termasuk Push All, tujuan manual, penolakan server lokal, draf dan staging. Petunjuk GitHub bergantung pada penolakan yang tercatat, tanpa mengambil aturan privat.
 - [x] `FEAT-55` **Multi-Repo Branch Management**. Buat atau pindah branch serentak di repo pilihan. Tinjau branch asal dan tujuan tiap repo, perubahan lokal yang menghalangi, serta branch yang dipakai worktree lain. Jika sebagian gagal, tampilkan hasil per repo dan tawarkan untuk mengulang hanya langkah yang belum selesai. **Selesai 30 Desember 2026**. Commit 90f6995 di origin/main. Dialog Workspace branches memeriksa tiap repo, menampilkan hasil antrean, dan meninjau ulang hanya repo yang belum selesai. Uji GUI dua repo lulus, termasuk perubahan lokal setelah pratinjau. Clippy dev dan production lulus.
 
 #### Produktivitas dan kolaborasi
@@ -737,11 +737,9 @@ Tabel ini menunjukkan hubungan [template commit](#alat-kerja-git), [Issues dan P
 
 #### Workspace dan submodule
 
-[Fase A](#fase-a-perlindungan-data-dan-target-operasi) selesai. Ikuti [antrean fitur](#antrean-fitur) untuk jadwal `FEAT-64`. Saat menguji **Activate**, sertakan repo yang berpindah lokasi dan file lokal yang diabaikan agar perpindahan branch tidak menimpa pekerjaan pengguna.
+[Fase A](#fase-a-perlindungan-data-dan-target-operasi) selesai. Pertahankan uji perpindahan repo dan perlindungan file lokal saat memperluas operasi lintas repo.
 
-- [ ] `FEAT-64` **Workspace Branch Sets**. Simpan kombinasi branch per repo dengan nama tugas, misalnya `frontend` di `feat/login` dan `backend` di `main`. Saat pengguna memilih **Activate**, tinjau perbedaan dan branch yang hilang sebelum menjalankan `FEAT-55`. Membuka sesi `FEAT-46` tetap tidak memicu checkout.
-
-  **Saat giliran `FEAT-64` tiba**, periksa CI pada revisi kerja terbaru. Simpan nama tugas dan pemetaan path repo ke branch di [`settings.rs`](crates/gitok-app/src/settings.rs). Di [dialog workspace](crates/gitok-app/src/app/branches/workspace.rs), gunakan `BranchPlan::review` dengan `BranchIntent::Switch` untuk tujuan berbeda tiap repo. Tampilkan branch yang hilang, minta konfirmasi **Activate**, dan ulangi hanya langkah yang gagal. Uji dua repo, pastikan pemulihan sesi tidak memindahkan branch, lalu jalankan ulang seluruh tes.
+- [x] `FEAT-64` **Workspace Branch Sets**. Simpan kombinasi branch per repo dengan nama tugas, misalnya `frontend` di `feat/login` dan `backend` di `main`. Saat pengguna memilih **Activate**, tinjau perbedaan dan branch yang hilang sebelum menjalankan `FEAT-55`. Membuka sesi `FEAT-46` tetap tidak memicu checkout. **Selesai 30 Desember 2026** di [fcda21f](https://github.com/srctool/gitok/commit/fcda21f). Tes macOS dengan Git 2.51.0 lulus 595, diabaikan 9. Sepuluh pemeriksaan GUI memverifikasi dua tujuan berbeda, sesi tanpa checkout, branch hilang, pemulihan parsial dan perpindahan repo. Tes Core memblokir penggantian gitdir dan penimpaan file lokal yang diabaikan.
 
 - [ ] `FEAT-65` **Cross-Repo History Search**. Jalankan pencarian `FEAT-51` untuk pesan commit, perubahan kode, atau nomor issue di repo pilihan. Kelompokkan hasil menurut repo, buka diff di repo asal, dan tampilkan hasil yang sudah tersedia meski satu repo gagal dibaca.
 - [ ] `FEAT-66` **Submodule Dependency Graph**. Gambarkan hubungan induk dan submodule bertingkat. Pada tiap hubungan, tampilkan commit yang dicatat induk dan HEAD lokal submodule. Sorot perbedaan dan submodule yang belum tersedia. Hubungkan ke perbandingan `FEAT-19` dan pratinjau sinkronisasi `FEAT-10`.

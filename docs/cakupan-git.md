@@ -12,6 +12,18 @@
 | Diff hanya menunjukkan mode 100644 ke 100755 | Commit akan menambah izin eksekusi meski isi identik. | Tinjau mode di diff staged. Unstage mengembalikan mode indeks. Tes memakai `git update-index --chmod=+x` dan `core.filemode=false` agar tidak bergantung pada sistem file. |
 | Edit hilang dari Changes saat flag indeks aktif | Status bisa tampak bersih. Huruf `h` atau `S` muncul pada `git ls-files -v`. | Periksa konfigurasi sparse checkout dahulu. Di luar sparse checkout, hapus hanya flag yang sesuai dengan `git update-index --no-assume-unchanged -- file` atau `git update-index --no-skip-worktree -- file`. Periksa diff sebelum Stage. Flag file lain tetap utuh. |
 
+### Verifikasi lintas platform · 30 Desember 2026
+
+[CI da89824](https://github.com/srctool/gitok/actions/runs/52682947007) lulus 11 dari 11 job. Core diuji dengan Git runner dan [Git minimum](../scripts/test-minimum-git.sh). Setiap kelompok GUI tambahan memakai Git runner dan repositori sementara.
+
+| Platform | Core | App dan jendela |
+| --- | --- | --- |
+| macOS 15 | [2.56.1 dan 2.38.0](https://github.com/srctool/gitok/actions/runs/52682947007/job/163041241556) | [App](https://github.com/srctool/gitok/actions/runs/52682947007/job/163041240238), [alur utama dan 61 pemeriksaan](https://github.com/srctool/gitok/actions/runs/52682947007/job/163043138117) lulus. |
+| Ubuntu 24.04 | [2.56.1 dan 2.38.0](https://github.com/srctool/gitok/actions/runs/52682947007/job/163041240301) | [App](https://github.com/srctool/gitok/actions/runs/52682947007/job/163041240235), [X11 dan 61 pemeriksaan](https://github.com/srctool/gitok/actions/runs/52682947007/job/163043138246), [alur utama Wayland](https://github.com/srctool/gitok/actions/runs/52682947007/job/163043138138) lulus. |
+| Windows 2025 | [2.56.1.windows.2 dan MinGit 2.38.0.windows.1](https://github.com/srctool/gitok/actions/runs/52682947007/job/163041240280) | [App](https://github.com/srctool/gitok/actions/runs/52682947007/job/163041240220), [alur utama dan 61 pemeriksaan](https://github.com/srctool/gitok/actions/runs/52682947007/job/163043138302) lulus. |
+
+Enam skenario tambahan menguji pemulihan operasi terputus, pemeriksaan ulang Push anak, Repository Health, Commit yang ditolak, upstream dan alur harian hingga lima klik. Rincian per pemeriksaan tersedia di langkah **Check recovery and the five-click workflow**. Tes GUI dengan Git minimum, enam skenario tambahan di Wayland, gangguan jaringan nyata dan aturan server privat belum diuji dalam matriks ini.
+
 ## Kondisi awal sebelum fase A dan B
 
 Audit lokal atas `c02321d` pada macOS dengan Git 2.51.0. Dasar penilaian adalah perilaku aplikasi, tes yang dijalankan, dan 16 kondisi di [UX-19](../NEXT.md#ux-19-penanganan-anomali-git). Daftar ini tidak mengukur frekuensi masalah yang dialami pengguna.

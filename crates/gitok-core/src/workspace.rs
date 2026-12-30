@@ -106,7 +106,7 @@ pub fn repository_root(folder: &Path) -> Result<PathBuf, GitError> {
 
 /// Simpan identitas kedua direktori selama aksi menunggu. Path yang sama
 /// bisa menunjuk ke repo baru atau ke gitdir worktree lain.
-#[derive(Hash)]
+#[derive(Debug, Hash, PartialEq, Eq)]
 pub struct WorktreeGuard {
     root: same_file::Handle,
     git_dir: same_file::Handle,
@@ -125,10 +125,17 @@ impl WorktreeGuard {
     }
 
     pub fn matches(&self, repo: &Path) -> bool {
-        self.same_directories(repo)
-            && repository_root(repo).is_ok_and(|root| {
-                same_file::Handle::from_path(root).is_ok_and(|actual| actual == self.root)
-            })
+        self.try_matches(repo).unwrap_or(false)
+    }
+
+    /// Pertahankan kesalahan program Git agar pemulihan dapat menawari
+    /// pengguna pemeriksaan ulang tanpa mengulangi aksi.
+    pub fn try_matches(&self, repo: &Path) -> Result<bool, GitError> {
+        if !self.same_directories(repo) {
+            return Ok(false);
+        }
+        let root = repository_root(repo)?;
+        Ok(same_file::Handle::from_path(root).is_ok_and(|actual| actual == self.root))
     }
 }
 

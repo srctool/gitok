@@ -8,6 +8,7 @@ pub(crate) mod cleanup;
 pub(crate) mod controls;
 pub(crate) mod discard;
 pub(crate) mod guided;
+pub(crate) mod health;
 pub(crate) mod history;
 pub(crate) mod hosting;
 pub(crate) mod jobs;

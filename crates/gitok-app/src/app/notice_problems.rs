@@ -197,6 +197,7 @@ mod tests {
             kind: Kind::Operation {
                 repo: "app".into(),
                 step,
+                diagnosis: None,
                 expanded: false,
                 review: None,
                 push: None,

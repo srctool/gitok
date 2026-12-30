@@ -142,7 +142,7 @@ impl Gitok {
                 .and_then(|status| status.identity.clone());
         }
         self.clear_news();
-        let lane = self.operations.enqueue(job);
+        let lane = self.enqueue_job(job);
         self.work(lane, window, cx);
     }
 
@@ -157,6 +157,19 @@ impl Gitok {
         if let (Some(repo), Some(action)) = (self.navigation.repo().cloned(), action) {
             self.act(repo, action, window, cx);
         }
+    }
+
+    pub(super) fn enqueue_job(&mut self, mut job: Job) -> Option<LaneKey> {
+        job.session = Some(self.project.session.clone());
+        if let Some(status) = self
+            .project
+            .workspace()
+            .and_then(|w| w.find(&job.repo))
+            .and_then(|r| r.status())
+        {
+            job.capture_context(status);
+        }
+        self.operations.enqueue(job)
     }
 
     /// Kerjakan semua yang mengantre di `lane`. `None` berarti sudah ada yang
@@ -184,11 +197,10 @@ impl Gitok {
                 let _redraw = this.update(cx, |_, cx| redraw_after(job.quiet_left(), cx));
                 let branch = this
                     .read_with(cx, |app, _| {
-                        app.project
-                            .workspace()?
-                            .find(&job.repo)?
-                            .status()
-                            .map(|s| super::repositories::branch_label(&s.branch))
+                        app.project.workspace()?.find(&job.repo)?.status().map(|s| {
+                            job.capture_context(s);
+                            super::repositories::branch_label(&s.branch)
+                        })
                     })
                     .ok()
                     .flatten();
@@ -215,6 +227,10 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let current = job
+            .session
+            .as_ref()
+            .is_none_or(|session| std::sync::Arc::ptr_eq(session, &self.project.session));
         let repo = &job.repo;
         if let Action::WorkspaceBranch(_, receipt) = &job.action {
             let _ = receipt.set(result.as_ref().map(|_| ()).map_err(ToString::to_string));
@@ -234,7 +250,9 @@ impl Gitok {
         }
         if let Action::SmartSync(plan, index) = &job.action {
             let failed = result.is_err();
-            if let Some(target) = plan.steps[*index].push_target()
+            if current
+                && !job.stale_diagnosis()
+                && let Some(target) = plan.steps[*index].push_target()
                 && target.push_config.label().is_some()
                 && self.project.contains(repo)
             {
@@ -245,9 +263,10 @@ impl Gitok {
                         notice::Kind::Operation {
                             repo: repo.clone(),
                             step: action.name(),
+                            diagnosis: job.diagnosis(),
                             review: None,
                             expanded: false,
-                            push: Some(Box::new(super::push_check::PushCheck::new(target))),
+                            push: Some(Box::new(super::push_check::PushCheck::new(job, target))),
                         },
                         gitok_core::redact_diagnostic(&error.to_string()),
                     );
@@ -319,6 +338,16 @@ impl Gitok {
             self.settle(repo, &job.action, window, cx);
         }
         self.celebrate(job, &result, &finished, cx);
+        // Antrean tetap diselesaikan, tetapi laporan lama tidak boleh
+        // mengganti pesan untuk worktree atau tujuan lain.
+        if result.is_err()
+            && finished.then.is_none()
+            && (job.stale_diagnosis() || (!current && !job.is_batch))
+        {
+            self.quit_when_done(true, window, cx);
+            cx.notify();
+            return;
+        }
         if self.keep_batch_failure(job, &result, &finished) {
             self.quit_when_done(true, window, cx);
             cx.notify();
@@ -362,14 +391,15 @@ impl Gitok {
                 kind = notice::Kind::Operation {
                     repo: repo.clone(),
                     step: job.action.name(),
+                    diagnosis: job.diagnosis(),
                     review: match &error {
                         GitError::WouldOverwrite { path, .. } => Some(path.clone()),
                         _ => job.review_path.get().cloned(),
                     },
                     push: match &job.action {
-                        Action::Push(target) if target.push_config.label().is_some() => {
-                            Some(Box::new(super::push_check::PushCheck::new(target.clone())))
-                        }
+                        Action::Push(target) if target.push_config.label().is_some() => Some(
+                            Box::new(super::push_check::PushCheck::new(job, target.clone())),
+                        ),
                         _ => None,
                     },
                     expanded: false,
@@ -547,6 +577,11 @@ impl Gitok {
             _ => return false,
         };
         self.batch_failure = Some(BatchFailure {
+            diagnosis: job.diagnosis().map(|mut report| {
+                std::sync::Arc::make_mut(&mut report).completed_steps =
+                    turn.number.saturating_sub(1);
+                report
+            }),
             project: job.project.clone(),
             repo: repo.to_owned(),
             text: gitok_core::redact_diagnostic(&operations_text::with_details(&text, error))
@@ -554,9 +589,9 @@ impl Gitok {
             batch,
             expanded: false,
             push: match &job.action {
-                Action::Push(target) if target.push_config.label().is_some() => {
-                    Some(Box::new(super::push_check::PushCheck::new(target.clone())))
-                }
+                Action::Push(target) if target.push_config.label().is_some() => Some(Box::new(
+                    super::push_check::PushCheck::new(job, target.clone()),
+                )),
                 _ => None,
             },
         });
@@ -663,6 +698,13 @@ impl Gitok {
         let notice = Notice { kind, text };
         if self.project.contains(repo) {
             self.project.problems.remember(&notice);
+            // Kegagalan di tab lain tetap tersedia lewat Health dan sidebar.
+            if self.notice.is_some()
+                && matches!(notice.kind, notice::Kind::Operation { .. })
+                && self.navigation.repo().is_some_and(|shown| shown != repo)
+            {
+                return;
+            }
         }
         self.notice = Some(notice);
     }
@@ -783,7 +825,7 @@ impl Gitok {
         if let Some((repo, action)) = self.operations.start_compose_all(requests) {
             self.clear_news();
             self.compose_failures.clear();
-            let lane = self.operations.enqueue(Job::batch(project, repo, action));
+            let lane = self.enqueue_job(Job::batch(project, repo, action));
             self.work(lane, window, cx);
         }
     }

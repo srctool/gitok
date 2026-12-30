@@ -266,12 +266,14 @@ impl Gitok {
         pushes.sort_by_key(|(path, _)| (self.navigation.repo() == Some(path), path.clone()));
         let mut notice: Notice = text.into();
         for (repo, checkpoint) in pushes {
+            let check = PushCheck::interrupted(&repo, checkpoint);
             notice.kind = Kind::Operation {
                 repo,
                 step: job_keys::PUSH,
+                diagnosis: None,
                 expanded: false,
                 review: None,
-                push: Some(Box::new(PushCheck::interrupted(checkpoint))),
+                push: Some(Box::new(check)),
             };
             self.project.problems.remember(&notice);
         }

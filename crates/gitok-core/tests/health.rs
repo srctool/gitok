@@ -119,6 +119,7 @@ fn a_stopped_sync_keeps_completed_steps_and_checks_only_the_original_push() {
     let report = context.check_push(2);
     assert_eq!(report.outcome, Outcome::Unknown);
     assert_eq!(report.issues, [Issue::WorktreeChanged]);
+    assert!(!context.is_current());
 }
 
 #[test]
@@ -150,7 +151,9 @@ fn a_failed_command_cannot_claim_a_push_based_on_stderr_or_a_replaced_remote() {
         context.diagnose(CommandResult::Failed(&error), 0).outcome,
         Outcome::Unknown
     );
+    assert!(context.is_current());
     git(&repo, &["remote", "set-url", "origin", &store.url("other")]);
+    assert!(!context.is_current());
     let report = context.check_push(0);
     assert_eq!(report.receipt, Some(PushReceipt::Unknown));
     assert_eq!(report.outcome, Outcome::Unknown);

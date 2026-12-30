@@ -383,9 +383,7 @@ impl SyncDialog {
             }
             let repo = plan.steps[0].repo().to_owned();
             app.clear_news();
-            let lane =
-                app.operations
-                    .enqueue(Job::batch(&self.root, repo, Action::SmartSync(plan, 0)));
+            let lane = app.enqueue_job(Job::batch(&self.root, repo, Action::SmartSync(plan, 0)));
             app.work(lane, window, cx);
             true
         });

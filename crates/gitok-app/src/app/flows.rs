@@ -161,6 +161,11 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             browse_commit(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_HEALTH").is_some() {
+            check_failed_push(&mut flow, &repos).await;
+            recovery::health(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_COMMIT_RECOVERY").is_some() {
             recovery::commit_retry(&mut flow, &repos.root).await;
             process::exit(i32::from(flow.failures > 0));
@@ -372,7 +377,9 @@ pub(super) const DIAGNOSTICS: usize = 23;
 pub(super) const FIRST_TAB: usize = 24;
 pub(super) const STASH_LINES: usize = FIRST_TAB + Page::ALL.len();
 pub(super) const CHECK_REMOTE: usize = STASH_LINES + 1;
-const CONTROL_COUNT: usize = CHECK_REMOTE + 1;
+pub(super) const HEALTH_CHECK: usize = CHECK_REMOTE + 1;
+pub(super) const HEALTH_REVIEW: usize = HEALTH_CHECK + 1;
+const CONTROL_COUNT: usize = HEALTH_REVIEW + 1;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {
@@ -3989,6 +3996,16 @@ async fn check_failed_push(flow: &mut Flow<'_>, repos: &Repos) {
         kept && missing.contains("not found") && head(&remote) == old,
         format_args!("{missing}"),
     );
+    let shown = flow.with(|app, _, _| {
+        app.health_lines(repo)
+            .iter()
+            .any(|line| line.contains("Commit not found"))
+    });
+    flow.check(
+        "Repository Health shows the same missing Push receipt",
+        shown,
+        &missing,
+    );
     flow.click_control(COMPARE_PUSH);
     flow.until("comparison from the failed push", |app| {
         app.navigation
@@ -4026,6 +4043,37 @@ async fn check_failed_push(flow: &mut Flow<'_>, repos: &Repos) {
         repo,
         &["push", "--quiet", remote.to_str().unwrap(), &target.branch],
     );
+    if env::var_os("GITOK_CHECK_HEALTH").is_some() {
+        let url = git(repo, &["remote", "get-url", "origin"]);
+        flow.slow_down_by(Duration::from_secs(2), &["ls-remote --heads"]);
+        flow.with(|app, window, cx| app.check_remote(window, cx));
+        flow.slow_started().await;
+        git(
+            repo,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                repos.beside("core.git").to_str().unwrap(),
+            ],
+        );
+        flow.slow_finished().await;
+        flow.until("the changed push target", |app| summary(app).is_some())
+            .await;
+        let stale = flow.with(|app, _, _| {
+            !app.confirmed_pushes.contains_key(repo)
+                && app
+                    .health_lines(repo)
+                    .iter()
+                    .any(|line| line.contains("Push status unknown"))
+        });
+        flow.check(
+            "A changed destination cannot confirm a delayed Push receipt",
+            stale,
+            "stale remote check",
+        );
+        git(repo, &["remote", "set-url", "origin", &url]);
+    }
     flow.with(|app, window, cx| app.check_remote(window, cx));
     flow.until("confirmed push", |app| summary(app).is_some())
         .await;
@@ -5776,9 +5824,15 @@ async fn missing_upstream(flow: &mut Flow<'_>, repos: &Repos) {
         } else {
             (labels::REMOTE_PRESENT, vec![labels::FETCH])
         };
+        let shared = flow.with(|app, _, _| {
+            app.health_lines(&repo)
+                .iter()
+                .any(|line| line.contains("origin/main") && line.contains(expected.0))
+        });
         flow.check(
             "only a confirmed absent upstream offers Publish",
-            state == expected
+            shared
+                && state == expected
                 && git(&repo, &["for-each-ref", "refs/remotes"]).is_empty()
                 && git(&repo, &["config", "--local", "--list"]) == config,
             format_args!("{state:?}"),

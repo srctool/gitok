@@ -115,6 +115,21 @@ penyimpanan. Setelah hook dilepas,
 klik **Sync** kedua harus menerbitkan commit yang sama dan mengembalikan
 penghitung ahead dan behind ke nol.
 
+Buka **Repository Health** lewat palet perintah untuk meninjau masalah per
+repo. Jalankan tes panel dengan perintah berikut.
+
+```sh
+GITOK_CHECK_HEALTH=1 cargo test --locked -p gitok-app --test flows -- run
+```
+
+Tes membuat dua kegagalan Stage di submodule berbeda. Setelah satu kunci
+dilepas dari luar Gitok, **Check again** hanya boleh menghapus laporan yang
+sudah pulih. **Review** harus membuka repo yang masih terkunci. Tes juga
+memeriksa perubahan staging sebelum percobaan ulang, pergantian proyek saat
+Commit berjalan, serta perubahan tujuan selama **Check remote**. Jalankan
+juga skenario UPSTREAM, COMMIT_RECOVERY, SYNC_RECEIPTS, RECOVERY dan REPLAY
+untuk memeriksa alur pemulihan terkait.
+
 Untuk menguji [pemulihan sesi setelah proses terputus](../crates/gitok-app/src/app/flows/recovery.rs), jalankan terpisah dari rangkaian biasa.
 
 ```sh

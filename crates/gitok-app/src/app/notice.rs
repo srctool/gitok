@@ -26,6 +26,7 @@ pub(super) enum Kind {
     Operation {
         repo: PathBuf,
         step: &'static str,
+        diagnosis: Option<std::sync::Arc<gitok_core::health::Diagnosis>>,
         expanded: bool,
         review: Option<PathBuf>,
         push: Option<Box<super::push_check::PushCheck>>,
@@ -57,6 +58,7 @@ impl From<String> for Notice {
 /// menutupnya, mengulangi aksi massalnya, atau berhasil mengerjakan repo itu.
 #[derive(Clone, Debug)]
 pub(super) struct BatchFailure {
+    pub(super) diagnosis: Option<std::sync::Arc<gitok_core::health::Diagnosis>>,
     pub(super) project: PathBuf,
     pub(super) repo: PathBuf,
     pub(super) text: SharedString,
@@ -198,6 +200,7 @@ impl Gitok {
             Kind::Operation {
                 repo,
                 step,
+                diagnosis,
                 expanded,
                 review,
                 push,
@@ -210,7 +213,7 @@ impl Gitok {
                 } else {
                     operation_details(&name, step, &text)
                 };
-                let summary = push.as_ref().map(|check| check.summary());
+                let summary = super::health::summary(diagnosis.as_deref(), push.as_deref());
                 let shown = if expanded {
                     match summary {
                         Some(summary) => gitok_core::redact_diagnostic(
@@ -514,8 +517,10 @@ impl Gitok {
         } else {
             failure.text.lines().next().unwrap_or_default().to_owned()
         };
-        if let Some(check) = &failure.push {
-            shown = operations_text::with_details(&shown, check.summary());
+        if let Some(summary) =
+            super::health::summary(failure.diagnosis.as_deref(), failure.push.as_deref())
+        {
+            shown = operations_text::with_details(&shown, summary);
         }
         if here && self.git_ready() && self.project.contains(repo) {
             if let Some(check) = &failure.push {

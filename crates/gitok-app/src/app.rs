@@ -31,6 +31,7 @@ pub(crate) mod flows;
 mod git_check;
 mod grouping;
 mod guided;
+mod health;
 mod history;
 mod hosting;
 mod identity;

@@ -46,6 +46,7 @@ enum Choice {
     Sessions,
     AllChanges,
     Activity,
+    Health,
     Settings,
     Refresh,
     Page(Page),
@@ -237,6 +238,7 @@ impl Gitok {
         entries.push(Entry::new(text::WORKSPACE_SESSIONS, Choice::Sessions));
         if self.project.workspace().is_some() {
             entries.push(Entry::new(text::REPOSITORY_DASHBOARD, Choice::Dashboard));
+            entries.push(Entry::new(crate::i18n::health::TITLE, Choice::Health));
             entries.push(Entry::new(text::DAILY_SUMMARY, Choice::Daily));
             if self.project.workspace().is_some_and(|w| w.repos.len() > 1) {
                 entries.push(Entry::new(text::ALL_CHANGES, Choice::AllChanges));
@@ -390,6 +392,9 @@ impl Palette {
             match choice {
                 Choice::Open => app.choose_folder(None, window, owner),
                 Choice::Projects => app.open_chooser(window, owner),
+                Choice::Health => {
+                    app.show_health(window, owner);
+                }
                 Choice::Activity => {
                     app.show_activity(window, owner);
                 }

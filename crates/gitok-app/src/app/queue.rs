@@ -22,6 +22,7 @@ use gitok_core::{
 
 use super::auto_commit::compose;
 use crate::platform::trash::SystemTrash;
+use gitok_core::health::{CommandResult, Diagnosis, OperationContext};
 
 #[derive(Clone)]
 pub(super) enum Action {
@@ -615,6 +616,9 @@ pub(super) struct Job {
     pub(super) review_path: OnceLock<PathBuf>,
     pub(super) reviewed_identity: Option<Arc<String>>,
     reviewed_changes: Option<ReviewedChanges>,
+    pub(super) session: Option<Arc<()>>,
+    context: OnceLock<OperationContext>,
+    diagnosis: OnceLock<Option<Arc<Diagnosis>>>,
     worktrees: Vec<(PathBuf, Option<Arc<gitok_core::WorktreeGuard>>)>,
 }
 
@@ -633,9 +637,37 @@ struct ReviewedChanges {
 }
 
 impl Job {
+    pub(super) fn capture_context(&self, status: &gitok_core::RepoStatus) {
+        self.context.get_or_init(|| {
+            let target = match &self.action {
+                Action::Push(target) => Some(target.clone()),
+                Action::SmartSync(plan, index) => plan.steps[*index].push_target(),
+                _ => None,
+            };
+            OperationContext::capture(&self.repo, &status.branch, target.as_ref())
+        });
+    }
+
+    pub(super) fn worktree(&self) -> Option<Arc<gitok_core::WorktreeGuard>> {
+        self.worktrees
+            .iter()
+            .find(|(path, _)| path == &self.repo)?
+            .1
+            .clone()
+    }
+
+    pub(super) fn diagnosis(&self) -> Option<Arc<Diagnosis>> {
+        self.diagnosis.get().cloned().flatten()
+    }
+
+    pub(super) fn stale_diagnosis(&self) -> bool {
+        matches!(self.diagnosis.get(), Some(None))
+    }
+
     // Changes dan All Changes harus meninjau index yang sama. Hanya
     // tindakan antrean yang berhasil boleh mengganti index yang disetujui.
     pub(super) fn review_changes(&mut self, status: &gitok_core::RepoStatus) {
+        self.capture_context(status);
         let after = match self.action {
             Action::Commit { .. } => None,
             Action::Stage(_)
@@ -687,6 +719,9 @@ impl Job {
             review_path: OnceLock::new(),
             reviewed_identity: None,
             reviewed_changes: None,
+            session: None,
+            context: OnceLock::new(),
+            diagnosis: OnceLock::new(),
             worktrees,
         }
     }
@@ -707,6 +742,7 @@ impl Job {
             next.worktrees.clone_from(&self.worktrees);
         }
         Self {
+            session: self.session.clone(),
             asked: self.asked,
             locks: if matches!(
                 self.action,
@@ -812,16 +848,47 @@ impl Job {
     }
 
     pub(super) fn run(&self) -> Result<Outcome, GitError> {
+        let mut started = false;
+        let result = self.run_checked(&mut started);
+        if let Err(error) = &result
+            && let Some(context) = self.context.get()
+        {
+            let phase = if started {
+                CommandResult::Failed(error)
+            } else {
+                CommandResult::Blocked(error)
+            };
+            let completed = match &self.action {
+                Action::SmartSync(_, index) => *index,
+                _ => usize::from(self.is_sync),
+            };
+            let report = context.diagnose(phase, completed);
+            // Git yang hilang tidak bisa membaca konfigurasi. Pertahankan
+            // tujuan awal untuk Check remote setelah program dipulihkan.
+            let valid = (matches!(error, GitError::NotInstalled | GitError::Unavailable(_))
+                || context.is_current())
+                && !report
+                    .issues
+                    .contains(&gitok_core::health::Issue::WorktreeChanged);
+            let _ = self.diagnosis.set(valid.then(|| Arc::new(report)));
+        }
+        result
+    }
+
+    fn run_checked(&self, started: &mut bool) -> Result<Outcome, GitError> {
         if self.locks.get().is_none() {
             let locks = locks::reserve(self)?;
             let _ = self.locks.set(Arc::new(locks));
         }
         for (path, guard) in &self.worktrees {
-            if !guard.as_ref().is_some_and(|guard| guard.matches(path)) {
-                return Err(GitError::Failed(operations_text::changed_since_review(
-                    path,
-                )));
+            if let Some(guard) = guard
+                && guard.try_matches(path)?
+            {
+                continue;
             }
+            return Err(GitError::Failed(operations_text::changed_since_review(
+                path,
+            )));
         }
         if matches!(self.action, Action::Commit { .. }) && self.reviewed_changes.is_none() {
             return Err(GitError::Failed(operations_text::changed_since_review(
@@ -830,6 +897,9 @@ impl Job {
         }
         if let Some(review) = &self.reviewed_changes {
             let now = gitok_core::RepoStatus::read_at_root(&self.repo)?;
+            if let Some(reason) = super::rules::blocked(&now, self.action.kind()) {
+                return Err(GitError::Failed(reason.into()));
+            }
             let expected = match &review.previous {
                 Some(receipt) => receipt.get(),
                 None => Some(&review.staged),
@@ -875,6 +945,7 @@ impl Job {
             let tip = gitok_core::branch_tip(&self.repo, &branch.name)?;
             let _ = self.deleted.set(tip);
         }
+        *started = true;
         let outcome = self.action.run(&self.repo, &self.cancel)?;
         if let Some(review) = &self.reviewed_changes
             && let Some(receipt) = &review.after

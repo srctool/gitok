@@ -375,7 +375,7 @@ impl PushCheckpoint {
     }
 
     /// Bangun ulang tujuan dari konfigurasi lokal, tanpa menghubungi server.
-    fn restore(&self, repo: &Path) -> Option<super::PushTarget> {
+    pub(crate) fn restore(&self, repo: &Path) -> Option<super::PushTarget> {
         if !matches!(self.commit.len(), 40 | 64)
             || !self.commit.bytes().all(|b| b.is_ascii_hexdigit())
         {
@@ -408,6 +408,20 @@ impl PushCheckpoint {
 }
 
 pub fn check_push(repo: &Path, target: &super::PushTarget) -> Result<PushReceipt, GitError> {
+    let Some(worktree) = crate::WorktreeGuard::capture(repo) else {
+        return Ok(PushReceipt::Unknown);
+    };
+    let receipt = read_receipt(repo, target)?;
+    // Konfigurasi dan gitdir bisa berganti selama ls-remote menunggu jaringan.
+    if !worktree.same_directories(repo)
+        || target.push_config.reread(repo, &target.branch)? != target.push_config
+    {
+        return Ok(PushReceipt::Unknown);
+    }
+    Ok(receipt)
+}
+
+fn read_receipt(repo: &Path, target: &super::PushTarget) -> Result<PushReceipt, GitError> {
     let d = target.push_config.destination()?;
     if target.push_config.reread(repo, &target.branch)? != target.push_config {
         return Err(GitError::Failed(

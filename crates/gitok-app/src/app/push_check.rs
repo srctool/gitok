@@ -20,21 +20,24 @@ enum Source {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct PushCheck {
     source: Source,
+    worktree: Option<Arc<gitok_core::WorktreeGuard>>,
     pending: Option<Arc<()>>,
     result: Option<String>,
 }
 
 impl PushCheck {
-    pub(super) fn new(target: PushTarget) -> Self {
+    pub(super) fn new(job: &super::queue::Job, target: PushTarget) -> Self {
         Self {
+            worktree: job.worktree(),
             source: Source::Live(target),
             pending: None,
             result: None,
         }
     }
 
-    pub(super) fn interrupted(saved: PushCheckpoint) -> Self {
+    pub(super) fn interrupted(repo: &std::path::Path, saved: PushCheckpoint) -> Self {
         Self {
+            worktree: gitok_core::WorktreeGuard::capture(repo).map(Arc::new),
             source: Source::Interrupted {
                 saved,
                 checked: None,
@@ -149,13 +152,23 @@ impl Gitok {
         if !self.project.contains(&path) {
             return;
         }
+        let session = self.project.session.clone();
         let token = Arc::new(());
         check.pending = Some(token.clone());
         let mut source = check.source.clone();
+        let worktree = check.worktree.clone();
         cx.notify();
         cx.spawn_in(window, async move |owner, cx| {
             let (source, result) = cx
                 .background_spawn(async move {
+                    if !worktree.is_some_and(|guard| guard.matches(&path)) {
+                        return (
+                            source,
+                            Err(gitok_core::GitError::Failed(
+                                operations_text::PUSH_TARGET_UNKNOWN.into(),
+                            )),
+                        );
+                    }
                     let result = match &mut source {
                         Source::Live(target) => gitok_core::check_push(&path, target),
                         Source::Interrupted { saved, checked } => match saved.check(&path) {
@@ -186,6 +199,10 @@ impl Gitok {
                     return;
                 }
                 check.pending = None;
+                if !Arc::ptr_eq(&session, &app.project.session) {
+                    cx.notify();
+                    return;
+                }
                 check.source = source;
                 let message = match &result {
                     Ok(PushReceipt::Found) => {
@@ -212,7 +229,6 @@ impl Gitok {
                 };
                 check.result = Some(message);
                 if !batch
-                    && check.recovered()
                     && !matches!(result, Ok(PushReceipt::Found))
                     && let Some(notice) = &app.notice
                 {

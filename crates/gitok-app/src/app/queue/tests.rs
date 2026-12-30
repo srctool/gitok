@@ -1060,13 +1060,16 @@ fn queued_writes_refuse_a_replacement_at_the_same_path() {
     let temp = repository();
     let other = repository();
     let root = gitok_core::repository_root(temp.path()).unwrap();
-    let job = Job::new(&root, root.clone(), commit());
+    let mut job = Job::new(&root, root.clone(), commit());
+    job.review_changes(&status(&root));
     fs::rename(root.join(".git"), root.join("saved-git")).unwrap();
     fs::rename(other.path().join(".git"), root.join(".git")).unwrap();
     fs::write(root.join("a.txt"), "replacement").unwrap();
     git(&root, &["add", "a.txt"]);
     let before = git(&root, &["write-tree"]);
     assert!(job.run().is_err());
+    assert!(job.stale_diagnosis());
+    assert!(job.diagnosis().is_none());
     assert_eq!(git(&root, &["write-tree"]), before);
     assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "initial");
 }
@@ -1105,6 +1108,11 @@ fn queued_commit_rejects_unreviewed_staging_head_branch_and_mode() {
         assert!(job.run().is_err(), "{change}");
         if change != "missing review" {
             assert_eq!(job.review_path.get().unwrap(), Path::new("a.txt"));
+            let report = job.diagnosis().unwrap();
+            assert_eq!(report.outcome, gitok_core::health::Outcome::NotStarted);
+            assert_eq!(report.repo, repo);
+            assert_eq!(report.head, before.branch.head);
+            assert_eq!(report.commit, before.branch.oid);
         }
         assert_eq!(status(&repo), now);
         assert!(matches!(&job.action,Action::Commit{message,..} if message=="message"));

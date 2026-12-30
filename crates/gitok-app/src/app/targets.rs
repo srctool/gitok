@@ -140,7 +140,7 @@ impl Gitok {
         let (repo, action) = next.ok_or(workspace_text::BATCH_BUSY)?;
         self.clear_news();
         self.forget_batch_failure(project, batch);
-        let lane = self.operations.enqueue(Job::batch(project, repo, action));
+        let lane = self.enqueue_job(Job::batch(project, repo, action));
         self.work(lane, window, cx);
         Ok(())
     }

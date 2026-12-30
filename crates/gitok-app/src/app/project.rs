@@ -18,6 +18,8 @@ use crate::projects::SavedWorkspace;
 
 #[derive(Default)]
 pub(super) struct Project {
+    /// Pembukaan ulang proyek di path sama tetap merupakan sesi baru.
+    pub(super) session: Arc<()>,
     /// Bisa berupa subfolder dari repo.
     folder: Option<PathBuf>,
     pub(super) saved: Option<SavedWorkspace>,

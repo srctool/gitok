@@ -104,6 +104,16 @@ impl OperationContext {
         }
     }
 
+    /// Konfirmasi konteks dari worker sebelum menerbitkan diagnosis.
+    /// Tujuan Push once tidak boleh diganti dengan tujuan default saat ini.
+    pub fn is_current(&self) -> bool {
+        self.matches()
+            && self
+                .push
+                .as_ref()
+                .is_none_or(|push| push.restore(&self.repo).is_some())
+    }
+
     fn matches(&self) -> bool {
         self.worktree
             .as_ref()
@@ -193,31 +203,43 @@ impl OperationContext {
                 ))];
             }
         };
-        let mut issues = status.active_issues().collect::<Vec<_>>();
-        if status.lock.is_some() || !crate::index_is_unlocked(&self.repo) {
+        status.ordered_issues(
+            status.lock.is_some() || !crate::index_is_unlocked(&self.repo),
+            status.branch.head != self.head || status.branch.oid != self.commit,
+        )
+    }
+}
+
+impl RepoStatus {
+    /// Ringkasan dari status yang sudah dibaca. Tidak menjalankan Git.
+    pub fn health_issues(&self) -> Vec<Issue> {
+        self.ordered_issues(self.lock.is_some(), false)
+    }
+
+    fn ordered_issues(&self, locked: bool, head_changed: bool) -> Vec<Issue> {
+        let mut issues = self.active_issues().collect::<Vec<_>>();
+        if locked {
             issues.push(Issue::IndexLocked);
         }
-        let branch = status.branch;
-        if branch.head != self.head || branch.oid != self.commit {
+        if head_changed {
             issues.push(Issue::HeadChanged);
         }
-        if let Some(missing) = branch.missing_upstream {
-            issues.push(Issue::MissingTrackingRef(missing.into()));
-        } else if let Some(upstream) = branch.upstream
+        let branch = &self.branch;
+        if let Some(missing) = &branch.missing_upstream {
+            issues.push(Issue::MissingTrackingRef(missing.to_string()));
+        } else if let Some(upstream) = &branch.upstream
             && branch.ahead > 0
             && branch.behind > 0
         {
             issues.push(Issue::Diverged {
-                upstream,
+                upstream: upstream.clone(),
                 ahead: branch.ahead,
                 behind: branch.behind,
             });
         }
         issues
     }
-}
 
-impl RepoStatus {
     /// Urutan yang sama untuk diagnosis dan tampilan. Gunakan status yang
     /// sudah dibaca agar menggambar jendela tidak menjalankan perintah Git.
     pub fn active_issues(&self) -> impl Iterator<Item = Issue> {

@@ -11,7 +11,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{cancel::Cancel, environment};
+use crate::{
+    cancel::Cancel,
+    environment,
+    git::console::{CommandLog, Stream},
+};
 
 /// Proses yang sudah selesai.
 pub(crate) struct Ran {
@@ -23,18 +27,34 @@ pub(crate) struct Ran {
 /// Jalankan `command` dengan `input` sebagai stdin. Bila bisa dihentikan, lewat
 /// `cancel` atau `timeout`, siapkan lebih dulu dengan [`environment::own_group`].
 pub(crate) fn run(
+    command: Command,
+    input: &[u8],
+    cancel: Option<&Cancel>,
+    timeout: Option<Duration>,
+) -> io::Result<Ran> {
+    run_logged(command, input, cancel, timeout, None)
+}
+
+pub(crate) fn run_logged(
     mut command: Command,
     input: &[u8],
     cancel: Option<&Cancel>,
     timeout: Option<Duration>,
+    log: Option<CommandLog>,
 ) -> io::Result<Ran> {
     if !input.is_empty() {
         command.stdin(complete(input)?);
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = environment::hearing_signals(|| command.spawn())?;
-    let stdout = child.stdout.take().map(Collected::start);
-    let stderr = child.stderr.take().map(Collected::start);
+    let stdout = child
+        .stdout
+        .take()
+        .map(|source| Collected::start(source, log.clone().map(|l| Stream::new(l, "stdout"))));
+    let stderr = child
+        .stderr
+        .take()
+        .map(|source| Collected::start(source, log.map(|l| Stream::new(l, "stderr"))));
     let (status, timed_out) = wait(&mut child, cancel, timeout)?;
     Ok(Ran {
         output: Output {
@@ -111,7 +131,7 @@ struct Collected {
 }
 
 impl Collected {
-    fn start(mut source: impl io::Read + Send + 'static) -> Self {
+    fn start(mut source: impl io::Read + Send + 'static, mut log: Option<Stream>) -> Self {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let (sender, done) = mpsc::channel();
         let target = bytes.clone();
@@ -120,13 +140,21 @@ impl Collected {
             loop {
                 match source.read(&mut chunk) {
                     Ok(0) => break,
-                    Ok(length) => target
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .extend_from_slice(&chunk[..length]),
+                    Ok(length) => {
+                        if let Some(stream) = &mut log {
+                            stream.feed(&chunk[..length]);
+                        }
+                        target
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .extend_from_slice(&chunk[..length]);
+                    }
                     Err(error) if error.kind() == ErrorKind::Interrupted => {}
                     Err(_) => break,
                 }
+            }
+            if let Some(stream) = &mut log {
+                stream.finish();
             }
             let _ = sender.send(());
         });

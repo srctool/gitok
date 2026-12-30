@@ -50,6 +50,7 @@ use crate::{
 
 mod branch_sets;
 mod combobox;
+mod console;
 mod dependency_graph;
 mod end_to_end;
 #[cfg(feature = "frame-metrics")]
@@ -265,6 +266,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_WORKSPACE_PULLS").is_some() {
             workspace_pulls::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_CONSOLE").is_some() {
+            console::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_IGNORE").is_some() {

@@ -1,3 +1,4 @@
+pub(crate) mod console;
 mod diagnostics;
 mod signature;
 pub use diagnostics::redact as redact_diagnostic;
@@ -301,6 +302,7 @@ where
 {
     let mut command = reader(dir);
     command.args(args);
+    console::CommandLog::command(&command);
     let output = environment::hearing_signals(|| command.output());
     finish(output.map_err(unavailable)?)
 }
@@ -638,7 +640,8 @@ where
 }
 
 fn run(command: Command, input: &[u8], cancel: Option<&Cancel>) -> Result<Output, GitError> {
-    let ran = process::run(command, input, cancel, None);
+    let log = console::CommandLog::command(&command);
+    let ran = process::run_logged(command, input, cancel, None, log);
     ran.map(|ran| ran.output).map_err(unavailable)
 }
 

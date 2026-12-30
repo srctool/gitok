@@ -1025,6 +1025,15 @@ Command Palette. **This window** shows operations for the active repository
 among the last 200 actions in that window. Gitok keeps these records in
 memory for up to 24 hours or until the window closes, whichever comes first.
 
+Open **Git Activity Console** from the Command Palette to follow queued
+Git actions in the active repository. Each entry shows command names, UTC
+time, duration and outcome. **View in Activity** selects the matching record.
+The console keeps up to 160 lines or 32 KiB of output per action under the
+same retention limits. It streams complete lines from supported Git writes,
+including hook messages. Command arguments, standard input and raw Git read
+results are omitted. Known credential formats and home directories are
+masked. Custom hooks may print other sensitive content.
+
 When operations are available, choose **Preview diagnostics** to inspect a
 report for the active repository. The JSON contains only UTC timestamps,
 operation types, durations in milliseconds, and results. It excludes branch

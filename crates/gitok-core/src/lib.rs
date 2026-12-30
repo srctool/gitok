@@ -26,6 +26,7 @@ mod discovery;
 mod environment;
 mod file_history;
 mod git;
+pub use git::console::CommandLog;
 pub use git::{Signature, SignatureProblem, verify_signature};
 mod github;
 mod grouping;

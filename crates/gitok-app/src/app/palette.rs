@@ -46,6 +46,7 @@ enum Choice {
     Sessions,
     AllChanges,
     Activity,
+    Console,
     Health,
     LocalHistory,
     Snapshots,
@@ -271,6 +272,7 @@ impl Gitok {
                 entries.push(Entry::new(text::ALL_CHANGES, Choice::AllChanges));
             }
             entries.push(Entry::new(text::ACTIVITY_AND_RECOVERY, Choice::Activity));
+            entries.push(Entry::new(crate::i18n::console::TITLE, Choice::Console));
         }
         entries.push(Entry::new(text::SETTINGS, Choice::Settings).key(&shortcuts::OpenSettings));
         if self.project.folder().is_some() {
@@ -439,6 +441,9 @@ impl Palette {
                 }
                 Choice::Health => {
                     app.show_health(window, owner);
+                }
+                Choice::Console => {
+                    app.show_console(window, owner);
                 }
                 Choice::Activity => {
                     app.show_activity(window, owner);

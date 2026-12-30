@@ -213,7 +213,16 @@ impl Gitok {
                     .ok()
                     .flatten();
                 let running = job.clone();
-                let result = cx.background_spawn(async move { running.run() }).await;
+                let Ok(log) = this.update(cx, |app, cx| {
+                    let log = app.activity.begin_log(&job);
+                    cx.notify();
+                    log
+                }) else {
+                    return;
+                };
+                let result = cx
+                    .background_spawn(async move { log.capture(|| running.run()) })
+                    .await;
                 let finished = this.update_in(cx, |this, window, cx| {
                     this.record_activity(&job, branch, &result, cx);
                     this.finish(&lane, &job, result, window, cx);

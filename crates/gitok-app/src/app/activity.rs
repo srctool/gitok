@@ -26,9 +26,11 @@ use gpui_kit::{
 use std::{
     collections::VecDeque,
     path::PathBuf,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
+mod console;
 mod diagnostics;
 use diagnostics::Report;
 
@@ -36,7 +38,7 @@ const MAX_EVENTS: usize = 200;
 const RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Default)]
-pub(super) struct Activity(VecDeque<Event>);
+pub(super) struct Activity(VecDeque<Event>, Vec<console::Running>);
 
 // Nilai JSON diagnostik tetap sama meski teks tampilan berubah.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -63,6 +65,8 @@ impl EventResult {
 
 #[derive(Clone)]
 struct Event {
+    id: Arc<()>,
+    output: Option<console::Trace>,
     repo: PathBuf,
     time: jiff::Timestamp,
     expires: Instant,
@@ -81,6 +85,13 @@ impl Activity {
             self.0.pop_back();
         }
         self.0.back().map(|event| event.expires - now)
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn diagnostic_preview(&self) -> String {
+        Report::new(&self.0.iter().cloned().collect::<Vec<_>>())
+            .text
+            .to_string()
     }
 
     #[cfg(not(feature = "production"))]
@@ -121,7 +132,10 @@ impl Activity {
             Err(GitError::Cancelled(_)) => EventResult::Stopped,
             Err(_) => EventResult::Failed,
         };
+        let output = self.finish_log(job, result);
         self.0.push_front(Event {
+            id: Arc::new(()),
+            output,
             repo: job.repo.clone(),
             operation: job.action.name(),
             duration_ms: job.elapsed().as_millis(),
@@ -149,6 +163,7 @@ pub(super) struct ActivityView {
     id: Option<DialogId>,
     repo: PathBuf,
     events: Vec<Event>,
+    focus: Option<Arc<()>>,
     _expiry: Option<gpui_kit::Task<()>>,
     pub(super) report: Option<Report>,
     feedback: Option<String>,
@@ -173,9 +188,11 @@ impl Gitok {
                 let mut delay = RETENTION;
                 loop {
                     cx.background_executor().timer(delay).await;
-                    let Ok(Some(next)) =
-                        owner.update(cx, |app, _| app.activity.expire(Instant::now()))
-                    else {
+                    let Ok(Some(next)) = owner.update(cx, |app, cx| {
+                        let next = app.activity.expire(Instant::now());
+                        cx.notify();
+                        next
+                    }) else {
                         break;
                     };
                     delay = next;
@@ -200,7 +217,10 @@ impl Gitok {
             .0
             .iter()
             .filter(|e| e.repo == repo && e.expires > now)
-            .cloned()
+            .map(|e| Event {
+                output: None,
+                ..e.clone()
+            })
             .collect::<Vec<_>>();
         let candidate = self.selected_repo().and_then(|node| {
             let branch = &node.status()?.branch;
@@ -249,6 +269,11 @@ impl Gitok {
                             let now = Instant::now();
                             let count = view.events.len();
                             view.events.retain(|event| event.expires > now);
+                            if view.focus.as_ref().is_some_and(|id| {
+                                !view.events.iter().any(|e| Arc::ptr_eq(&e.id, id))
+                            }) {
+                                view.focus = None;
+                            }
                             if view.events.len() != count {
                                 view.report = None;
                                 view.feedback = None;
@@ -275,6 +300,7 @@ impl Gitok {
                 report: None,
                 feedback: None,
                 events,
+                focus: None,
                 log: None,
                 undo: None,
             }
@@ -453,32 +479,41 @@ impl Render for ActivityView {
         } else if self.events.is_empty() {
             list = list.child(text::EMPTY_WINDOW);
         } else {
-            list = list.children(self.events.iter().enumerate().map(|(i, event)| {
-                h_flex()
-                    .py_1()
-                    .gap_2()
-                    .child(
-                        v_flex()
-                            .min_w_0()
-                            .flex_1()
+            list = list.children(
+                self.events
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, e)| self.focus.as_ref().is_none_or(|id| Arc::ptr_eq(id, &e.id)))
+                    .map(|(i, event)| {
+                        h_flex()
+                            .py_1()
+                            .gap_2()
                             .child(
-                                div()
-                                    .truncate()
-                                    .child(text::result(event.result.label(), &event.step)),
+                                v_flex()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .child(text::result(event.result.label(), &event.step)),
+                                    )
+                                    .child(div().truncate().text_size(theme::TINY).child(
+                                        text::details(
+                                            event.time,
+                                            event.duration_ms,
+                                            event.branch.as_deref(),
+                                        ),
+                                    )),
                             )
-                            .child(div().truncate().text_size(theme::TINY).child(text::details(
-                                event.time,
-                                event.duration_ms,
-                                event.branch.as_deref(),
-                            ))),
-                    )
-                    .children(event.deleted.as_ref().map(|commit| preview(i, commit)))
-                    .children(self.undo.as_ref().filter(|_| i == 0).map(|oid| {
-                        button("review-undo", text::review_undo(&oid[..7]), true, cx).on_click(
-                            cx.listener(|view, _, window, cx| view.review_undo(window, cx)),
-                        )
-                    }))
-            }));
+                            .children(event.deleted.as_ref().map(|commit| preview(i, commit)))
+                            .children(self.undo.as_ref().filter(|_| i == 0).map(|oid| {
+                                button("review-undo", text::review_undo(&oid[..7]), true, cx)
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.review_undo(window, cx)
+                                    }))
+                            }))
+                    }),
+            );
         }
         let mut tabs = h_flex().gap_2().children(
             [(false, text::THIS_WINDOW), (true, text::LOCAL_REFLOG)]
@@ -489,6 +524,7 @@ impl Render for ActivityView {
                             view.report = None;
                             view.feedback = None;
                             view.history = history;
+                            view.focus = None;
                             cx.notify();
                         }),
                     )
@@ -606,11 +642,19 @@ mod tests {
     fn activity_keeps_the_newest_events_until_their_deadline() {
         let mut history = Activity::default();
         let repo = PathBuf::from("example");
-        let job = Job::new(&repo, repo.clone(), Action::Fetch);
+        let job = Arc::new(Job::new(&repo, repo.clone(), Action::Fetch));
         for i in 0..=MAX_EVENTS {
+            history.begin_log(&job);
             history.record(&job, Some(i.to_string()), &Ok(Outcome::Done));
         }
         assert_eq!(history.0.len(), 200);
+        assert_eq!(history.0.iter().filter(|e| e.output.is_some()).count(), 200);
+        assert!(!history.console_text(&repo).is_empty());
+        assert!(
+            history
+                .console_text(std::path::Path::new("other"))
+                .is_empty()
+        );
         assert_eq!(history.0[0].branch.as_deref(), Some("200"));
         assert_eq!(history.0.back().unwrap().branch.as_deref(), Some("1"));
         let now = Instant::now();
@@ -620,5 +664,6 @@ mod tests {
         assert_eq!(history.0.len(), 199);
         assert_eq!(history.expire(now + Duration::from_secs(86400)), None);
         assert!(history.0.is_empty());
+        assert!(history.console_text(&repo).is_empty());
     }
 }

@@ -10,12 +10,13 @@ import sys
 import tempfile
 
 
-REQUIRED = ("MACOS_CERTIFICATE_BASE64", "MACOS_CERTIFICATE_PASSWORD",
-            "APPLE_API_KEY_BASE64", "APPLE_KEY_ID", "APPLE_ISSUER_ID", "APPLE_TEAM_ID")
+REQUIRED = ("DEV_ID_CERTIFICATE", "DEV_ID_CERTIFICATE_PASSWORD",
+            "APPLE_ID", "APPLE_ID_PASSWORD", "APPLE_TEAM_ID")
+NOTARY_PROFILE = "gitok-notary"
 
 
 def run(*args, capture=False):
-    """Never include arguments to security (passwords) in an error report."""
+    """Keep security and notarytool arguments out of error reports."""
     result = subprocess.run(args, check=False, text=True, stdout=subprocess.PIPE if capture else None)
     if result.returncode:
         raise RuntimeError(f"{args[0]} failed with exit code {result.returncode}")
@@ -31,8 +32,9 @@ def identity(listing, team):
     return candidates[0]
 
 
-def notarize(archive, target, credentials):
-    response = json.loads(run("xcrun", "notarytool", "submit", archive, *credentials,
+def notarize(archive, target, keychain):
+    response = json.loads(run("xcrun", "notarytool", "submit", archive,
+                              "--keychain-profile", NOTARY_PROFILE, "--keychain", keychain,
                               "--wait", "--timeout", "30m", "--output-format", "json",
                               capture=True))
     if response.get("status") != "Accepted" or not response.get("id"):
@@ -42,17 +44,17 @@ def notarize(archive, target, credentials):
     run("xcrun", "stapler", "validate", target)
 
 
-def distribute(app, dmg, folder, keychain, certificate, credentials):
+def distribute(app, dmg, folder, keychain, certificate):
     signing = ("--force", "--sign", certificate, "--keychain", keychain, "--timestamp")
     run("codesign", *signing, "--options", "runtime", app)
     run("codesign", "--verify", "--strict", "--all-architectures", app)
     submission = folder / "submission.zip"
     run("ditto", "-c", "-k", "--keepParent", app, submission)
-    notarize(submission, app, credentials)
+    notarize(submission, app, keychain)
     run("./scripts/create-macos-dmg.sh", app, dmg)
     run("codesign", *signing, dmg)
     run("codesign", "--verify", "--strict", dmg)
-    notarize(dmg, dmg, credentials)
+    notarize(dmg, dmg, keychain)
 
 
 def main(stage):
@@ -69,25 +71,24 @@ def main(stage):
         folder = Path(scratch)
         keychain = folder / "release.keychain-db"
         p12 = folder / "certificate.p12"
-        key = folder / "notary.p8"
-        for path, field in [(p12, "MACOS_CERTIFICATE_BASE64"), (key, "APPLE_API_KEY_BASE64")]:
-            path.write_bytes(base64.b64decode("".join(config[field].split()), validate=True))
-            path.chmod(0o600)
-        credentials = ("--key", key, "--key-id", config["APPLE_KEY_ID"],
-                       "--issuer", config["APPLE_ISSUER_ID"])
+        p12.write_bytes(base64.b64decode("".join(config["DEV_ID_CERTIFICATE"].split()), validate=True))
+        p12.chmod(0o600)
         password = secrets.token_urlsafe(32)
         run("security", "create-keychain", "-p", password, keychain)
         try:
             run("security", "set-keychain-settings", "-lut", "5400", keychain)
             run("security", "unlock-keychain", "-p", password, keychain)
-            run("security", "import", p12, "-k", keychain, "-P", config["MACOS_CERTIFICATE_PASSWORD"],
+            run("security", "import", p12, "-k", keychain, "-P", config["DEV_ID_CERTIFICATE_PASSWORD"],
                 "-T", "/usr/bin/codesign")
             run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
                 "-s", "-k", password, keychain, capture=True)
             listing = run("security", "find-identity", "-v", "-p", "codesigning",
                           keychain, capture=True)
             certificate = identity(listing, config["APPLE_TEAM_ID"])
-            distribute(app, stage / "Gitok.dmg", folder, keychain, certificate, credentials)
+            run("xcrun", "notarytool", "store-credentials", NOTARY_PROFILE,
+                "--apple-id", config["APPLE_ID"], "--password", config["APPLE_ID_PASSWORD"],
+                "--team-id", config["APPLE_TEAM_ID"], "--keychain", keychain, "--validate")
+            distribute(app, stage / "Gitok.dmg", folder, keychain, certificate)
         finally:
             run("security", "delete-keychain", keychain)
 

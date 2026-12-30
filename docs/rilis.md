@@ -29,16 +29,36 @@ atau berkas kunci privat ke repo, log maupun artefak.
 
 | Secret | Isi |
 | --- | --- |
-| `MACOS_CERTIFICATE_BASE64` | Ekspor PKCS#12 (.p12) sertifikat Developer ID Application beserta kunci privat dalam Base64 |
-| `MACOS_CERTIFICATE_PASSWORD` | Password ekspor .p12 |
+| `DEV_ID_CERTIFICATE` | Ekspor PKCS#12 (.p12) sertifikat Developer ID Application beserta kunci privat dalam Base64 |
+| `DEV_ID_CERTIFICATE_PASSWORD` | Password ekspor .p12 |
+| `APPLE_ID` | Alamat email akun Apple Developer |
+| `APPLE_ID_PASSWORD` | App-specific password baru khusus Gitok |
 | `APPLE_TEAM_ID` | Team ID pemilik sertifikat |
-| `APPLE_API_KEY_BASE64` | Kunci privat .p8 untuk team API key App Store Connect dalam Base64 |
-| `APPLE_KEY_ID` | Key ID pasangan .p8 |
-| `APPLE_ISSUER_ID` | Issuer ID team API key |
 
-Build universal berjalan sebelum langkah yang menerima secrets.
+Gitok memakai nama secret yang sama dengan Togok. Sertifikat Developer ID
+Application yang masih valid bisa dipakai untuk kedua aplikasi dalam tim
+yang sama. Metode ini tidak memerlukan API key App Store Connect.
+
+1. Periksa akun di **Xcode → Settings → Apple Accounts**. Cocokkan
+   [Team ID](https://developer.apple.com/help/glossary/team-id/) dengan
+   **Membership details** di akun Apple Developer.
+2. Jika memakai berkas `.p12` yang sama dengan Togok, gunakan password
+   ekspor aslinya untuk `DEV_ID_CERTIFICATE_PASSWORD`. Jika lupa password,
+   [ekspor ulang](https://support.apple.com/guide/keychain-access/import-and-export-keychain-items-kyca35961/mac)
+   sertifikat dan kunci privat dari **My Certificates** di Keychain Access
+   ke berkas baru dengan password baru. Biarkan berkas Togok tetap utuh.
+3. Buat [app-specific password](https://support.apple.com/en-us/102654)
+   berlabel `Gitok` di [akun Apple](https://account.apple.com/) untuk
+   `APPLE_ID_PASSWORD`. Jangan gunakan password utama akun Apple.
+
+Untuk tag yang masih membutuhkan paket, `Prepare` memeriksa ketersediaan
+kelima secret sebelum build di ketiga OS. Langkah ini hanya menerima
+status tiap secret. Nilainya baru diberikan ke langkah signing macOS
+setelah build universal selesai.
 [Skrip penandatanganan](../scripts/sign-macos.py) memilih tepat satu
-Developer ID Application sesuai tim di keychain sementara. Skrip menandatangani
+Developer ID Application sesuai tim di keychain sementara. `notarytool`
+memvalidasi akun dan menyimpan profil `gitok-notary` di keychain yang sama
+untuk kedua pengiriman ke Apple. Skrip menandatangani
 aplikasi dengan Hardened Runtime dan stempel waktu, mengirim ZIP sementara
 lewat `notarytool`, menunggu status `Accepted`, lalu menempelkan dan
 memeriksa tiket aplikasi. DMG berisi aplikasi tersebut juga ditandatangani,
@@ -56,6 +76,35 @@ bersih, pasang masing-masing secara terpisah, lalu buka dari Finder
 tanpa menghapus atribut karantina. Catat versi macOS, arsitektur, nomor
 rilis dan hasil tiap peluncuran. Ikuti [panduan Apple](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 dan [pengaturan sertifikat runner GitHub](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications).
+
+### Jika muncul `Missing signing secrets`
+
+Buka [Actions secrets Gitok](https://github.com/srctool/gitok/settings/secrets/actions)
+dan pilih **New repository secret** untuk setiap nama yang kurang. Job macOS
+tidak menggunakan GitHub Environment. Secret yang hanya tersimpan di
+environment atau di tab **Variables** tidak terbaca oleh job ini.
+
+Sebagai alternatif, jalankan perintah berikut satu per satu di Terminal
+macOS. Sesuaikan lokasi berkas .p12 di luar repo. Empat perintah terakhir
+meminta nilai secara interaktif.
+
+```sh
+base64 -i "/lokasi/DeveloperID.p12" | gh secret set DEV_ID_CERTIFICATE --repo srctool/gitok
+gh secret set DEV_ID_CERTIFICATE_PASSWORD --repo srctool/gitok
+gh secret set APPLE_ID --repo srctool/gitok
+gh secret set APPLE_ID_PASSWORD --repo srctool/gitok
+gh secret set APPLE_TEAM_ID --repo srctool/gitok
+```
+
+Periksa nama dengan `gh secret list --repo srctool/gitok`.
+Jika tag sudah memakai kelima nama di atas, buka run **Release** dan pilih
+**Re-run failed jobs**. Jika artefak job yang berhasil sudah kedaluwarsa
+(retensi tiga hari), pilih **Re-run all jobs**.
+
+[Menjalankan ulang workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+tetap memakai commit semula. Untuk tag lama yang meminta API key, seperti
+`v0.2.2`, buat tag versi berikutnya setelah perubahan workflow masuk ke
+`main` dan CI lulus. Biarkan tag lama menunjuk commit aslinya.
 
 ## Prasyarat pengguna dan alat rilis
 

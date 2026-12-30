@@ -115,6 +115,26 @@ jobs:
 
           echo "v$version still needs its release packages."
           echo "needed=true" >> "$GITHUB_OUTPUT"
+      - name: Check macOS signing configuration before building packages
+        if: github.ref_type == 'tag' && steps.release.outputs.needed == 'true'
+        # Pass only presence flags. Only the macOS signing step receives the values.
+        env:
+          HAS_SIGNING_DEV_ID_CERTIFICATE: ${{ secrets.DEV_ID_CERTIFICATE != '' }}
+          HAS_SIGNING_DEV_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEV_ID_CERTIFICATE_PASSWORD != '' }}
+          HAS_SIGNING_APPLE_ID: ${{ secrets.APPLE_ID != '' }}
+          HAS_SIGNING_APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD != '' }}
+          HAS_SIGNING_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          missing=()
+          for flag in "${!HAS_SIGNING_@}"; do
+            if [[ "${!flag}" != true ]]; then
+              missing+=("${flag#HAS_SIGNING_}")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing signing secrets: ${missing[*]}. See docs/rilis.md and configure Actions secrets at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/settings/secrets/actions before rerunning."
+            exit 1
+          fi
 
   macos:
     name: macOS
@@ -148,12 +168,11 @@ jobs:
       - name: Sign and notarize the application and disk image
         if: github.ref_type == 'tag'
         env:
-          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          DEV_ID_CERTIFICATE: ${{ secrets.DEV_ID_CERTIFICATE }}
+          DEV_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEV_ID_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
-          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
-          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
         run: python3 scripts/sign-macos.py "$RUNNER_TEMP/gitok-release"
       - name: Verify final signed distribution with Gatekeeper
         if: github.ref_type == 'tag'

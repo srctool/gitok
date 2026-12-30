@@ -8,8 +8,17 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ## Belum dirilis
 
+## [0.2.3] - 2026-12-30
+
 ### Ditambahkan
 
+- Paket macOS kini harus lolos penandatanganan Developer ID, notarization
+  Apple, dan pemeriksaan Gatekeeper sebelum diterbitkan.
+- **Local History** menyimpan perubahan file agar bisa dibandingkan dan
+  dipulihkan. **Workspace Snapshots** menyimpan perubahan di staging
+  dan working tree untuk beberapa repo sekaligus.
+- Di workspace, cari riwayat lintas repo, lihat urutan commit, dan
+  kelompokkan pull request berdasarkan tugas atau issue.
 - **Update** mengunduh dan memeriksa paket yang sesuai sebelum membuka
   versi baru. Jika pemasangan gagal, Gitok mencoba memulihkan versi lama.
   Lihat [format yang didukung](docs/instalasi.md#update-dan-rollback).

@@ -4,9 +4,9 @@
 
 ## Urutan kerja
 
-**Aktif · [FEAT-35 — Patch Management](#alat-kerja-git)**
+**Aktif · [FEAT-80 — Pemeriksaan workflow GitHub Actions](#integrasi-dengan-program-tambahan)**
 
-Ekspor patch dari perubahan terpilih. Periksa kecocokan dan tampilkan konflik sebelum menerapkan patch.
+Verifikasi actionlint di Git Tools, simpan persetujuan per repo, lalu periksa workflow lokal dari pratinjau Push.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -37,7 +37,7 @@ Workspace Branch Sets selesai. Lanjutkan dari baris terbuka pertama. Bila hanya 
 | 4 · Selesai | [Pulihkan perubahan lokal](#riwayat-lokal-dan-snapshot) | `FEAT-24` lalu `FEAT-25.01`–`FEAT-25.03`. Tentukan pengecualian file sensitif, kuota, dan retensi saat merancang penyimpanan. |
 | 5 · Selesai | [Telusuri pekerjaan lintas repo](#workspace-dan-submodule) | `FEAT-65` → `FEAT-66` → `FEAT-67` → `FEAT-69`. Gunakan pencarian, perbandingan submodule, dan integrasi PR yang sudah ada. |
 | 6 · Selesai | [Kelola pekerjaan per repo](#alat-kerja-git) | `FEAT-26` memakai log `ENG-05`. Lanjut ke `FEAT-28`, `FEAT-30`, lalu [`FEAT-68`](#workspace-dan-submodule) yang membutuhkan tag dan changelog per repo. |
-| 7 | Diagnosis, patch, dan pertukaran riwayat | [`FEAT-31` dan `FEAT-35`](#alat-kerja-git), lalu [review rebase (`FEAT-74`), ekspor ZIP (`FEAT-75`), dan transfer offline (`FEAT-76`)](#fitur-pilihan-yang-cukup-memakai-git-cli). |
+| 7 · Selesai | Diagnosis, patch, dan pertukaran riwayat | [`FEAT-31` dan `FEAT-35`](#alat-kerja-git), lalu [review rebase (`FEAT-74`), ekspor ZIP (`FEAT-75`), dan transfer offline (`FEAT-76`)](#fitur-pilihan-yang-cukup-memakai-git-cli). |
 
 **Opsional, sesuai kebutuhan.** Gunakan [aturan instalasi dan aktivasi](#alat-git-opsional) untuk setiap [program tambahan](#integrasi-dengan-program-tambahan).
 
@@ -674,9 +674,7 @@ Pada [`git push fork`](https://git-scm.com/docs/git-push), `fork` adalah nama re
   - [x] `FEAT-34.04` Tawarkan pemantauan folder pilihan. Saat repo baru terdeteksi, tampilkan pilihan untuk menambahkannya ke grup terkait. Gunakan aturan pemindaian dan penanganan submodule dari `FEAT-09`. **Selesai 28 Desember 2026**. [Watch Folder](crates/gitok-app/src/app/discovery.rs) memindai satu folder tiap 30 detik selama proyek aktif. Uji GUI memastikan repo baru menunggu pilihan, repo bersarang dilewati dan repo terpilih masuk grup asal.
   - [x] `FEAT-34.05` Izinkan pengguna memberi label warna dan ikon pada proyek atau repo. Nama dan status harus tetap terbaca tanpa mengandalkan warna. **Selesai 28 Desember 2026**. Repository Label menyediakan empat ikon dan empat warna per path, termasuk submodule dan favorit. Uji GUI memeriksa penyimpanan serta penghapusan label.
   - [x] `FEAT-34.06` **Indikator konflik di daftar repo dan proyek**. Tampilkan ikon konflik dan jumlah file yang masih berkonflik di samping nama repo. Pada baris proyek atau grup, tampilkan total dari semua repo di dalamnya, termasuk submodule, meski daftar dilipat. Bedakan indikator ini dari jumlah perubahan dan peringatan lain tanpa mengandalkan warna. Saat status Git diperbarui, sesuaikan jumlahnya dan sembunyikan indikator ketika semua konflik selesai. **Selesai 28 Desember 2026**. Ikon dan teks jumlah konflik terlihat pada repo, induk terlipat dan grup. Uji GUI memeriksa hitungan satu pada submodule dan induknya lalu nol setelah resolusi.
-- [ ] `FEAT-35` **Patch Management**: Buat dan ekspor patch dari perubahan terpilih. Pratinjau penerapan patch, periksa kecocokan, dan laporkan konflik sebelum mengubah file.
-
-  **Checkpoint 30 Desember 2026 pukul 15.27 WIB**. Kuota tersisa 11%, batas 10%. Terakhir `219987c` (Bisect). Repo sementara macOS, 4/4 uji `git --literal-pathspecs diff --binary` dengan dan tanpa `--cached`, lalu `git apply --check -` pada target cocok dan konflik. File lain tidak ikut, index dan isi file tetap utuh. Lanjutkan dengan memindahkan kasus ini ke `crates/gitok-core/tests/patch.rs` dan API ekspor byte utuh, hindari pemotongan pratinjau `diff.rs`. Periksa [CI 3640223](https://github.com/srctool/gitok/actions/runs/52709166277) sebelum push commit lokal mulai `5aed6ad`. Lima job lulus, macOS menunggu. Edit awal di `flows.rs` dan rincian FEAT-26 tetap terpisah.
+- [x] `FEAT-35` **Patch Management**: Buat dan ekspor patch dari perubahan terpilih. Pratinjau penerapan patch, periksa kecocokan, dan laporkan konflik sebelum mengubah file. **Selesai 30 Desember 2026**. Commit `3511c73`. Lima tes Core dan lima pemeriksaan GUI macOS lulus. Mencakup staged dan unstaged, biner, rename, file besar, pilihan path, konflik dan index yang tetap utuh. Clippy kedua konfigurasi dan target Core Windows serta actionlint lulus.
 - [x] `FEAT-36` **Switch tema aplikasi**: Ke depan, Gitok harus bisa mengganti tema aplikasi. **Settings → Appearance** saat ini sudah memilih sistem, terang, atau gelap (`FEAT-05.01`). Fitur ini menambahkan pilihan tema tampilan lain, menerapkan paletnya ke seluruh jendela, dan menyimpan pilihan untuk sesi berikutnya. Setiap tema harus tetap terbaca, termasuk status, diff, dan fokus keyboard. **Selesai 28 Desember 2026**. Paper dan Midnight tersedia di Appearance. Uji GUI memeriksa perubahan palet dan penyimpanan pilihan. Uji kontras mencakup keempat palet.
 
 ### Pengelolaan proyek dan perubahan lintas repo
@@ -810,11 +808,13 @@ Terima hanya nama alat yang dikenali Gitok. Jangan baca perintah instalasi, path
 - [ ] `FEAT-79` **Saran penyelesaian konflik** lewat [Mergiraf](https://mergiraf.org/usage.html). Di Conflict Resolver (`FEAT-15`), jalankan **Suggest Resolution** pada salinan sementara dari versi dasar dan kedua sisi konflik. Tampilkan diff usulan dan konflik yang tersisa. Biarkan pengguna menyunting atau menolak usulan sebelum menerapkannya. Pertahankan langkah terpisah untuk menandai file selesai.
 - [ ] `FEAT-80` **Pemeriksaan workflow GitHub Actions** lewat [actionlint](https://github.com/rhysd/actionlint). Dari pratinjau push (`FEAT-40`), tawarkan pemeriksaan lokal untuk file di `.github/workflows/` yang berubah pada revisi yang akan dikirim. Tampilkan file, baris dan pesan kesalahan serta tautkan ke diff. Bedakan hasil pemeriksaan lokal dari status CI di `FEAT-59`.
 
+  **Checkpoint 30 Desember 2026 pukul 16.05 WIB**. Kuota tersisa 64%, batas 10%. Terakhir `01c5ec6`. Mulai dari pengaturan Git Tools dan pembacaan rekomendasi gitok.jsonc tanpa menjalankan alat otomatis. Actionlint tersedia lokal. Periksa [CI 3640223](https://github.com/srctool/gitok/actions/runs/52709166277) sebelum push commit lokal mulai `5aed6ad`. Edit awal di `flows.rs` dan rincian FEAT-26 tetap terpisah.
+
 #### Fitur pilihan yang cukup memakai Git CLI
 
-- [ ] `FEAT-74` **Review setelah rebase**. Gunakan [git range-diff](https://git-scm.com/docs/git-range-diff) untuk membandingkan dua rangkaian commit di `FEAT-23` dan `FEAT-49`. Sorot perubahan isi, commit baru dan commit yang hilang.
-- [ ] `FEAT-75` **Ekspor ZIP**. Dari History atau `FEAT-30`, buat arsip file pada commit atau tag pilihan dengan [git archive](https://git-scm.com/docs/git-archive). Jelaskan cakupan submodule sebelum menyimpan.
-- [ ] `FEAT-76` **Transfer riwayat secara offline**. Pilih branch atau tag untuk diekspor lewat [git bundle](https://git-scm.com/docs/git-bundle). Sebelum mengimpor, periksa isi bundle dan commit prasyarat yang belum tersedia di repo tujuan.
+- [x] `FEAT-74` **Review setelah rebase**. Gunakan [git range-diff](https://git-scm.com/docs/git-range-diff) untuk membandingkan dua rangkaian commit di `FEAT-23` dan `FEAT-49`. Sorot perubahan isi, commit baru dan commit yang hilang. **Selesai 30 Desember 2026**. Commit `fc51dd6`. Dua tes Core dan tiga pemeriksaan GUI macOS lulus. Uji patch tetap, berubah, ditambahkan dan hilang, urutan baru, hash sebelum dan sesudah, serta pembukaan pasangan di Compare revisions. Clippy dua konfigurasi, Core Windows dan actionlint lulus.
+- [x] `FEAT-75` **Ekspor ZIP**. Dari History atau `FEAT-30`, buat arsip file pada commit atau tag pilihan dengan [git archive](https://git-scm.com/docs/git-archive). Jelaskan cakupan submodule sebelum menyimpan. **Selesai 30 Desember 2026**. Commit `b9029aa`. Dua tes Core dan tiga pemeriksaan GUI macOS lulus. Tag berpindah, aturan export-ignore, isi submodule, perubahan lokal dan pencegahan timpa diuji. Clippy dua konfigurasi, Core Windows dan actionlint lulus.
+- [x] `FEAT-76` **Transfer riwayat secara offline**. Pilih branch atau tag untuk diekspor lewat [git bundle](https://git-scm.com/docs/git-bundle). Sebelum mengimpor, periksa isi bundle dan commit prasyarat yang belum tersedia di repo tujuan. **Selesai 30 Desember 2026**. Commit `01c5ec6`. Tiga tes Core dan lima pemeriksaan GUI macOS lulus. Branch, tag beranotasi, prasyarat kurang, pack terpotong, file sumber diganti dan pencegahan timpa diuji. Impor hanya membuat satu ref baru di bawah imported/. Seluruh workspace setelah antrean 7 lulus 641 tes macOS, 9 diabaikan, 0 gagal. Clippy dua konfigurasi, Core Windows dan actionlint lulus.
 
 **Verifikasi sifat opsional.** Uji buka repo biasa, stage, commit, push dan `FEAT-74` hingga `FEAT-76` tanpa program tambahan. Uji pembatalan instalasi, lalu pasang satu alat dan pastikan semua integrasi tetap nonaktif. Aktifkan alat hanya di repo A. Dalam operasi lintas repo, pastikan Gitok tidak memanggilnya untuk repo B atau submodule A. Ulangi setelah alat hilang dan pastikan hanya fitur terkait yang terpengaruh. Pastikan push tidak menghubungi server deployment.
 

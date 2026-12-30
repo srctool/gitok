@@ -842,6 +842,26 @@ the team's repository.
 
 <a name="push-ke-fork-atau-branch-lain"></a>
 
+### Checking outgoing workflows locally
+
+In **Settings → Git Tools → Manage tools**, choose **Check actionlint**.
+If needed, review the installation command and confirm, or follow the
+[manual installation guide](https://github.com/rhysd/actionlint/blob/main/docs/install.md).
+Choose **Enable for this repository** separately. Gitok stores this choice in
+its own settings. Disabling the integration leaves the program installed.
+
+Open the outgoing commit count (↑) and choose **Check workflows**. Gitok
+checks added and modified workflow YAML files from the outgoing commit
+since the common ancestor with the last fetched push destination. It uses
+committed content, with ShellCheck and Pyflakes disabled. Choose **Open diff**
+to review the reported file. The local check does not push, run workflows
+or report a GitHub Actions status.
+
+A team can suggest tools in an optional repository-root `gitok.jsonc` file.
+For example, `{"schema_version":1,"recommended_tools":["actionlint"]}`
+shows a recommendation. Cloning or switching branches cannot install tools,
+select their executables or enable them.
+
 ### Transferring history offline
 
 Choose **Transfer history offline** in the command palette. Select a local

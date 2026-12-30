@@ -225,6 +225,22 @@ impl Gitok {
                 .flex_none()
                 .gap_2()
                 .child(div().flex_1().child(title))
+                .when(
+                    matches!(filter, GraphFilter::Outgoing)
+                        && self.navigation.repo().is_some_and(|path| {
+                            self.settings
+                                .tool(path, gitok_core::git_tools::ACTIONLINT)
+                                .is_some()
+                        }),
+                    |row| {
+                        row.child(
+                            button("workflow-check", crate::i18n::workflows::RUN, true, cx)
+                                .on_click(cx.listener(|app, _, w, cx| {
+                                    app.workflows(w, cx);
+                                })),
+                        )
+                    },
+                )
                 .child(
                     button("clear-graph", controls::SHOW_ALL, true, cx)
                         .on_click(cx.listener(|app, _, _, cx| app.filter_graph(None, cx))),

@@ -70,6 +70,7 @@ mod release;
 mod snapshots;
 #[cfg(feature = "visual-tests")]
 mod visual;
+mod workflows;
 mod workspace_pulls;
 mod workspace_release;
 mod workspace_search;
@@ -298,6 +299,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_BUNDLE").is_some() {
             bundle::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_WORKFLOWS").is_some() {
+            workflows::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_BISECT").is_some() {

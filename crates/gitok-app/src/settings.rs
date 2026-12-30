@@ -198,6 +198,7 @@ impl MessageStyle {
 #[serde(default)]
 struct Content {
     profiles: Profiles,
+    git_tools: BTreeMap<PathBuf, BTreeMap<String, PathBuf>>,
     branch_sets: BTreeMap<String, BTreeMap<String, BranchSet>>,
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
@@ -390,6 +391,39 @@ impl Settings {
         (Self { folder, content }, problem)
     }
 
+    pub(crate) fn tool(&self, repo: &Path, name: &str) -> Option<&Path> {
+        self.content
+            .git_tools
+            .get(repo)?
+            .get(name)
+            .map(PathBuf::as_path)
+    }
+    pub(crate) fn set_tool(
+        &mut self,
+        repo: &Path,
+        name: &str,
+        path: Option<&Path>,
+    ) -> Result<(), String> {
+        if !repo.is_absolute()
+            || path.is_some_and(|p| !p.is_absolute())
+            || !gitok_core::git_tools::KNOWN.contains(&name)
+        {
+            return Err(crate::i18n::git_tools::INVALID.into());
+        }
+        let mut next = self.content.clone();
+        if let Some(path) = path {
+            next.git_tools
+                .entry(repo.into())
+                .or_default()
+                .insert(name.into(), path.into());
+        } else if let Some(tools) = next.git_tools.get_mut(repo) {
+            tools.remove(name);
+            if tools.is_empty() {
+                next.git_tools.remove(repo);
+            }
+        }
+        self.save(next)
+    }
     pub(crate) fn github_cli(&self) -> Option<&Path> {
         self.content.github_cli.as_deref()
     }
@@ -773,6 +807,34 @@ mod tests {
 
     fn load(folder: &Path) -> (Settings, Option<String>) {
         Settings::load(Some(folder.to_owned()))
+    }
+
+    #[test]
+    fn tool_activation_is_local_and_independent_of_repository_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let child = repo.path().join("submodule");
+        let name = gitok_core::git_tools::ACTIONLINT;
+        let program = folder.path().join("actionlint");
+        fs::write(repo.path().join("settings.json"), b"team settings").unwrap();
+        let mut prefs = load(folder.path()).0;
+        assert_eq!(prefs.tool(repo.path(), name), None);
+        prefs.set_tool(repo.path(), name, Some(&program)).unwrap();
+        assert_eq!(prefs.tool(&child, name), None);
+        prefs.set_tool(&child, name, Some(&program)).unwrap();
+        fs::write(repo.path().join("gitok.jsonc"), b"{").unwrap();
+        assert!(gitok_core::git_tools::recommendations(repo.path()).is_err());
+        let mut reopened = load(folder.path()).0;
+        assert_eq!(reopened.tool(repo.path(), name), Some(program.as_path()));
+        reopened.set_tool(repo.path(), name, None).unwrap();
+        let reopened = load(folder.path()).0;
+        assert_eq!(reopened.tool(repo.path(), name), None);
+        assert_eq!(reopened.tool(&child, name), Some(program.as_path()));
+        assert_eq!(
+            fs::read(repo.path().join("settings.json")).unwrap(),
+            b"team settings"
+        );
+        assert!(!repo.path().join(".gitignore").exists());
     }
 
     #[test]

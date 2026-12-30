@@ -31,6 +31,7 @@ mod file_history;
 mod git;
 pub use git::console::CommandLog;
 pub use git::{Signature, SignatureProblem, verify_signature};
+pub mod git_tools;
 mod github;
 mod grouping;
 pub mod health;
@@ -66,6 +67,7 @@ mod submodule_sync;
 pub mod update;
 mod versions;
 mod watch;
+pub mod workflows;
 mod workspace;
 mod worktree;
 

@@ -68,6 +68,24 @@ fn main() -> ExitCode {
     let program = env::current_exe().unwrap();
     match program.file_stem().and_then(|name| name.to_str()) {
         Some("git") => return pretend_to_be_git(),
+        Some("actionlint") => {
+            let marker = program.with_file_name("workflow-probe");
+            if env::args().nth(1).as_deref() == Some("-version") {
+                fs::write(marker, "checked").unwrap();
+                println!("1.7.12");
+                return ExitCode::SUCCESS;
+            }
+            let data = std::io::read_to_string(io::stdin()).unwrap();
+            if data.contains("bogus: invalid") {
+                println!(
+                    "{}",
+                    serde_json::json!([{"message":"Invalid step","kind":"syntax-check","line":6,"column":9}])
+                );
+                return ExitCode::FAILURE;
+            }
+            println!("[]");
+            return ExitCode::SUCCESS;
+        }
         Some("guide-gh") => {
             let request = std::io::read_to_string(io::stdin()).unwrap();
             let endpoint = env::args().nth(4).unwrap_or_default();
@@ -179,6 +197,13 @@ fn main() -> ExitCode {
     let git = find_git();
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
+    if env::var_os("GITOK_CHECK_WORKFLOWS").is_some() {
+        fs::copy(
+            &program,
+            bin.join(format!("actionlint{}", env::consts::EXE_SUFFIX)),
+        )
+        .unwrap();
+    }
     let compare_git = env::var_os("GITOK_BENCHMARK_GIT").is_some();
     let git_entry = bin.join(git.file_name().unwrap());
     if compare_git || env::var_os("GITOK_LOAD_TEST").is_some() {

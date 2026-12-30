@@ -33,6 +33,7 @@ mod file_history;
 #[cfg(not(feature = "production"))]
 pub(crate) mod flows;
 mod git_check;
+mod git_tools;
 mod grouping;
 mod guided;
 mod health;
@@ -79,6 +80,7 @@ mod submodule_sync;
 mod targets;
 mod updates;
 mod watching;
+mod workflows;
 mod workspace_pulls;
 mod workspace_release;
 mod workspace_search;

@@ -375,6 +375,23 @@ impl Gitok {
                     .child(self.render_git(preferences, cx))
             })
             .child(self.render_pull(cx))
+            .child(section(crate::i18n::git_tools::TITLE, cx))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        button(
+                            "git-tools",
+                            crate::i18n::git_tools::MANAGE,
+                            self.navigation.repo().is_some(),
+                            cx,
+                        )
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            app.git_tools(w, cx);
+                        })),
+                    )
+                    .child(crate::i18n::git_tools::SCOPE),
+            )
             .child(section(text::APPEARANCE, cx))
             .child(self.render_theme(cx))
             .child(self.render_font(cx))

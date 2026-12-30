@@ -1,0 +1,183 @@
+//! Team suggestions are data, never commands or local activation.
+use crate::{environment, process};
+use serde::Deserialize;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+pub const KNOWN: &[&str] = &[
+    "actionlint",
+    "betterleaks",
+    "difftastic",
+    "git-absorb",
+    "git-cliff",
+    "git-ftp",
+    "git-lfs",
+    "git-sizer",
+    "mergiraf",
+];
+pub const ACTIONLINT: &str = "actionlint";
+pub const MANUAL: &str = "https://github.com/rhysd/actionlint/blob/main/docs/install.md";
+
+#[derive(Deserialize)]
+struct Recommendations {
+    schema_version: u32,
+    #[serde(default)]
+    recommended_tools: Vec<String>,
+}
+
+pub fn recommendations(repo: &Path) -> Result<Vec<String>, String> {
+    let path = repo.join("gitok.jsonc");
+    let invalid = "Cannot read gitok.jsonc. Check its JSON, schema_version and recommended_tools.";
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Ok(meta) if meta.is_file() && meta.len() <= 65536 => {}
+        _ => return Err(invalid.into()),
+    }
+    let mut bytes = fs::read(path).map_err(|_| invalid)?;
+    strip_comments(&mut bytes).ok_or(invalid)?;
+    let doc: Recommendations = serde_json::from_slice(&bytes).map_err(|_| invalid)?;
+    if doc.schema_version != 1 {
+        return Err("Unsupported gitok.jsonc schema version. Expected version 1.".into());
+    }
+    let mut tools = doc.recommended_tools;
+    tools.retain(|s| KNOWN.contains(&s.as_str()));
+    tools.sort();
+    tools.dedup();
+    Ok(tools)
+}
+
+// Replace comments with spaces, preserving strings (including escaped quotes)
+// and token boundaries. Unclosed block comments are invalid JSONC.
+fn strip_comments(data: &mut [u8]) -> Option<()> {
+    let mut i = 0;
+    let mut string = false;
+    while i < data.len() {
+        match data[i] {
+            b'"' => string = !string,
+            b'\\' if string => i += 1,
+            b'/' if !string && data.get(i + 1) == Some(&b'/') => {
+                let end = data[i..]
+                    .iter()
+                    .position(|c| matches!(*c, b'\n' | b'\r'))
+                    .map_or(data.len(), |n| i + n);
+                data[i..end].fill(b' ');
+                i = end;
+                continue;
+            }
+            b'/' if !string && data.get(i + 1) == Some(&b'*') => {
+                let end = i + 4 + data[i + 2..].windows(2).position(|pair| pair == b"*/")?;
+                data[i..end].fill(b' ');
+                i = end;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    pub path: PathBuf,
+    pub version: String,
+}
+
+pub(crate) fn available(name: &str, repo: &Path) -> Option<PathBuf> {
+    let path = environment::refreshed_path()
+        .and_then(|p| environment::find_in_path(name, &p))
+        .or_else(|| environment::find_program(name))?;
+    let real = path.canonicalize().ok()?;
+    let root = repo.canonicalize().ok()?;
+    (path.is_absolute() && !path.starts_with(repo) && !real.starts_with(root)).then_some(path)
+}
+
+pub(crate) fn run(
+    program: &Path,
+    args: &[&str],
+    data: &[u8],
+    timeout: u64,
+) -> Result<std::process::Output, String> {
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut cmd = environment::program_command(program);
+    cmd.args(args)
+        .current_dir(temp.path())
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null());
+    if let Some(path) = environment::path() {
+        cmd.env("PATH", path);
+    }
+    environment::detach(&mut cmd);
+    environment::own_group(&mut cmd);
+    let ran = process::run(cmd, data, None, Some(Duration::from_secs(timeout)))
+        .map_err(|e| e.to_string())?;
+    if ran.timed_out {
+        return Err("The tool timed out.".into());
+    }
+    Ok(ran.output)
+}
+
+pub fn check_actionlint(repo: &Path) -> Result<Option<Installed>, String> {
+    let Some(path) = available(ACTIONLINT, repo) else {
+        return Ok(None);
+    };
+    let result = run(&path, &["-version"], &[], 8)?;
+    let version = String::from_utf8_lossy(&result.stdout)
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if !result.status.success()
+        || version.is_empty()
+        || version.len() > 160
+        || version.chars().any(char::is_control)
+    {
+        return Err("Could not identify actionlint. Check the installed executable.".into());
+    }
+    Ok(Some(Installed { path, version }))
+}
+
+#[cfg(target_os = "macos")]
+const INSTALL: &[&str] = &["brew", "install", "actionlint"];
+#[cfg(windows)]
+const INSTALL: &[&str] = &[
+    "winget",
+    "install",
+    "--id",
+    "rhysd.actionlint",
+    "--exact",
+    "--source",
+    "winget",
+];
+#[cfg(not(any(target_os = "macos", windows)))]
+const INSTALL: &[&str] = &[
+    "go",
+    "install",
+    "github.com/rhysd/actionlint/cmd/actionlint@latest",
+];
+
+pub fn installer() -> String {
+    INSTALL.join(" ")
+}
+
+pub fn install_actionlint(repo: &Path) -> Result<Option<Installed>, String> {
+    let path = available(INSTALL[0], repo).ok_or_else(|| {
+        format!(
+            "{} is unavailable. Follow the manual installation guide.",
+            INSTALL[0]
+        )
+    })?;
+    if !run(&path, &INSTALL[1..], &[], 300)?.status.success() {
+        return Err(
+            "Installation failed. Follow the manual installation guide and check again.".into(),
+        );
+    }
+    check_actionlint(repo)
+}

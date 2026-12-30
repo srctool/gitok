@@ -247,6 +247,11 @@ else
     flatpak_version=$(flatpak run --command=gitok "$flatpak_id" --version)
 fi
 test "$flatpak_version" = "$expected"
+if [ "${GITOK_CHECK_PACKAGE_WINDOWS:-}" = true ]; then
+    # Xvfb and the Flatpak session helper must share the same display and bus.
+    env -u WAYLAND_DISPLAY xvfb-run --auto-servernum dbus-run-session -- \
+        bash scripts/check-flatpak-window.sh "$flatpak_id"
+fi
 flatpak uninstall --user -y "$flatpak_id"
 
 echo "Packed: $tarball"

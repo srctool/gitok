@@ -218,10 +218,14 @@ Gitok.exe setelah instalasi Inno Setup sebelum uninstall. Di Linux,
 `installed_window_does_not_require_gh` menguji biner hasil ekstraksi DEB
 dan RPM serta biner dari instalasi Flatpak, semuanya langsung di host.
 Jalur rollback Linux di bawah menguji instalasi DEB dan RPM dengan
-pengelola paket. Peluncuran GUI dalam sandbox Flatpak masih perlu diuji. Pengujian `--version`
-Flatpak berjalan di dalam sandbox.
+pengelola paket. Flatpak menjalankan `--version` di dalam sandbox.
+Di main, [uji sandbox](../scripts/check-flatpak-window.sh) juga membuka
+aplikasi terpasang dengan Xvfb dan bus sesi baru. Tes memeriksa akses
+ke repo sementara melalui Git di host, lalu menunggu konfirmasi bahwa
+jendela tergambar di X11. Folder uji di bawah HOME dapat dibaca dari
+kedua lingkungan dan terpisah dari pengaturan pengguna.
 
-Setiap tes membuka dua
+Setiap tes biner di host membuka dua
 jendela pada instalasi production sementara. PATH pertama menyediakan
 Git tanpa GitHub CLI. PATH kedua menambahkan `gh` tiruan yang menandai
 setiap pemanggilan. Kedua proses harus melaporkan jendela tergambar

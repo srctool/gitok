@@ -35,6 +35,8 @@ pub mod hosting;
 mod recovery;
 pub use recovery::{ReflogEntry, branch_tip, recover_branch, reflog};
 mod hunk;
+mod ignore;
+pub use ignore::{IgnoreAction, IgnorePlan, IgnoreScope, IgnoreTarget};
 mod index;
 mod ongoing;
 mod paths;

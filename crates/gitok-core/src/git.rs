@@ -305,6 +305,29 @@ where
     finish(output.map_err(unavailable)?)
 }
 
+/// No match is a normal result (exit 1). -z preserves literal rule and path bytes.
+pub(crate) fn ignore_rule(dir: &Path, path: &str) -> Result<Option<String>, GitError> {
+    let mut command = reader(dir);
+    command.args(["check-ignore", "-v", "--no-index", "-z", "--stdin"]);
+    let result = run(command, format!("{path}\0").as_bytes(), None)?;
+    if result.status.code() == Some(1) {
+        return Ok(None);
+    }
+    let bytes = finish(result)?;
+    let parts = bytes.split(|v| *v == 0).collect::<Vec<_>>();
+    let [source, line, pattern, _, _] = parts.as_slice() else {
+        return Err(GitError::Failed("Could not verify the ignore rule.".into()));
+    };
+    Ok((!pattern.starts_with(b"!")).then(|| {
+        format!(
+            "{}:{} · {}",
+            String::from_utf8_lossy(source),
+            String::from_utf8_lossy(line),
+            String::from_utf8_lossy(pattern)
+        )
+    }))
+}
+
 /// merge-tree menulis objek Git tanpa menyentuh index atau working tree.
 /// Kode 1 berarti ada konflik, termasuk konflik tanpa entri file.
 pub(crate) fn merge_tree(

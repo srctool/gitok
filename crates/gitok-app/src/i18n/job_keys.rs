@@ -32,6 +32,7 @@ pub(crate) const DROP_STASH: &str = "delete stash";
 pub(crate) const ADD_REMOTE: &str = "add remote";
 pub(crate) const SET_REMOTE_URL: &str = "change remote";
 pub(crate) const SPARSE: &str = "update sparse checkout";
+pub(crate) const IGNORE: &str = "ignore file";
 pub(crate) const PROTECTION: &str = "update branch protection";
 pub(crate) const PUSH_CHOICE: &str = "update push destination";
 pub(crate) const REMOVE_REMOTE: &str = "remove remote";

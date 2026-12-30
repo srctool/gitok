@@ -53,6 +53,7 @@ mod combobox;
 mod end_to_end;
 #[cfg(feature = "frame-metrics")]
 mod frames;
+mod ignore;
 mod load;
 mod protection;
 mod recovery;
@@ -239,6 +240,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_PULL_WORKTREE").is_some() {
             pull_worktree(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_IGNORE").is_some() {
+            ignore::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_COMBOBOX").is_some() {

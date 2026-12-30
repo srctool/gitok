@@ -136,6 +136,7 @@ pub(super) enum Action {
     Sparse(Arc<gitok_core::SparsePlan>),
     PushChoice(PushTarget, bool),
     Protection(String, bool),
+    Ignore(Arc<gitok_core::IgnorePlan>),
 }
 
 /// Akhir dari tindakan yang tidak gagal.
@@ -321,6 +322,7 @@ impl Action {
         match self {
             Self::Clone(_) | Self::Init => Kind::Create,
             Self::Resolve(..)
+            | Self::Ignore(_)
             | Self::Stage(_)
             | Self::Unstage(_)
             | Self::Discard(_)
@@ -485,6 +487,7 @@ impl Action {
             Self::AddRemote { name, url } => gitok_core::add_remote(repo, name, url),
             Self::SetRemoteUrl { remote, url } => gitok_core::set_remote_url(repo, remote, url),
             Self::Sparse(plan) => plan.apply(repo),
+            Self::Ignore(plan) => plan.apply(repo),
             Self::Protection(pattern, enabled) => {
                 gitok_core::set_branch_protection(repo, pattern, *enabled)
             }
@@ -545,6 +548,7 @@ impl Action {
             Self::AddRemote { .. } => text::ADDING_REMOTE,
             Self::SetRemoteUrl { .. } => text::CHANGING_REMOTE,
             Self::Sparse(_) => crate::i18n::sparse::UPDATING,
+            Self::Ignore(_) => crate::i18n::ignore::PROGRESS,
             Self::Protection(..) => crate::i18n::protection::UPDATING,
             Self::PushChoice(..) => text::UPDATING_PUSH_DESTINATION,
             Self::RemoveRemote(_) => text::REMOVING_REMOTE,
@@ -597,6 +601,7 @@ impl Action {
             Self::AddRemote { .. } => key::ADD_REMOTE,
             Self::SetRemoteUrl { .. } => key::SET_REMOTE_URL,
             Self::Sparse(_) => key::SPARSE,
+            Self::Ignore(_) => key::IGNORE,
             Self::Protection(..) => key::PROTECTION,
             Self::PushChoice(..) => key::PUSH_CHOICE,
             Self::RemoveRemote(_) => key::REMOVE_REMOTE,
@@ -835,6 +840,7 @@ impl Job {
                 success::changed_remote(&remote.name)
             }
             (Action::Sparse(_), Outcome::Done) => crate::i18n::sparse::DONE.into(),
+            (Action::Ignore(_), Outcome::Done) => crate::i18n::ignore::DONE.into(),
             (Action::Protection(..), Outcome::Done) => crate::i18n::protection::UPDATED.into(),
             (Action::PushChoice(_, true), Outcome::Done) => success::SAVED_PUSH_DESTINATION.into(),
             (Action::PushChoice(_, false), Outcome::Done) => {

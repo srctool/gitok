@@ -35,6 +35,7 @@ mod health;
 mod history;
 mod hosting;
 mod identity;
+mod ignore;
 mod listing;
 mod merge_preview;
 mod message_options;

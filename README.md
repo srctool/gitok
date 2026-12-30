@@ -462,6 +462,21 @@ destination while the problem is open. It does not query GitHub for a
 complete list of rules. Branches protected by default for cleanup only
 need an explicit rule to show commit and push warnings.
 
+### Ignoring a file
+
+In **Changes**, right-click a changed file and choose **Ignore…**. The
+default **Team** rule goes in the repository's root \`.gitignore\`. Stage and
+commit that file separately to share it. Choose **Local** for Git's
+\`info/exclude\` instead. Preview the selected file, its folder, or an
+extension across the repository. Nested rules may override these patterns.
+
+**Unstage & Ignore** removes a new file from staging. **Ignore & Stop
+Tracking** keeps the file on disk and stages its deletion from the repository.
+The next commit shares that deletion even if the rule is local. Earlier
+commits still contain the file. Other tracked files keep their index entries.
+Gitok refuses to remove a staged version that differs from both HEAD and
+the working file. Preserve that version before trying again.
+
 ### Merging branches
 
 In **Branches**, click **Merge** or right-click a branch and choose

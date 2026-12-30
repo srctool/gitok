@@ -11,6 +11,7 @@ pub(crate) mod guided;
 pub(crate) mod health;
 pub(crate) mod history;
 pub(crate) mod hosting;
+pub(crate) mod ignore;
 pub(crate) mod jobs;
 pub(crate) mod navigation;
 pub(crate) mod operations;

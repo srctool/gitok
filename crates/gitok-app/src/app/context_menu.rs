@@ -233,6 +233,26 @@ impl Target {
                     menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
                         app.toggle_staging_for_file(area, &target, window, cx);
                     }));
+                    if area != Area::Conflicts
+                        && !change.is_submodule
+                        && change.original.is_none()
+                        && matches!(
+                            change.kind,
+                            gitok_core::ChangeKind::Untracked
+                                | gitok_core::ChangeKind::Modified
+                                | gitok_core::ChangeKind::Added
+                        )
+                    {
+                        let path = change.path.clone();
+                        menu = menu.item(item(
+                            &owner,
+                            cx,
+                            crate::i18n::ignore::TITLE,
+                            move |app, w, cx| {
+                                app.ignore_file(&path, w, cx);
+                            },
+                        ));
+                    }
                     if area == Area::Unstaged
                         && change.can_discard()
                         && matches!(

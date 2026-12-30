@@ -909,14 +909,12 @@ mod tests {
             .unwrap();
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    #[ignore = "opens production windows from a trusted local DMG copy"]
-    fn dmg_window_does_not_require_gh() {
-        let app = PathBuf::from(env::var_os("GITOK_TEST_DMG_APP").expect("copied Gitok.app"));
-        assert!(app.is_absolute());
-        let binary = app.join("Contents/MacOS/gitok");
-        assert!(binary.is_file());
+    #[ignore = "opens production windows from a trusted local installation"]
+    fn installed_window_does_not_require_gh() {
+        let binary =
+            PathBuf::from(env::var_os("GITOK_TEST_INSTALLED_BIN").expect("installed Gitok"));
+        assert!(binary.is_absolute() && binary.is_file());
         check_window_startup(&tempfile::tempdir().unwrap(), &binary);
     }
 
@@ -953,6 +951,14 @@ mod tests {
         );
         #[cfg(unix)]
         std::os::unix::fs::symlink(&git, bin.join("git")).unwrap();
+        // AppRun resolves its own directory before loading bundled libraries.
+        #[cfg(target_os = "linux")]
+        if executable.extension().is_some_and(|ext| ext == "AppImage") {
+            for tool in ["dirname", "readlink"] {
+                let source = environment::find_program(tool).unwrap();
+                std::os::unix::fs::symlink(source, bin.join(tool)).unwrap();
+            }
+        }
         #[cfg(windows)]
         let path = env::join_paths([bin.as_path(), git.parent().unwrap()]).unwrap();
         #[cfg(not(windows))]

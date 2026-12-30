@@ -190,16 +190,33 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
     if ($setupProcess.ExitCode -ne 0) {
         throw "Installer keluar dengan kode $($setupProcess.ExitCode)"
     }
-    Assert-GitokPackage (Join-Path $install 'Gitok.exe') $version
-    $uninstaller = Get-ChildItem $install -Filter 'unins*.exe' | Select-Object -First 1
-    if (-not $uninstaller) {
-        throw 'Installer tidak memasang uninstaller.'
+    try {
+        Assert-GitokPackage (Join-Path $install 'Gitok.exe') $version
+        if ($env:GITOK_CHECK_PACKAGE_WINDOWS -eq 'true') {
+            $previousBin = $env:GITOK_TEST_INSTALLED_BIN
+            $env:GITOK_TEST_INSTALLED_BIN = Join-Path $install 'Gitok.exe'
+            try {
+                cargo test --locked -p gitok-core --lib update::install::tests::installed_window_does_not_require_gh -- --ignored --exact
+                if ($LASTEXITCODE -ne 0) {
+                    throw 'Pemeriksaan jendela dari installer Gitok gagal.'
+                }
+            }
+            finally {
+                $env:GITOK_TEST_INSTALLED_BIN = $previousBin
+            }
+        }
     }
-    $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList @(
-        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-    ) -Wait -PassThru
-    if ($uninstall.ExitCode -ne 0) {
-        throw "Uninstaller keluar dengan kode $($uninstall.ExitCode)"
+    finally {
+        $uninstaller = Get-ChildItem $install -Filter 'unins*.exe' | Select-Object -First 1
+        if (-not $uninstaller) {
+            throw 'Installer tidak memasang uninstaller.'
+        }
+        $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+        ) -Wait -PassThru
+        if ($uninstall.ExitCode -ne 0) {
+            throw "Uninstaller keluar dengan kode $($uninstall.ExitCode)"
+        }
     }
 
     Write-Output "Packed: $zip"

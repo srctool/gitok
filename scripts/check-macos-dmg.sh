@@ -18,5 +18,5 @@ trap 'rm -rf "$stage"' EXIT
 codesign --verify --strict --all-architectures "$app"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 test "$("$app/Contents/MacOS/gitok" --version)" = "Gitok $version (local.gitok)"
-GITOK_TEST_DMG_APP="$app" cargo test --locked -p gitok-core --lib \
-    update::install::tests::dmg_window_does_not_require_gh -- --ignored --exact
+GITOK_TEST_INSTALLED_BIN="$app/Contents/MacOS/gitok" cargo test --locked -p gitok-core --lib \
+    update::install::tests::installed_window_does_not_require_gh -- --ignored --exact

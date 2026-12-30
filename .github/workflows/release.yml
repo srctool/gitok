@@ -236,6 +236,8 @@ jobs:
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
       - name: Package
         shell: pwsh
+        env:
+          GITOK_CHECK_PACKAGE_WINDOWS: ${{ github.ref == 'refs/heads/main' }}
         run: ./scripts/package-windows.ps1
       - name: Verify in-app update packages and recovery
         run: |
@@ -295,7 +297,12 @@ jobs:
       - name: Apply tag version
         if: github.ref_type == 'tag'
         run: python scripts/release-version.py "$GITHUB_REF_NAME"
+      - name: Install tools for package window checks
+        if: github.ref == 'refs/heads/main'
+        run: sudo apt-get install --yes xvfb xauth mesa-vulkan-drivers
       - name: Package
+        env:
+          GITOK_CHECK_PACKAGE_WINDOWS: ${{ github.ref == 'refs/heads/main' }}
         run: ./scripts/package-linux.sh
       - name: Verify in-app update packages and recovery
         run: |
@@ -308,11 +315,10 @@ jobs:
       - name: Check production windows with and without GitHub CLI
         if: github.ref == 'refs/heads/main'
         run: |
-          sudo apt-get install --yes xvfb xauth mesa-vulkan-drivers
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          for suffix in linux-x86_64.tar.gz; do
+          for suffix in linux-x86_64.tar.gz linux-x86_64.AppImage; do
             export GITOK_TEST_ARCHIVE="dist/Gitok-$version-$suffix"
-            env -u WAYLAND_DISPLAY xvfb-run --auto-servernum cargo test --locked -p gitok-core --lib \
+            env -u WAYLAND_DISPLAY APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run --auto-servernum cargo test --locked -p gitok-core --lib \
               update::install::tests::packaged_window_does_not_require_gh -- --ignored --exact
           done
       - name: Test manual update and rollback

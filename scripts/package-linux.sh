@@ -28,6 +28,7 @@ verify_program() {
 }
 
 stage=$(mktemp -d)
+stage=$(cd "$stage" && pwd -P)
 trap 'rm -rf "$stage"' EXIT
 verify_program "$program"
 notices="$stage/notices"
@@ -199,6 +200,17 @@ cmp "$icon" "$check/rpm/usr/$icons/local.gitok.png"
 verify_program "$check/$root/gitok"
 verify_program "$check/deb/usr/bin/gitok"
 verify_program "$check/rpm/usr/bin/gitok"
+# Hanya di jalur verifikasi main. Uji biner paket sebelum staging dibersihkan.
+verify_window() {
+    if [ "${GITOK_CHECK_PACKAGE_WINDOWS:-}" = true ]; then
+        echo "Checking production window from $1"
+        env -u WAYLAND_DISPLAY GITOK_TEST_INSTALLED_BIN="$1" xvfb-run --auto-servernum \
+            cargo test --locked -p gitok-core --lib \
+            update::install::tests::installed_window_does_not_require_gh -- --ignored --exact
+    fi
+}
+verify_window "$check/deb/usr/bin/gitok"
+verify_window "$check/rpm/usr/bin/gitok"
 test "$(dpkg-deb -f "$deb" Architecture)" = amd64
 test "$(rpm -qp --qf '%{ARCH}' "$rpm")" = x86_64
 dpkg-deb --contents "$deb" > "$check/deb.list"
@@ -219,6 +231,8 @@ flatpak install --user -y "$flatpak"
 installed=$(flatpak info --user --show-location "$flatpak_id")
 verify_notices "$installed/files/share/licenses/gitok"
 verify_program "$installed/files/bin/gitok"
+# Uji biner di host. Pemeriksaan sandbox Flatpak di bawah tetap terpisah.
+verify_window "$installed/files/bin/gitok"
 test "$(identify -format '%wx%h' "$installed/files/$icons/$flatpak_id.png")" = 512x512
 # flatpak run membutuhkan bus sistem. Di lingkungan tanpa systemd, nyalakan dulu.
 if [ ! -S /run/dbus/system_bus_socket ]; then

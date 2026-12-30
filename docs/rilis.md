@@ -206,10 +206,22 @@ GITOK_TEST_ARCHIVE=dist/Gitok-0.2.1-macos-universal.zip cargo test --locked -p g
 ```
 
 Verifikasi manual di `main` juga menjalankan `packaged_window_does_not_require_gh`
-pada ZIP macOS, kedua ZIP Windows, dan tar.gz Linux. Di macOS,
+pada ZIP macOS, kedua ZIP Windows, tar.gz Linux dan AppImage. AppImage
+memakai mode ekstraksi tanpa FUSE, dengan `dirname` dan `readlink` di PATH
+untuk AppRun. Di macOS,
 `scripts/check-macos-dmg.sh` juga memasang DMG dalam mode baca saja,
 menyalin Gitok.app ke folder sementara lalu melepas volume sebelum
-memeriksa tanda tangan, versi dan startup. Setiap tes membuka dua
+memeriksa tanda tangan, versi dan startup.
+
+Pada langkah Package di main, `GITOK_CHECK_PACKAGE_WINDOWS=true` menguji
+Gitok.exe setelah instalasi Inno Setup sebelum uninstall. Di Linux,
+`installed_window_does_not_require_gh` menguji biner hasil ekstraksi DEB
+dan RPM serta biner dari instalasi Flatpak, semuanya langsung di host.
+Instalasi dengan pengelola paket dan peluncuran GUI dalam sandbox
+Flatpak masih harus diperiksa secara terpisah. Pengujian `--version`
+Flatpak berjalan di dalam sandbox.
+
+Setiap tes membuka dua
 jendela pada instalasi production sementara. PATH pertama menyediakan
 Git tanpa GitHub CLI. PATH kedua menambahkan `gh` tiruan yang menandai
 setiap pemanggilan. Kedua proses harus melaporkan jendela tergambar

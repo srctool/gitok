@@ -78,6 +78,26 @@ fn main() -> ExitCode {
                 );
                 return ExitCode::SUCCESS;
             }
+            if request.contains("pullRequests(first:25") {
+                let data: serde_json::Value = serde_json::from_str(&request).unwrap();
+                let name = data["variables"]["name"].as_str().unwrap();
+                let more = data["variables"]["after"].is_null() && name == "app";
+                let number = if more { 7 } else { 8 };
+                let body = if more || name == "api" {
+                    "Fixes team/common#42\nDepends on: team/docs#9"
+                } else {
+                    "Fixes #42"
+                };
+                println!(
+                    "{}",
+                    serde_json::json!({"data":{"viewer":{"login":"tester"},"repository":{"pullRequests":{
+                        "pageInfo":{"hasNextPage":more,"endCursor":"next"},"nodes":[{"number":number,"title":"Review","body":body,
+                        "isDraft":false,"headRefName":"topic","headRefOid":"a".repeat(40),"headRepository":{"nameWithOwner":"team/app"},
+                        "baseRefName":"main","reviewDecision":"APPROVED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]
+                    }}}})
+                );
+                return ExitCode::SUCCESS;
+            }
             if endpoint.starts_with("repos/team/app/actions/runs?") {
                 println!(
                     "{}",

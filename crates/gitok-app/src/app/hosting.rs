@@ -127,6 +127,12 @@ enum Request {
     Diff(u64),
 }
 
+pub(super) enum Start {
+    Issues,
+    Changes,
+    Pull(Box<ChangeRequest>, String),
+}
+
 pub(super) struct Panel {
     stack: Option<Result<Arc<gitok_core::BranchStack>, String>>,
     pull: Option<Result<Arc<gitok_core::PullWorktree>, String>>,
@@ -162,6 +168,22 @@ impl Drop for Panel {
 
 impl Gitok {
     pub(super) fn open_hosting(&self, changes: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_hosting_at(
+            if changes {
+                Start::Changes
+            } else {
+                Start::Issues
+            },
+            window,
+            cx,
+        );
+    }
+    pub(super) fn open_hosting_at(
+        &self,
+        start: Start,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(repo) = self.navigation.repo().cloned() else {
             return;
         };
@@ -192,19 +214,37 @@ impl Gitok {
                 let cancel = Cancel::default();
                 if let Some(provider) = GitHubProvider::new(&remote, cancel.clone()) {
                     let provider = provider.with_program(app.settings.github_cli());
-                    app.hosting_panel(&remote, Arc::new(provider), cancel, changes, window, cx);
+                    app.hosting_from(&remote, Arc::new(provider), cancel, start, window, cx);
                 }
             });
         })
         .detach();
     }
 
+    #[cfg(not(feature = "production"))]
     pub(super) fn hosting_panel(
         &self,
         remote: &RemoteEntry,
         provider: Arc<dyn HostingProvider>,
         cancel: Cancel,
         changes: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Panel>> {
+        let start = if changes {
+            Start::Changes
+        } else {
+            Start::Issues
+        };
+        self.hosting_from(remote, provider, cancel, start, window, cx)
+    }
+
+    fn hosting_from(
+        &self,
+        remote: &RemoteEntry,
+        provider: Arc<dyn HostingProvider>,
+        cancel: Cancel,
+        start: Start,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<Panel>> {
@@ -250,7 +290,11 @@ impl Gitok {
                 provider,
                 cancel,
                 task: None,
-                tab: if changes { Tab::Changes } else { Tab::Issues },
+                tab: if matches!(start, Start::Issues) {
+                    Tab::Issues
+                } else {
+                    Tab::Changes
+                },
                 closed: false,
                 filter: Filter::All,
                 search,
@@ -278,7 +322,15 @@ impl Gitok {
                 .width(px(710.))
                 .child(content.clone())
         });
-        view.update(cx, |panel, cx| panel.refresh(cx));
+        view.update(cx, |panel, cx| match start {
+            Start::Pull(pr, account) => {
+                panel.account = Some(account);
+                panel.detail = Some((pr.number, pr.title.clone(), true));
+                panel.rows.push(Item::Change(*pr));
+                panel.load(false, cx);
+            }
+            _ => panel.refresh(cx),
+        });
         Some(view)
     }
 }

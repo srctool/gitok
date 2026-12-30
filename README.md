@@ -118,6 +118,14 @@ magnifying glass in the lower left. Type an action name, select it with
   on a changed link to inspect that exact pair. **Preview sync** opens
   Smart Submodule Sync for the root without publishing anything.
 
+- **Workspace pull requests** lists open PRs for the GitHub sources selected
+  in Remotes. Load another 25 per source with **Load more**. A short issue
+  reference such as `#42` belongs to its base repository. Use `team/api#42`
+  to link across repositories, or put `Task: rollout` on a separate line.
+  Use `Depends on: team/api#7` for explicit dependencies. Gitok also shows
+  stacked branches from loaded PRs. Open details to review a PR worktree,
+  or Actions for the head commit. Compose requires a confirmed push.
+
 The palette shows up to 60 results. Narrow your search if needed.
 **Esc** clears the search field when it contains text and closes the
 palette when the field is empty.

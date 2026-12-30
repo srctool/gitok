@@ -1,7 +1,9 @@
 //! gh menangani autentikasi. Jangan teruskan stderr, token, atau isi
 //! respons yang gagal ke pesan kesalahan pengguna.
 mod actions;
+mod workspace;
 pub use actions::{ActionJob, ActionRun, FailedStep};
+pub use workspace::{PullGroup, WorkspacePull};
 mod composer;
 use super::*;
 use crate::{Cancel, RemoteEntry, environment, process};
@@ -298,6 +300,20 @@ impl GitHubProvider {
         string(&data["data"]["viewer"]["login"])
     }
 
+    fn pull_page(&self, after: Option<&str>, workspace: bool) -> Result<Response, Error> {
+        let fields = "pullRequests(first:25,after:$after,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
+            pageInfo{hasNextPage endCursor} nodes{number title author{login} headRefName headRefOid headRepository{nameWithOwner} baseRefName isDraft reviewDecision
+            reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}}
+            commits(last:1){nodes{commit{statusCheckRollup{state}}}}}
+        }";
+        let fields = if workspace {
+            fields.replace("number title", "number title body")
+        } else {
+            fields.to_owned()
+        };
+        self.read(&fields, after, "", Value::Null)
+    }
+
     fn read(
         &self,
         fields: &str,
@@ -484,12 +500,7 @@ impl HostingProvider for GitHubProvider {
     }
 
     fn changes(&self, after: Option<&str>) -> Result<Page<ChangeRequest>, Error> {
-        let fields = "pullRequests(first:25,after:$after,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
-            pageInfo{hasNextPage endCursor} nodes{number title author{login} headRefName headRefOid headRepository{nameWithOwner} baseRefName isDraft reviewDecision
-            reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}}
-            commits(last:1){nodes{commit{statusCheckRollup{state}}}}}
-        }";
-        let r = self.read(fields, after, "", Value::Null)?;
+        let r = self.pull_page(after, false)?;
         r.page(&r.repo["pullRequests"], change)
     }
 

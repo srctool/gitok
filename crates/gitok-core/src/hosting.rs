@@ -2,7 +2,8 @@
 //! Panggil dari thread latar, satu halaman per permintaan.
 mod github;
 pub use github::{
-    ActionJob, ActionRun, FailedStep, GitHubProvider, PublishedPull, PullDraft, PullPreview,
+    ActionJob, ActionRun, FailedStep, GitHubProvider, PublishedPull, PullDraft, PullGroup,
+    PullPreview, WorkspacePull,
 };
 
 #[derive(Debug, PartialEq, Eq)]

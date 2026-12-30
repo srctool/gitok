@@ -72,6 +72,7 @@ mod submodule_sync;
 mod targets;
 mod updates;
 mod watching;
+mod workspace_pulls;
 mod workspace_search;
 mod workspaces;
 mod worktrees;

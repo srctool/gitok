@@ -52,6 +52,15 @@ impl Gitok {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<Dashboard>> {
+        self.actions_at(None, w, cx)
+    }
+
+    pub(super) fn actions_at(
+        &self,
+        commit: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Dashboard>> {
         if w.has_active_dialog(cx) {
             return None;
         }
@@ -98,7 +107,13 @@ impl Gitok {
                 .width(px(740.))
                 .child(content.clone())
         });
-        view.update(cx, |v, cx| v.load(1, cx));
+        view.update(cx, |v, cx| {
+            if let Some(oid) = commit {
+                v.filters[1].update(cx, |input, cx| input.set_value(oid.clone(), w, cx));
+                v.applied[1] = oid;
+            }
+            v.load(1, cx);
+        });
         Some(view)
     }
 }

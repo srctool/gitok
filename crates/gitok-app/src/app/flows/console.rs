@@ -64,6 +64,21 @@ exit 1"#,
         report.contains("commit") && !report.contains("hook") && !report.contains("$ git"),
         "diagnostic fields",
     );
+    for (query, count) in [
+        ("commit", 1),
+        ("$ GIT ADD", 1),
+        ("Rejected-By-Hook", 1),
+        ("privatedata", 0),
+        ("  ", 2),
+    ] {
+        let found = flow.with_window(|w, cx| panel.update(cx, |p, cx| p.search(query, w, cx)));
+        flow.draw();
+        flow.check(
+            "console filters actions, commands and redacted output while typing",
+            found == count,
+            format_args!("{query:?}: {found}"),
+        );
+    }
     flow.with_window(|w, cx| panel.update(cx, |p, cx| p.latest(w, cx)));
     flow.draw();
     let open = flow.with_window(|w, cx| w.has_active_dialog(cx));

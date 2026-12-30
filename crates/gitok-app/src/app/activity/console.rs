@@ -6,7 +6,11 @@ use gitok_core::CommandLog;
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
-    component::{WindowExt as _, h_flex, v_flex},
+    component::{
+        WindowExt as _, h_flex,
+        input::{Input, InputState},
+        v_flex,
+    },
     div,
 };
 use std::{
@@ -128,6 +132,7 @@ impl Activity {
 }
 
 pub(in crate::app) struct Panel {
+    query: Entity<InputState>,
     owner: WeakEntity<Gitok>,
     repo: PathBuf,
     session: Arc<()>,
@@ -169,7 +174,10 @@ impl Gitok {
                 }
             })
             .detach();
+            let query = cx.new(|cx| InputState::new(w, cx).placeholder(text::SEARCH));
+            cx.observe(&query, |_, _, cx| cx.notify()).detach();
             Panel {
+                query,
                 owner: owner.downgrade(),
                 repo,
                 session: self.project.session.clone(),
@@ -189,6 +197,26 @@ impl Gitok {
 }
 
 impl Panel {
+    fn filtered(&self, app: &Gitok, cx: &Context<Self>) -> Vec<Row> {
+        let needle = crate::app::operations::typed(&self.query, cx).to_lowercase();
+        let mut rows = app.activity.rows(&self.repo);
+        if !needle.is_empty() {
+            rows.retain(|r| {
+                r.header.to_lowercase().contains(&needle)
+                    || r.output.to_lowercase().contains(&needle)
+            });
+        }
+        rows
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(in crate::app) fn search(&self, q: &str, w: &mut Window, cx: &mut Context<Self>) -> usize {
+        self.query
+            .update(cx, |field, cx| field.set_value(q.to_string(), w, cx));
+        let owner = self.owner.upgrade().unwrap();
+        self.filtered(owner.read(cx), cx).len()
+    }
+
     fn current(&self, app: &Gitok) -> bool {
         Arc::ptr_eq(&self.session, &app.project.session)
             && app.navigation.repo() == Some(&self.repo)
@@ -245,10 +273,15 @@ impl Render for Panel {
             .child(gitok_core::redact_diagnostic(
                 &self.repo.display().to_string(),
             ))
-            .child(text::HELP);
-        let rows = app.activity.rows(&self.repo);
+            .child(text::HELP)
+            .child(Input::new(&self.query));
+        let rows = self.filtered(app, cx);
         if rows.is_empty() {
-            return body.child(text::EMPTY);
+            return body.child(if self.query.read(cx).value().trim().is_empty() {
+                text::EMPTY
+            } else {
+                text::NO_MATCH
+            });
         }
         let mut list = v_flex()
             .id("terminal-log")

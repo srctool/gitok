@@ -12,3 +12,6 @@ pub(crate) fn header(name: &str, state: &str, when: jiff::Timestamp, ms: u128) -
         super::group_digits(&ms.to_string())
     )
 }
+
+pub(crate) const SEARCH: &str = "Search actions, Git commands or output";
+pub(crate) const NO_MATCH: &str = "No matching actions. Clear the search to show all actions.";

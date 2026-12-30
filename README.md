@@ -1034,6 +1034,9 @@ including hook messages. Command arguments, standard input and raw Git read
 results are omitted. Known credential formats and home directories are
 masked. Custom hooks may print other sensitive content.
 
+Type part of an action, command, or visible output to filter the console.
+The filter ignores case. Empty the search field to show all actions again.
+
 When operations are available, choose **Preview diagnostics** to inspect a
 report for the active repository. The JSON contains only UTC timestamps,
 operation types, durations in milliseconds, and results. It excludes branch

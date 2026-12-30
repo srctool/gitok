@@ -7,6 +7,7 @@
 mod agent;
 mod agent_privacy;
 mod agent_worktree;
+pub mod bisect;
 mod branch_plan;
 pub use branch_plan::{BranchIntent, BranchPlan};
 mod branches;

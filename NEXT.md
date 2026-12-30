@@ -4,9 +4,9 @@
 
 ## Urutan kerja
 
-**Aktif · [FEAT-31 — Git Bisect Assistant](#alat-kerja-git)**
+**Aktif · [FEAT-35 — Patch Management](#alat-kerja-git)**
 
-Pilih revisi baik dan bermasalah, pandu pengujian tiap kandidat, lalu tampilkan hasil dan pulihkan keadaan awal saat selesai atau dibatalkan.
+Ekspor patch dari perubahan terpilih. Periksa kecocokan dan tampilkan konflik sebelum menerapkan patch.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -647,9 +647,7 @@ Pada [`git push fork`](https://git-scm.com/docs/git-push), `fork` adalah nama re
 - [x] `FEAT-28` **Repository Profiles**: Pisahkan profil kerja, pribadi, dan klien. Tampilkan identitas aktif per repo serta dampak perubahan sebelum menyimpan. Hubungkan dengan `FEAT-22`. **Selesai 30 Desember 2026**. Commit `5aed6ad`. Profil per repo menggantikan acuan workspace selama terpasang tanpa menulis konfigurasi Git. Lima pemeriksaan GUI macOS dan tes simpan ulang, cakupan, duplikasi dan penghapusan lulus. Clippy kedua konfigurasi dan actionlint lulus.
 - [ ] `FEAT-29` **Git LFS Management**. Ikuti [alur instalasi dan aktivasi per repo](#alat-git-opsional) untuk [Git LFS](https://git-lfs.com/). Tampilkan pola dan status file besar, lalu uji pelacakan serta pengambilan konten LFS. Menonaktifkan integrasi di Gitok tetap mempertahankan filter dan hook LFS yang sudah dipakai Git.
 - [x] `FEAT-30` **Tag dan rilis**: Buat tag pada commit terpilih dan susun draf catatan rilis dari rentang tag. Pisahkan pembuatan lokal dari publikasi. **Selesai 30 Desember 2026**. Commit `d33432e`. Dua tes Core dan lima pemeriksaan GUI macOS, Clippy kedua konfigurasi, Core target Windows dan actionlint lulus. Dari History, pilih **Tag & release**. Draf hingga 500 commit bisa disunting dan disalin. Publikasi satu tag perlu pratinjau terpisah. Pengujian memakai remote lokal sementara.
-- [ ] `FEAT-31` **Git Bisect Assistant**: Pilih revisi yang baik dan bermasalah, pandu penilaian tiap langkah, lalu tampilkan hasil dan kembalikan pengguna ke kondisi awal saat selesai atau dibatalkan.
-
-  **Checkpoint 30 Desember 2026 pukul 15.24 WIB**. Kuota tersisa 15%, batas 10%. Core `14d64b5` lokal menyediakan `Bisect::start`, `candidate`, `judge` dan `finished` tanpa checkout. Dua tes integrasi macOS lulus (8 posisi regresi, merge, revisi tidak valid dan perubahan lokal tetap utuh). Clippy kedua konfigurasi dan Core Windows lulus. Lanjutkan dari pemilihan dua commit di History. Siapkan worktree terpisah untuk menguji kandidat, lindungi edit saat pindah atau batal, lalu uji hasil dan pemulihan di GUI. Periksa [CI 3640223](https://github.com/srctool/gitok/actions/runs/52709166277) sebelum push commit lokal mulai `5aed6ad`. Edit awal di `flows.rs` dan rincian FEAT-26 tetap di luar commit.
+- [x] `FEAT-31` **Git Bisect Assistant**: Pilih revisi yang baik dan bermasalah, pandu penilaian tiap langkah, lalu tampilkan hasil dan kembalikan pengguna ke kondisi awal saat selesai atau dibatalkan. **Selesai 30 Desember 2026**. Core `14d64b5` dan GUI `219987c`. Dua tes integrasi dan delapan pemeriksaan GUI macOS lulus untuk riwayat linear, merge, Good, Bad dan pembatalan. Pengguna menguji hash kandidat secara manual di checkout terpisah. Branch, HEAD, staging dan file kerja utama tetap utuh.
 
 #### Gitignore Assistant
 
@@ -677,6 +675,8 @@ Pada [`git push fork`](https://git-scm.com/docs/git-push), `fork` adalah nama re
   - [x] `FEAT-34.05` Izinkan pengguna memberi label warna dan ikon pada proyek atau repo. Nama dan status harus tetap terbaca tanpa mengandalkan warna. **Selesai 28 Desember 2026**. Repository Label menyediakan empat ikon dan empat warna per path, termasuk submodule dan favorit. Uji GUI memeriksa penyimpanan serta penghapusan label.
   - [x] `FEAT-34.06` **Indikator konflik di daftar repo dan proyek**. Tampilkan ikon konflik dan jumlah file yang masih berkonflik di samping nama repo. Pada baris proyek atau grup, tampilkan total dari semua repo di dalamnya, termasuk submodule, meski daftar dilipat. Bedakan indikator ini dari jumlah perubahan dan peringatan lain tanpa mengandalkan warna. Saat status Git diperbarui, sesuaikan jumlahnya dan sembunyikan indikator ketika semua konflik selesai. **Selesai 28 Desember 2026**. Ikon dan teks jumlah konflik terlihat pada repo, induk terlipat dan grup. Uji GUI memeriksa hitungan satu pada submodule dan induknya lalu nol setelah resolusi.
 - [ ] `FEAT-35` **Patch Management**: Buat dan ekspor patch dari perubahan terpilih. Pratinjau penerapan patch, periksa kecocokan, dan laporkan konflik sebelum mengubah file.
+
+  **Checkpoint 30 Desember 2026 pukul 15.27 WIB**. Kuota tersisa 11%, batas 10%. Terakhir `219987c` (Bisect). Repo sementara macOS, 4/4 uji `git --literal-pathspecs diff --binary` dengan dan tanpa `--cached`, lalu `git apply --check -` pada target cocok dan konflik. File lain tidak ikut, index dan isi file tetap utuh. Lanjutkan dengan memindahkan kasus ini ke `crates/gitok-core/tests/patch.rs` dan API ekspor byte utuh, hindari pemotongan pratinjau `diff.rs`. Periksa [CI 3640223](https://github.com/srctool/gitok/actions/runs/52709166277) sebelum push commit lokal mulai `5aed6ad`. Lima job lulus, macOS menunggu. Edit awal di `flows.rs` dan rincian FEAT-26 tetap terpisah.
 - [x] `FEAT-36` **Switch tema aplikasi**: Ke depan, Gitok harus bisa mengganti tema aplikasi. **Settings → Appearance** saat ini sudah memilih sistem, terang, atau gelap (`FEAT-05.01`). Fitur ini menambahkan pilihan tema tampilan lain, menerapkan paletnya ke seluruh jendela, dan menyimpan pilihan untuk sesi berikutnya. Setiap tema harus tetap terbaca, termasuk status, diff, dan fokus keyboard. **Selesai 28 Desember 2026**. Paper dan Midnight tersedia di Appearance. Uji GUI memeriksa perubahan palet dan penyimpanan pilihan. Uji kontras mencakup keempat palet.
 
 ### Pengelolaan proyek dan perubahan lintas repo

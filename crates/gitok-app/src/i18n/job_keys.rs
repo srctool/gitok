@@ -34,6 +34,7 @@ pub(crate) const SET_REMOTE_URL: &str = "change remote";
 pub(crate) const SPARSE: &str = "update sparse checkout";
 pub(crate) const RESTORE_LOCAL: &str = "restore local version";
 pub(crate) const RESTORE_SNAPSHOT: &str = "restore snapshot";
+pub(crate) const IMPORT_BUNDLE: &str = "import bundle";
 pub(crate) const APPLY_PATCH: &str = "apply patch";
 pub(crate) const IGNORE: &str = "ignore file";
 pub(crate) const PROTECTION: &str = "update branch protection";

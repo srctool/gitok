@@ -5,6 +5,7 @@ pub(crate) mod activity;
 pub(crate) mod agents;
 pub(crate) mod archive;
 pub(crate) mod bisect;
+pub(crate) mod bundle;
 pub(crate) mod changes;
 pub(crate) mod cleanup;
 pub(crate) mod console;

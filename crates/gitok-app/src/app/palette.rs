@@ -52,6 +52,7 @@ enum Choice {
     Snapshots,
     Patch,
     RangeDiff,
+    Bundle,
     WorkspaceRelease,
     Profiles,
     WorkspacePulls,
@@ -264,6 +265,7 @@ impl Gitok {
                 crate::i18n::range_diff::TITLE,
                 Choice::RangeDiff,
             ));
+            entries.push(Entry::new(crate::i18n::bundle::TITLE, Choice::Bundle));
             entries.push(Entry::new(crate::i18n::profiles::TITLE, Choice::Profiles));
             entries.push(Entry::new(
                 crate::i18n::workspace_pulls::TITLE,
@@ -455,6 +457,9 @@ impl Palette {
                 }
                 Choice::RangeDiff => {
                     app.range_diff(window, owner);
+                }
+                Choice::Bundle => {
+                    app.bundle(window, owner);
                 }
                 Choice::WorkspaceRelease => {
                     app.workspace_release(window, owner);

@@ -9,6 +9,7 @@ mod auto_commit;
 mod bisect;
 mod branches;
 mod browse;
+mod bundle;
 mod changelists;
 mod changes;
 mod chooser;

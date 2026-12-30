@@ -10,6 +10,7 @@ mod agent_worktree;
 pub mod archive;
 pub mod bisect;
 mod branch_plan;
+pub mod bundle;
 pub use branch_plan::{BranchIntent, BranchPlan};
 mod branches;
 mod cleanup;

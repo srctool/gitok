@@ -842,6 +842,19 @@ the team's repository.
 
 <a name="push-ke-fork-atau-branch-lain"></a>
 
+### Transferring history offline
+
+Choose **Transfer history offline** in the command palette. Select a local
+branch or tag and **Save bundle** to a new file. This includes its reachable
+history, including deleted files, so review what you share.
+
+In the destination repository choose **Open bundle**. Check the listed
+references and any missing prerequisite commits. If a prerequisite is missing,
+import its earlier bundle first, then reopen this one. Select a branch or tag
+and check the proposed destination before **Import selected reference**.
+Git unpacks the bundle and creates just that branch or tag under `imported/`
+with a short object ID suffix. No branch is switched or replaced.
+
 ### Pushing to a fork or another branch
 
 1. Open **Remotes**, find the destination remote, and click **Push to…**.

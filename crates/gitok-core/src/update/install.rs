@@ -901,6 +901,26 @@ mod tests {
     #[ignore = "opens production windows from a trusted local package"]
     fn packaged_window_does_not_require_gh() {
         let (root, prepared) = trusted_local_package();
+        prepared
+            .replace(|install| {
+                check_window_startup(&root, &install.executable());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "opens production windows from a trusted local DMG copy"]
+    fn dmg_window_does_not_require_gh() {
+        let app = PathBuf::from(env::var_os("GITOK_TEST_DMG_APP").expect("copied Gitok.app"));
+        assert!(app.is_absolute());
+        let binary = app.join("Contents/MacOS/gitok");
+        assert!(binary.is_file());
+        check_window_startup(&tempfile::tempdir().unwrap(), &binary);
+    }
+
+    fn check_window_startup(root: &TempDir, executable: &Path) {
         let home = root.path().join("isolated home");
         let repo = root.path().join("test project");
         let bin = root.path().join("optional tools");
@@ -939,53 +959,42 @@ mod tests {
         let path = bin.as_os_str().to_owned();
         let called = home.join("gh-called");
         assert!(environment::find_in_path("gh", &path).is_none());
-        prepared
-            .replace(|install| {
-                for available in [false, true] {
-                    if available {
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            let gh = bin.join("gh");
-                            fs::write(
-                                &gh,
-                                "#!/bin/sh\necho called > \"$HOME/gh-called\"\nexit 1\n",
-                            )
-                            .unwrap();
-                            fs::set_permissions(gh, fs::Permissions::from_mode(0o755)).unwrap();
-                        }
-                        #[cfg(windows)]
-                        fs::write(
-                            bin.join("gh.cmd"),
-                            "@echo called > \"%HOME%\\gh-called\"\r\n@exit /b 1\r\n",
-                        )
-                        .unwrap();
-                    }
-                    assert_eq!(environment::find_in_path("gh", &path).is_some(), available);
-                    let mut app = Command::new(install.executable());
-                    configure(&mut app);
-                    app.env("PATH", &path).arg("--check-window").arg(&repo);
-                    environment::detach(&mut app);
-                    environment::own_group(&mut app);
-                    let result = crate::process::run(
-                        app,
-                        &[],
-                        None,
-                        Some(std::time::Duration::from_secs(90)),
+        for available in [false, true] {
+            if available {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let gh = bin.join("gh");
+                    fs::write(
+                        &gh,
+                        "#!/bin/sh\necho called > \"$HOME/gh-called\"\nexit 1\n",
                     )
                     .unwrap();
-                    assert!(
-                        !result.timed_out && result.output.status.success(),
-                        "window failed with gh={available}"
-                    );
-                    assert!(
-                        String::from_utf8_lossy(&result.output.stdout).contains("Window drawn.")
-                    );
-                    assert!(!called.exists(), "startup unexpectedly called gh");
+                    fs::set_permissions(gh, fs::Permissions::from_mode(0o755)).unwrap();
                 }
-                Ok(())
-            })
-            .unwrap();
+                #[cfg(windows)]
+                fs::write(
+                    bin.join("gh.cmd"),
+                    "@echo called > \"%HOME%\\gh-called\"\r\n@exit /b 1\r\n",
+                )
+                .unwrap();
+            }
+            assert_eq!(environment::find_in_path("gh", &path).is_some(), available);
+            let mut app = Command::new(executable);
+            configure(&mut app);
+            app.env("PATH", &path).arg("--check-window").arg(&repo);
+            environment::detach(&mut app);
+            environment::own_group(&mut app);
+            let result =
+                crate::process::run(app, &[], None, Some(std::time::Duration::from_secs(90)))
+                    .unwrap();
+            assert!(
+                !result.timed_out && result.output.status.success(),
+                "window failed with gh={available}"
+            );
+            assert!(String::from_utf8_lossy(&result.output.stdout).contains("Window drawn."));
+            assert!(!called.exists(), "startup unexpectedly called gh");
+        }
     }
 
     #[test]

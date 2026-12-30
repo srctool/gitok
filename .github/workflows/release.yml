@@ -194,6 +194,7 @@ jobs:
             cargo test --locked -p gitok-core --lib \
               update::install::tests::packaged_window_does_not_require_gh -- --ignored --exact
           done
+          sh scripts/check-macos-dmg.sh "dist/Gitok-$version-macos-universal.dmg"
       - name: Test manual update and rollback
         if: github.ref == 'refs/heads/main' && inputs.rollback
         run: bash scripts/ci-rollback.sh

@@ -178,7 +178,10 @@ GITOK_TEST_ARCHIVE=dist/Gitok-0.2.1-macos-universal.zip cargo test --locked -p g
 ```
 
 Verifikasi manual di `main` juga menjalankan `packaged_window_does_not_require_gh`
-pada ZIP macOS, kedua ZIP Windows, dan tar.gz Linux. Tes membuka dua
+pada ZIP macOS, kedua ZIP Windows, dan tar.gz Linux. Di macOS,
+`scripts/check-macos-dmg.sh` juga memasang DMG dalam mode baca saja,
+menyalin Gitok.app ke folder sementara lalu melepas volume sebelum
+memeriksa tanda tangan, versi dan startup. Setiap tes membuka dua
 jendela pada instalasi production sementara. PATH pertama menyediakan
 Git tanpa GitHub CLI. PATH kedua menambahkan `gh` tiruan yang menandai
 setiap pemanggilan. Kedua proses harus melaporkan jendela tergambar
@@ -191,6 +194,7 @@ sedang dipakai. Linux CI memakai Xvfb dan driver Vulkan perangkat lunak.
 
 ```sh
 GITOK_TEST_ARCHIVE=dist/Gitok-0.2.1-macos-universal.zip cargo test --locked -p gitok-core --lib update::install::tests::packaged_window_does_not_require_gh -- --ignored --exact
+sh scripts/check-macos-dmg.sh dist/Gitok-0.2.1-macos-universal.dmg
 ```
 
 Skrip berhenti dengan galat bila kanal atau nomor versi di dalam paket tidak

@@ -34,7 +34,7 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         .with_file_name(format!("guide-gh{}", env::consts::EXE_SUFFIX));
     let old = flow.with(|app, w, cx| {
         let old = app.settings.github_cli().map(Path::to_owned);
-        app.settings.set_github_cli(Some(fake)).unwrap();
+        app.settings.set_github_cli(Some(fake.clone())).unwrap();
         for path in &paths {
             let remote = gitok_core::remotes(path).unwrap().remove(0);
             app.settings.set_github_source(path, &remote).unwrap();
@@ -73,6 +73,50 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         "Actions opens from the selected PR repository",
         opened,
         paths[0].display(),
+    );
+    flow.with_window(|w, cx| w.close_dialog(cx));
+    let panel = flow.with(|app, w, cx| app.workspace_pulls(w, cx).unwrap());
+    ready(flow, &panel).await;
+    let switch = fake.with_file_name("switch-login");
+    fs::write(&switch, b"").unwrap();
+    flow.with_window(|_, cx| panel.update(cx, |p, cx| p.more(0, cx)));
+    ready(flow, &panel).await;
+    let cleared = flow.with_window(|_, cx| panel.read(cx).groups().is_empty());
+    flow.check(
+        "a change of GitHub account between pages removes all previous results",
+        cleared,
+        "stale results",
+    );
+    fs::remove_file(switch).unwrap();
+    flow.with_window(|w, cx| w.close_dialog(cx));
+
+    let panel = flow.with(|app, w, cx| app.workspace_pulls(w, cx).unwrap());
+    ready(flow, &panel).await;
+    let populated = flow.with_window(|_, cx| !panel.read(cx).groups().is_empty());
+    git(
+        &paths[0],
+        &[
+            "remote",
+            "add",
+            "second",
+            "https://github.com/other/app.git",
+        ],
+    );
+    let next = gitok_core::remotes(&paths[0])
+        .unwrap()
+        .into_iter()
+        .find(|r| r.name == "second")
+        .unwrap();
+    flow.with(|app, _, cx| {
+        app.settings.set_github_source(&paths[0], &next).unwrap();
+        cx.notify();
+    });
+    flow.draw();
+    let cleared = flow.with_window(|_, cx| panel.read(cx).groups().is_empty());
+    flow.check(
+        "a new GitHub source invalidates the loaded workspace PRs",
+        populated && cleared,
+        "stale source",
     );
     flow.with(|app, w, cx| {
         w.close_dialog(cx);

@@ -333,6 +333,11 @@ memakai APT untuk DEB dan Fedora 44 memakai DNF untuk RPM. Tiap container
 menerima dua berkas paket sebagai mount baca saja. Perbarui tag image
 beserta digest dalam skrip saat mengganti versi distro.
 
+Image minimal Ubuntu mengecualikan sebagian besar isi `/usr/share/doc`.
+Di container uji saja, aturan `dpkg` mengizinkan kembali direktori
+`gitok` beserta `LICENSE` dan `THIRD-PARTY-NOTICES.txt` agar pemeriksaan
+instalasi desktop tetap mencakup kedua berkas tersebut.
+
 Tes memeriksa versi dan arsitektur di basis data paket, kanal production,
 perintah Git, berkas desktop, ikon dan pemberitahuan lisensi. Setelah
 upgrade dan downgrade, kedua berkas pengaturan harus tetap identik.

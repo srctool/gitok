@@ -23,7 +23,8 @@ class LinuxRollback(unittest.TestCase):
         fake.write_text("""#!/bin/bash
 set -e
 printf '%s\\n' "$@" >> "$LOG"
-bash -n
+cat > "$LOG.container"
+bash -n "$LOG.container"
 exit "$FAKE_STATUS"
 """)
         fake.chmod(0o755)
@@ -57,6 +58,15 @@ exit "$FAKE_STATUS"
             for suffix in ("linux-amd64.deb", "linux-x86_64.rpm")
             for version, dest in [("0.2.1", "previous"), ("0.2.2", "candidate")]])
         self.assertEqual(sum("@sha256:" in v for v in args), 2)
+
+    def test_minimal_ubuntu_restores_gitok_notices_before_install(self):
+        self.assertEqual(self.simulate()[0], 0)
+        script = self.log.with_suffix(".container").read_text()
+        setup, checks = script.split("install /previous.deb", 1)
+        self.assertIn("/etc/dpkg/dpkg.cfg.d/zz-gitok-notices", setup)
+        for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
+            self.assertIn(f"path-include=/usr/share/doc/gitok/{name}", setup)
+            self.assertIn(f'"$notices/{name}"', checks)
 
     def test_missing_or_linked_package_and_failed_installs_stop_the_run(self):
         status, args = self.simulate(FAKE_STATUS="9")

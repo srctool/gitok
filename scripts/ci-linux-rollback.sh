@@ -20,12 +20,19 @@ verify_pair() {
         --mount "type=bind,src=$previous,dst=/previous.${suffix##*.},readonly" \
         --mount "type=bind,src=$candidate,dst=/candidate.${suffix##*.},readonly" \
         "$image" /bin/bash -s -- "${suffix##*.}" "$old" "$new" <<'CONTAINER'
-set -euo pipefail
+set -Eeuo pipefail
 format=$1 old=$2 new=$3
+trap 'echo "$format rollback test failed at container line $LINENO: $BASH_COMMAND" >&2' ERR
 [[ ! -e /usr/bin/gitok ]]
 case "$format" in
     deb)
         export DEBIAN_FRONTEND=noninteractive
+        # The minimal Ubuntu image excludes /usr/share/doc/* by default.
+        # Restore only Gitok's notices for this disposable desktop install test.
+        printf '%s\n' 'path-include=/usr/share/doc/gitok' \
+            'path-include=/usr/share/doc/gitok/LICENSE' \
+            'path-include=/usr/share/doc/gitok/THIRD-PARTY-NOTICES.txt' \
+            > /etc/dpkg/dpkg.cfg.d/zz-gitok-notices
         apt-get -q update
         apt-get -qy --no-install-recommends install /previous.deb
         notices=/usr/share/doc/gitok
@@ -48,7 +55,7 @@ desktop=/usr/share/applications/local.gitok.desktop
 icon=/usr/share/icons/hicolor/512x512/apps/local.gitok.png
 
 verify_installed() {
-    local version=$1
+    local version=$1 artifact
     if [[ $format == deb ]]; then
         [[ $(dpkg-query -W -f='${Status} ${Version} ${Architecture}' gitok) == "install ok installed $version amd64" ]]
     else
@@ -58,7 +65,12 @@ verify_installed() {
     git --version
     grep -Fxq 'Exec=gitok %F' "$desktop"
     grep -Fxq 'Icon=local.gitok' "$desktop"
-    [[ -s $icon && -s $notices/LICENSE && -s $notices/THIRD-PARTY-NOTICES.txt ]]
+    for artifact in "$icon" "$notices/LICENSE" "$notices/THIRD-PARTY-NOTICES.txt"; do
+        if [[ ! -s $artifact ]]; then
+            echo "Missing or empty file in $format $version: $artifact" >&2
+            exit 1
+        fi
+    done
     sha256sum --check /tmp/expected.sha256
 }
 

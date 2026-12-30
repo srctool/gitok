@@ -1,10 +1,24 @@
 # Cakupan masalah Git di Gitok
 
+## Fase C · Diagnosis dan pemulihan
+
+[Kelima tes anomali](../crates/gitok-core/tests/anomalies.rs) memakai repo sementara. Jalankan dengan `cargo test --locked -p gitok-core --test anomalies`. Pengujian awal lulus pada macOS dengan Git 2.51.0 tanggal 30 Desember 2026.
+
+| Gejala | Dampak | Pemulihan yang diuji |
+| --- | --- | --- |
+| Git menolak kepemilikan dengan `dubious ownership` | Workspace gagal dibuka sebelum status terbaca. | Periksa pemilik dan asal repo. Hanya bila direktori dipercaya, izinkan path absolut itu saja melalui `safe.directory`. Tes menyimulasikan penolakan di proses anak dan memakai konfigurasi global sementara. Konfigurasi repo tetap utuh. |
+| Fetch gagal memperbarui ref setelah `topic` berganti menjadi `topic/new` | Ref lama menghalangi nama baru. HEAD dan draf tetap utuh. | Periksa `git ls-remote --heads origin refs/heads/topic` dan `git remote prune --dry-run origin`. Setelah memastikan semua kandidat usang, jalankan `git remote prune origin` lalu Fetch. Tes memeriksa hash tujuan baru. |
+| Blob dasar hilang | Diff tidak dapat dibaca walau file kerja masih ada. | Pulihkan objek yang sama dari cadangan tepercaya. Jalankan `git fsck --full`, buka lagi diff dan cocokkan hash indeks. Tes memakai satu objek lepas dan mempertahankan edit lokal. |
+| Diff hanya menunjukkan mode 100644 ke 100755 | Commit akan menambah izin eksekusi meski isi identik. | Tinjau mode di diff staged. Unstage mengembalikan mode indeks. Tes memakai `git update-index --chmod=+x` dan `core.filemode=false` agar tidak bergantung pada sistem file. |
+| Edit hilang dari Changes saat flag indeks aktif | Status bisa tampak bersih. Huruf `h` atau `S` muncul pada `git ls-files -v`. | Periksa konfigurasi sparse checkout dahulu. Di luar sparse checkout, hapus hanya flag yang sesuai dengan `git update-index --no-assume-unchanged -- file` atau `git update-index --no-skip-worktree -- file`. Periksa diff sebelum Stage. Flag file lain tetap utuh. |
+
+## Kondisi awal sebelum fase A dan B
+
 Audit lokal atas `c02321d` pada macOS dengan Git 2.51.0. Dasar penilaian adalah perilaku aplikasi, tes yang dijalankan, dan 16 kondisi di [UX-19](../NEXT.md#ux-19-penanganan-anomali-git). Daftar ini tidak mengukur frekuensi masalah yang dialami pengguna.
 
 **Alur harian utama sudah tersedia. Risiko terbesar muncul saat Gitok akan menulis ke disk dan kondisi lokal berbeda dari yang ditinjau.** Dalam uji terpisah, file yang diabaikan bisa tertimpa, commit bisa masuk ke repo atau branch lain, dan Discard bisa membuang edit yang lebih baru.
 
-**Selama celah ini masih terbuka**, cadangkan file lokal penting yang diabaikan sebelum Pull atau Merge jika branch sumber melacak path yang sama. Hindari mengubah branch, staging atau lokasi repo dari alat lain saat Commit menunggu. Sesudah menyelesaikan konflik, periksa diff staged sebelum commit.
+**Langkah pencegahan saat audit awal**, cadangkan file lokal penting yang diabaikan sebelum Pull atau Merge jika branch sumber melacak path yang sama. Hindari mengubah branch, staging atau lokasi repo dari alat lain saat Commit menunggu. Sesudah menyelesaikan konflik, periksa diff staged sebelum commit.
 
 [Temuan dan cara mengulang](#enam-temuan-yang-bisa-diulang) · [14 masalah sehari-hari](#masalah-sehari-hari) · [16 kondisi UX-19](#pemeriksaan-16-kondisi-ux-19) · [Kebutuhan yang masih terbuka](#kebutuhan-yang-masih-terbuka) · [Verifikasi](#verifikasi)
 

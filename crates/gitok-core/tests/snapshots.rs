@@ -282,3 +282,47 @@ fn restore_nested_pointer_and_child_content_separately() {
     assert_eq!(fs::read(inner.join("f")).unwrap(), b"edit");
     assert_eq!(git(&inner, &["rev-parse", "HEAD"]), tip);
 }
+
+#[test]
+fn storage_limits_expiration_and_deletion_apply_to_the_reviewed_version() {
+    use gitok_core::snapshots::{Limits, Restore, remove, set_limits, storage};
+    let repo = repository(&[("file", b"base")]);
+    let data = tempfile::tempdir().unwrap();
+    let roots = [repository_root(repo.path()).unwrap()];
+    let folder = data.path();
+    let limits = Limits { days: 7, mib: 16 };
+    set_limits(folder, &roots, Limits::default(), limits).unwrap();
+    assert_eq!(storage(folder, &roots).unwrap().limits, limits);
+    assert!(set_limits(folder, &roots, Limits::default(), limits).is_err());
+    assert!(set_limits(folder, &roots, limits, Limits { days: 0, mib: 0 }).is_err());
+    write(&roots[0], "file", "saved");
+    Preview::review(&roots, "first", BTreeSet::new())
+        .unwrap()
+        .save(folder)
+        .unwrap();
+    let s = std::sync::Arc::new(list(folder, &roots).unwrap().remove(0));
+    git(&roots[0], &["restore", "file"]);
+    let plan = Restore::review(folder, s.clone(), 0).unwrap();
+    remove(folder, &s).unwrap();
+    assert!(plan.apply(&roots[0]).is_err());
+    assert_eq!(fs::read(roots[0].join("file")).unwrap(), b"base");
+    Preview::review(&roots, "second", BTreeSet::new())
+        .unwrap()
+        .save(folder)
+        .unwrap();
+    assert!(remove(folder, &s).is_err());
+    let file = folder.join("workspace-snapshots-v1.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    // Simulate a full archive without creating dozens of Git repositories.
+    data["limits"]["mib"] = 32.into();
+    data["snapshots"][0]["name"] = "a".repeat(16 * 1024 * 1024).into();
+    fs::write(&file, data.to_string()).unwrap();
+    let larger = Limits { days: 7, mib: 32 };
+    assert!(set_limits(folder, &roots, larger, limits).is_err());
+    assert_eq!(storage(folder, &roots).unwrap().limits, larger);
+    data["snapshots"][0]["name"] = "second".into();
+    data["snapshots"][0]["time"] = 0.into();
+    fs::write(&file, data.to_string()).unwrap();
+    assert!(list(folder, &roots).unwrap().is_empty());
+    assert!(!fs::read_to_string(file).unwrap().contains("second"));
+}

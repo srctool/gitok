@@ -60,3 +60,23 @@ pub(crate) const DONE: &str = "Reviewed snapshot restored in this repository.";
 pub(crate) const HELP: &str = "Current → saved. Choose a change to inspect it. Restore applies all listed changes for one repository. Other paths, branches and checkouts stay in place.";
 pub(crate) const MODE: &str =
     "No text changes. This operation changes file presence or permissions.";
+
+pub(crate) const REMOVE: &str = "Delete";
+pub(crate) const CONFIRM: &str = "Confirm deletion";
+pub(crate) const LIMITS: &str = "Storage limits";
+pub(crate) const DAYS: &str = "Retention";
+pub(crate) const SPACE: &str = "Quota";
+pub(crate) const APPLY: &str = "Apply limits";
+pub(crate) const EXPIRE: &str = "These limits affect all workspaces in this app channel. Applying a shorter retention permanently removes expired snapshots. A smaller quota will be rejected if the remaining snapshots do not fit.";
+pub(crate) fn days(n: u32) -> String {
+    format!("{n} days")
+}
+pub(crate) fn space(n: u32) -> String {
+    format!("{n} MiB")
+}
+pub(crate) fn usage(bytes: usize, limits: gitok_core::snapshots::Limits) -> String {
+    format!(
+        "All workspaces · {bytes} bytes of {} MiB · {} days",
+        limits.mib, limits.days
+    )
+}

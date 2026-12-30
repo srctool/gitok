@@ -13,9 +13,17 @@ pub(crate) fn failure(e: impl ToString) -> GitError {
 }
 
 pub(crate) struct Store {
-    _lock: File,
+    lock: File,
     file: PathBuf,
     limit: usize,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        // A concurrently spawned Git process can briefly inherit the file
+        // descriptor on Unix. Release the lock before closing our handle.
+        let _ = self.lock.unlock();
+    }
 }
 
 impl Store {
@@ -81,11 +89,7 @@ impl Store {
             .map_err(failure)?;
         lock.try_lock()
             .map_err(|_| failure("Another window is updating local versions. Try again."))?;
-        Ok(Self {
-            _lock: lock,
-            file,
-            limit,
-        })
+        Ok(Self { lock, file, limit })
     }
 
     pub(crate) fn read<T: DeserializeOwned + Default>(&self) -> Result<T, GitError> {

@@ -478,6 +478,12 @@ limited to 256 paths and 8 MiB of file data. A **Partial** label means
 some content is missing. Snapshots are unencrypted, stored outside the
 workspace and listed for the same set of repository roots.
 
+**Storage limits** applies across all workspaces in the same app channel.
+The defaults are 30 days and 64 MiB. Gitok removes expired snapshots on
+access or when you apply a shorter retention period. If a save or a lower
+quota would exceed the limit, Gitok refuses it. Choose **Delete** and then
+**Confirm deletion** to remove one snapshot without changing your files.
+
 Choose **Compare** for a saved snapshot to review each repository. Open
 **Staging** and **Working file** separately to see what would be restored.
 **Restore this repository** applies all listed changes to one repository.

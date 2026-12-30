@@ -327,9 +327,44 @@ impl Preview {
     }
 }
 
+pub const DAYS: [u32; 3] = [7, 14, 30];
+pub const MIB: [u32; 3] = [16, 32, 64];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limits {
+    pub days: u32,
+    pub mib: u32,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self { days: 30, mib: 64 }
+    }
+}
+impl Limits {
+    fn validate(self) -> Result<(), GitError> {
+        if !DAYS.contains(&self.days) || !MIB.contains(&self.mib) {
+            return Err(failure("Unsupported snapshot limits."));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize, Default)]
 struct Data {
+    #[serde(default)]
+    limits: Limits,
     snapshots: Vec<Snapshot>,
+}
+impl Data {
+    fn expire(&mut self, now: i64) -> bool {
+        let cutoff = now.saturating_sub(self.limits.days as i64 * 86_400_000);
+        let before = self.snapshots.len();
+        self.snapshots.retain(|s| s.time > cutoff);
+        before != self.snapshots.len()
+    }
+    fn bytes(&self) -> Result<usize, GitError> {
+        Ok(serde_json::to_vec(self).map_err(failure)?.len())
+    }
 }
 
 struct Archive {
@@ -340,22 +375,73 @@ impl Archive {
     fn open(folder: &Path, roots: &[PathBuf]) -> Result<Self, GitError> {
         let paths = roots.iter().map(PathBuf::as_path).collect::<Vec<_>>();
         let store = Store::open_many(folder, &paths, FILE, MAX_STORE)?;
-        let data = store.read()?;
-        Ok(Self { store, data })
+        let data: Data = store.read()?;
+        data.limits.validate()?;
+        let mut archive = Self { store, data };
+        if archive.data.expire(jiff::Timestamp::now().as_millisecond()) {
+            archive.save()?;
+        }
+        Ok(archive)
     }
     fn save(&self) -> Result<(), GitError> {
+        if self.data.bytes()? > self.data.limits.mib as usize * 1024 * 1024 {
+            return Err(failure(
+                "Snapshot quota exceeded. Remove snapshots or raise the quota.",
+            ));
+        }
         self.store.save(&self.data)
     }
 }
 
 pub fn list(folder: &Path, roots: &[PathBuf]) -> Result<Vec<Snapshot>, GitError> {
+    Ok(storage(folder, roots)?.items)
+}
+
+pub struct Storage {
+    pub limits: Limits,
+    pub bytes: usize,
+    pub items: Vec<Snapshot>,
+}
+
+pub fn storage(folder: &Path, roots: &[PathBuf]) -> Result<Storage, GitError> {
     let mut roots = roots.to_vec();
     roots.sort();
     roots.dedup();
-    Ok(Archive::open(folder, &roots)?
-        .data
-        .snapshots
-        .into_iter()
-        .filter(|s| s.roots == roots)
-        .collect())
+    let archive = Archive::open(folder, &roots)?;
+    Ok(Storage {
+        limits: archive.data.limits,
+        bytes: archive.data.bytes()?,
+        items: archive
+            .data
+            .snapshots
+            .into_iter()
+            .filter(|s| s.roots == roots)
+            .collect(),
+    })
+}
+
+pub fn set_limits(
+    folder: &Path,
+    roots: &[PathBuf],
+    expected: Limits,
+    next: Limits,
+) -> Result<(), GitError> {
+    next.validate()?;
+    let mut archive = Archive::open(folder, roots)?;
+    if archive.data.limits != expected {
+        return Err(failure("Snapshot settings changed. Reopen the panel."));
+    }
+    archive.data.limits = next;
+    archive.data.expire(jiff::Timestamp::now().as_millisecond());
+    archive.save()
+}
+
+pub fn remove(folder: &Path, snapshot: &Snapshot) -> Result<(), GitError> {
+    let mut archive = Archive::open(folder, &snapshot.roots)?;
+    let old = archive.data.snapshots.len();
+    archive.data.snapshots.retain(|s| s != snapshot);
+    if old == archive.data.snapshots.len() {
+        return Err(failure("Snapshot already removed or expired."));
+    }
+    archive.save()
 }

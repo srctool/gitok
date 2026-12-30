@@ -1,11 +1,10 @@
 use super::{Gitok, operations::typed, queue::Action};
 use crate::{
-    components::{button, primary_button},
+    components::{button, combobox, primary_button},
     i18n::{controls, snapshots as text},
     platform::folders,
 };
-use gitok_core::snapshots::Restore;
-use gitok_core::snapshots::{self, Preview, Snapshot};
+use gitok_core::snapshots::{self, Limits, Preview, Restore, Snapshot};
 use gpui_kit::component::{
     dialog::DialogId,
     diff::{Diff, DiffMode, DiffState},
@@ -28,7 +27,18 @@ struct Comparison {
     diff: Option<(String, Entity<DiffState>)>,
 }
 
+enum Update {
+    List,
+    Save(Arc<Preview>),
+    Delete(Arc<Snapshot>),
+    Settings(Limits, Limits),
+}
+
 pub(super) struct Panel {
+    pub(super) limits: Limits,
+    pub(super) editing: Option<Limits>,
+    bytes: usize,
+    delete: Option<usize>,
     id: Option<DialogId>,
     comparison: Option<Comparison>,
     owner: WeakEntity<Gitok>,
@@ -65,6 +75,10 @@ impl Gitok {
             cx.observe(&name, |_, _, cx| cx.notify()).detach();
             Panel {
                 id: None,
+                limits: Limits::default(),
+                editing: None,
+                bytes: 0,
+                delete: None,
                 comparison: None,
                 owner,
                 session: self.project.session.clone(),
@@ -119,6 +133,7 @@ impl Panel {
         let Some((snapshot, _)) = self.items.get(index) else {
             return;
         };
+        self.delete = None;
         let snapshot = snapshot.clone();
         let Some(owner) = self.owner.upgrade() else {
             return;
@@ -239,44 +254,81 @@ impl Panel {
     }
 
     pub(super) fn load(&mut self, save: bool, cx: &mut Context<Self>) {
+        let request = if save {
+            let Some((plan, _)) = &self.preview else {
+                return;
+            };
+            Update::Save(plan.clone())
+        } else {
+            Update::List
+        };
+        self.refresh(request, cx);
+    }
+
+    pub(super) fn remove(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((item, _)) = self.items.get(i) else {
+            return;
+        };
+        if self.delete == Some(i) {
+            self.refresh(Update::Delete(item.clone()), cx);
+        } else {
+            self.delete = Some(i);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn apply(&mut self, cx: &mut Context<Self>) {
+        if let Some(next) = self.editing {
+            self.refresh(Update::Settings(self.limits, next), cx);
+        }
+    }
+
+    fn refresh(&mut self, request: Update, cx: &mut Context<Self>) {
         if self.loading.is_some() {
             return;
         }
-        if save && !self.current(cx) {
+        if !matches!(request, Update::List) && !self.current(cx) {
             self.note = Some(text::MOVED.into());
             cx.notify();
             return;
         }
-        let plan = if save {
-            self.preview.as_ref().map(|(plan, _)| plan.clone())
-        } else {
-            None
-        };
+        self.editing = None;
+        self.delete = None;
+        let save = matches!(request, Update::Save(_));
         let roots = self.roots.clone();
         self.note = None;
         self.loading = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     let folder = folders::settings().ok_or(text::NO_FOLDER)?;
-                    if let Some(plan) = plan {
-                        plan.save(&folder).map_err(|e| e.to_string())?;
+                    match request {
+                        Update::List => Ok(()),
+                        Update::Save(plan) => plan.save(&folder),
+                        Update::Delete(item) => snapshots::remove(&folder, &item),
+                        Update::Settings(old, new) => {
+                            snapshots::set_limits(&folder, &roots, old, new)
+                        }
                     }
-                    let items = snapshots::list(&folder, &roots)
-                        .map_err(|e| e.to_string())?
+                    .map_err(|e| e.to_string())?;
+                    let storage = snapshots::storage(&folder, &roots).map_err(|e| e.to_string())?;
+                    let items = storage
+                        .items
                         .into_iter()
                         .map(|s| {
                             let label = text::label(&s, s.bytes());
                             (Arc::new(s), label)
                         })
                         .collect();
-                    Ok::<_, String>(items)
+                    Ok::<_, String>((items, storage.limits, storage.bytes))
                 })
                 .await;
             let _ = this.update(cx, |p, cx| {
                 p.loading = None;
                 p.preview = None;
                 match result {
-                    Ok(items) => {
+                    Ok((items, limits, bytes)) => {
+                        p.limits = limits;
+                        p.bytes = bytes;
                         p.items = items;
                         if save {
                             p.note = Some(text::SAVED.into());
@@ -300,6 +352,7 @@ impl Panel {
             cx.notify();
             return;
         }
+        self.delete = None;
         let (roots, name, excluded) = (
             self.roots.clone(),
             typed(&self.name, cx),
@@ -334,6 +387,54 @@ impl Render for Panel {
         let mut body = v_flex().gap_2().text_sm().children(self.note.clone());
         if self.loading.is_some() {
             return body.child(controls::LOADING);
+        }
+        if let Some(selected) = self.editing {
+            return body
+                .child(text::EXPIRE)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(text::DAYS)
+                        .child(combobox(
+                            text::DAYS,
+                            snapshots::DAYS.map(|n| (n, text::days(n).into(), n == selected.days)),
+                            text::DAYS,
+                            cx,
+                            |p, n, _, cx| {
+                                if let Some(l) = &mut p.editing {
+                                    l.days = n;
+                                }
+                                cx.notify();
+                            },
+                        ))
+                        .child(text::SPACE)
+                        .child(combobox(
+                            text::SPACE,
+                            snapshots::MIB.map(|n| (n, text::space(n).into(), n == selected.mib)),
+                            text::SPACE,
+                            cx,
+                            |p, n, _, cx| {
+                                if let Some(l) = &mut p.editing {
+                                    l.mib = n;
+                                }
+                                cx.notify();
+                            },
+                        )),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(button("back", text::BACK, true, cx).on_click(cx.listener(
+                            |p, _, _, cx| {
+                                p.editing = None;
+                                cx.notify();
+                            },
+                        )))
+                        .child(
+                            primary_button("apply", text::APPLY, selected != self.limits, cx)
+                                .on_click(cx.listener(|p, _, _, cx| p.apply(cx))),
+                        ),
+                );
         }
         let mut list = v_flex()
             .id("snapshots")
@@ -502,10 +603,36 @@ impl Render for Panel {
                         .child(
                             button(("compare", i), text::COMPARE, true, cx)
                                 .on_click(cx.listener(move |p, _, _, cx| p.compare(i, cx))),
+                        )
+                        .child(
+                            button(
+                                ("delete", i),
+                                if self.delete == Some(i) {
+                                    text::CONFIRM
+                                } else {
+                                    text::REMOVE
+                                },
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(move |p, _, _, cx| p.remove(i, cx))),
                         ),
                 );
             }
-            body = body.child(list);
+            body = body.child(list).child(
+                h_flex()
+                    .gap_2()
+                    .child(div().flex_1().child(text::usage(self.bytes, self.limits)))
+                    .child(
+                        button("limits", text::LIMITS, true, cx).on_click(cx.listener(
+                            |p, _, _, cx| {
+                                p.delete = None;
+                                p.editing = Some(p.limits);
+                                cx.notify();
+                            },
+                        )),
+                    ),
+            );
         }
         body
     }

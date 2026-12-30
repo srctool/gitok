@@ -110,5 +110,33 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
     } else {
         flow.with_window(|w, cx| w.close_dialog(cx));
     }
+    let panel = flow.with(|app, w, cx| app.snapshots(w, cx).unwrap());
+    ready(flow, &panel).await;
+    let limits = gitok_core::snapshots::Limits { days: 7, mib: 16 };
+    flow.with_window(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.editing = Some(limits);
+            cx.notify();
+        })
+    });
+    flow.draw();
+    flow.with_window(|_, cx| panel.update(cx, |p, cx| p.apply(cx)));
+    ready(flow, &panel).await;
+    let saved = flow.with_window(|_, cx| panel.read(cx).limits);
+    flow.check(
+        "snapshot limits are reloaded from storage",
+        saved == limits,
+        format_args!("{saved:?}"),
+    );
+    for expected in [1, 0] {
+        flow.with_window(|_, cx| panel.update(cx, |p, cx| p.remove(0, cx)));
+        let result = ready(flow, &panel).await;
+        flow.check(
+            "only a confirmed deletion removes the saved snapshot",
+            result == (expected, false) && fs::read(a.join("file")).unwrap() == b"work\n",
+            format_args!("{result:?}"),
+        );
+    }
+    flow.with_window(|w, cx| w.close_dialog(cx));
     flow.open_project(&repos.root).await;
 }

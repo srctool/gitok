@@ -17,7 +17,7 @@ menggunakan tag sebagai sumber versi. Tag tetap menunjuk commit asli.
 
 Jalankan `gh workflow run release.yml --ref main` untuk menguji sepuluh
 paket dari commit terbaru di main dengan versi yang ada di repo. Periksa
-langkah Package pada ketiga OS di GitHub Actions. Jalur main melewati
+langkah Package pada ketiga OS di GitHub Actions. Verifikasi biasa di main melewati
 penerapan versi tag, unggahan artefak, publikasi dan sinkronisasi versi.
 Untuk mengulang satu OS di main, tambahkan `-f platform=linux`,
 `-f platform=windows` atau `-f platform=macos`. Pada tag, hanya OS dengan paket yang belum lengkap yang dibangun.
@@ -65,7 +65,10 @@ untuk kedua pengiriman ke Apple. Skrip menandatangani
 aplikasi dengan Hardened Runtime dan stempel waktu, mengirim ZIP sementara
 lewat `notarytool`, menunggu status `Accepted`, lalu menempelkan dan
 memeriksa tiket aplikasi. DMG berisi aplikasi tersebut juga ditandatangani,
-dikirim dan diberi tiket. Keychain sementara dihapus saat langkah berakhir.
+dikirim dan diberi tiket. Sebelum penandatanganan, skrip menambahkan
+keychain sementara ke daftar pencarian pengguna dan memeriksa bahwa
+identitas terlihat oleh codesign. Saat langkah berakhir, skrip memulihkan
+daftar semula dan menghapus keychain sementara.
 
 Langkah berikutnya membuat ZIP akhir, memeriksa DMG, mengekstrak ZIP
 dan memasang DMG baca saja. Tanda tangan, tiket dan penilaian Gatekeeper
@@ -109,6 +112,21 @@ Jika tag sudah memakai kelima nama di atas, buka run **Release** dan pilih
 tetap memakai commit semula. Untuk tag lama yang meminta API key, seperti
 `v0.2.2`, buat tag versi berikutnya setelah perubahan workflow masuk ke
 `main` dan CI lulus. Biarkan tag lama menunjuk commit aslinya.
+
+### Melengkapi paket macOS dari tag yang sudah terbit
+
+Jika skrip signing pada tag lama gagal, jalankan perbaikan dari main
+setelah meninjau skrip terbaru. Contoh untuk v0.2.4 berikut menerbitkan
+hanya ZIP dan DMG bertanda tangan yang belum ada.
+
+```sh
+gh workflow run release.yml --ref main -f platform=macos -f repair_macos=v0.2.4
+```
+
+Workflow memeriksa rilis publik, asal commit di main dan CI yang lulus
+pada SHA tag. Build memakai checkout commit tag dengan skrip signing
+terbaru dari main. Mode ini menolak rollback, rilis baru dan paket ad hoc.
+Tanpa input `repair_macos`, verifikasi main tetap tidak menerbitkan paket.
 
 ## Prasyarat pengguna dan alat rilis
 

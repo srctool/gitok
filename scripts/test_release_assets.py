@@ -124,6 +124,12 @@ class Assets(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Restore signing"):
             release.publish_platform(TAG, SHA, "macos", True)
 
+    def test_repair_never_creates_a_missing_release(self):
+        with patch.dict(os.environ, REPAIR_TAG=TAG):
+            with self.assertRaisesRegex(RuntimeError, "no longer exists"):
+                release.publish_platform(TAG, SHA, "macos", False)
+        self.assertIsNone(self.assets)
+
     def test_incomplete_asset_needs_manual_review(self):
         name = release.packages(TAG, "windows")[0]
         with self.assertRaisesRegex(RuntimeError, "not be overwritten"):
@@ -145,6 +151,19 @@ class Workflow(unittest.TestCase):
                 subprocess.run(["bash", "-eo", "pipefail", "-c", script], check=True, capture_output=True,
                                env=dict(env, GITHUB_OUTPUT=str(out), PATH=os.environ["PATH"]))
                 self.assertEqual(out.read_text().strip(), "ad_hoc=" + str(count == 0).lower())
+
+    def test_repair_requires_main_and_only_signed_mac_assets(self):
+        env = dict(os.environ, GITHUB_REF="refs/heads/main", REPAIR_TAG=TAG,
+                   GITHUB_EVENT_NAME="workflow_dispatch", AD_HOC="false", MACOS="success",
+                   WINDOWS="skipped", LINUX="skipped")
+        for key, value in [("GITHUB_REF", "refs/heads/test"), ("AD_HOC", "true"),
+                           ("GITHUB_EVENT_NAME", "push"), ("WINDOWS", "success"),
+                           ("MACOS", "failure"), ("LINUX", "success")]:
+            with self.subTest(key=key):
+                result = subprocess.run([sys.executable, ROOT / "scripts/release_assets.py", "publish"],
+                                        env={**env, key: value}, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Only a signed macOS repair", result.stderr)
 
     def test_branch_run_cannot_publish(self):
         result = subprocess.run([sys.executable, ROOT / "scripts/release_assets.py", "publish"],

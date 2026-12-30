@@ -82,6 +82,8 @@ def publish_platform(tag, sha, platform, ad_hoc):
         text=True, timeout=60).strip()
     if actual != sha:
         raise RuntimeError(f"Refusing to publish. {tag} no longer points to {sha}.")
+    if assets is None and os.getenv("REPAIR_TAG"):
+        raise RuntimeError("The release no longer exists. Refusing to recreate it during repair.")
     if assets is None:
         subprocess.run(["gh", "release", "create", tag, "--verify-tag", "--title", tag, *files],
                        check=True, timeout=300)
@@ -105,8 +107,18 @@ def publish(tag, sha, platforms, ad_hoc):
 
 
 if __name__ == "__main__":
-    ref = os.environ["GITHUB_REF_NAME"]
-    if os.environ["GITHUB_REF_TYPE"] != "tag" or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", ref):
+    repair = os.getenv("REPAIR_TAG")
+    ref = repair or os.environ["GITHUB_REF_NAME"]
+    if repair:
+        if (os.environ.get("GITHUB_REF") != "refs/heads/main"
+                or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+                or sys.argv[1:] != ["publish"] or os.environ.get("AD_HOC") != "false"
+                or os.environ.get("MACOS") != "success"
+                or any(os.environ.get(platform) == "success" for platform in ("WINDOWS", "LINUX"))):
+            raise SystemExit("Only a signed macOS repair may publish from main.")
+    elif os.environ["GITHUB_REF_TYPE"] != "tag":
+        raise SystemExit("Expected a release tag.")
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", ref):
         raise SystemExit("Expected a release tag.")
     mode = os.environ["AD_HOC"]
     if mode not in ("true", "false"):

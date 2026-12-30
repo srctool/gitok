@@ -38,6 +38,19 @@ class Signing(unittest.TestCase):
                     signing.main(Path("."))
             run.assert_not_called()
 
+    def test_repair_requires_a_release_tag_dispatched_from_main(self):
+        env = {**ENV, "GITHUB_REF_TYPE": "branch", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_EVENT_NAME": "workflow_dispatch", "REPAIR_TAG": "v0.2.4"}
+        with patch.object(signing.sys, "platform", "darwin"), patch.object(signing, "run") as run:
+            for key, value in [("GITHUB_EVENT_NAME", "push"), ("GITHUB_REF", "refs/heads/fork"),
+                               ("REPAIR_TAG", "main")]:
+                with patch.dict(signing.os.environ, {**env, key: value}, clear=True), self.assertRaises(RuntimeError):
+                    signing.main(Path("."))
+            run.assert_not_called()
+            with patch.dict(signing.os.environ, env, clear=True), self.assertRaisesRegex(RuntimeError, "universal"):
+                run.return_value = "arm64"
+                signing.main(Path("."))
+
     def test_missing_app_password_stops_before_signing(self):
         with patch.object(signing.sys, "platform", "darwin"), patch.object(signing, "run") as run, \
                 patch.dict(signing.os.environ, {**ENV, "APPLE_ID_PASSWORD": ""}, clear=True):
@@ -54,7 +67,7 @@ class Signing(unittest.TestCase):
                 self.assertEqual(run.call_count, 1)
 
     def test_signing_order_and_cleanup(self):
-        for fail_at in (None, "import", "store-credentials", "submit", "validate"):
+        for fail_at in (None, "import", "store-credentials", "--sign", "submit", "validate"):
             calls = []
 
             def fake(*args, capture=False):
@@ -64,6 +77,8 @@ class Signing(unittest.TestCase):
                     raise RuntimeError(fail_at)
                 if args[0] == "lipo":
                     return "x86_64 arm64"
+                if args[1] == "list-keychains" and capture:
+                    return '    "/Users/runner/Library/Keychains/login keychain-db"\n    "/system.keychain"'
                 if args[1] == "import":
                     self.assertEqual(args[2].read_bytes(), b"test only")
                     self.assertEqual(args[args.index("-P") + 1], ENV["DEV_ID_CERTIFICATE_PASSWORD"])
@@ -82,6 +97,9 @@ class Signing(unittest.TestCase):
                         signing.main(stage)
                 else:
                     signing.main(stage)
+                previous = ("/Users/runner/Library/Keychains/login keychain-db", "/system.keychain")
+                search = ("security", "list-keychains", "-d", "user", "-s")
+                self.assertEqual(calls[-2], (*search, *previous))
                 self.assertEqual(calls[-1][:2], ("security", "delete-keychain"))
                 self.assertFalse(calls[-1][-1].parent.exists())
                 if fail_at:
@@ -94,6 +112,8 @@ class Signing(unittest.TestCase):
                 self.assertIn("runtime", sign[0])
                 self.assertTrue(all("--timestamp" in c and CERT in c for c in sign))
                 keychain = calls[-1][-1]
+                self.assertLess(calls.index((*search, keychain, *previous)), calls.index(sign[0]))
+                self.assertTrue(all("--keychain" not in c for c in sign))
                 profiles = [c for c in calls if "store-credentials" in c]
                 self.assertEqual(profiles, [("xcrun", "notarytool", "store-credentials", "gitok-notary",
                                              "--apple-id", ENV["APPLE_ID"], "--password", ENV["APPLE_ID_PASSWORD"],

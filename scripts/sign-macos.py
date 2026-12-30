@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -45,7 +46,9 @@ def notarize(archive, target, keychain):
 
 
 def distribute(app, dmg, folder, keychain, certificate):
-    signing = ("--force", "--sign", certificate, "--keychain", keychain, "--timestamp")
+    # codesign resolves the fingerprint through the user search list. Only
+    # notarytool needs the explicit path to its credentials profile.
+    signing = ("--force", "--sign", certificate, "--timestamp")
     run("codesign", *signing, "--options", "runtime", app)
     run("codesign", "--verify", "--strict", "--all-architectures", app)
     submission = folder / "submission.zip"
@@ -58,8 +61,11 @@ def distribute(app, dmg, folder, keychain, certificate):
 
 
 def main(stage):
-    if sys.platform != "darwin" or os.getenv("GITHUB_REF_TYPE") != "tag":
-        raise RuntimeError("Signing requires a macOS tag build")
+    repair = (os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch"
+              and os.getenv("GITHUB_REF") == "refs/heads/main"
+              and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", os.getenv("REPAIR_TAG", "")))
+    if sys.platform != "darwin" or not (os.getenv("GITHUB_REF_TYPE") == "tag" or repair):
+        raise RuntimeError("Signing requires a macOS tag build or an approved repair from main")
     config = {name: os.environ.pop(name, "") for name in REQUIRED}
     missing = [key for key, value in config.items() if not value]
     if missing:
@@ -74,6 +80,7 @@ def main(stage):
         p12.write_bytes(base64.b64decode("".join(config["DEV_ID_CERTIFICATE"].split()), validate=True))
         p12.chmod(0o600)
         password = secrets.token_urlsafe(32)
+        previous = shlex.split(run("security", "list-keychains", "-d", "user", capture=True))
         run("security", "create-keychain", "-p", password, keychain)
         try:
             run("security", "set-keychain-settings", "-lut", "5400", keychain)
@@ -82,15 +89,22 @@ def main(stage):
                 "-T", "/usr/bin/codesign")
             run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
                 "-s", "-k", password, keychain, capture=True)
+            run("security", "list-keychains", "-d", "user", "-s", keychain, *previous)
             listing = run("security", "find-identity", "-v", "-p", "codesigning",
                           keychain, capture=True)
             certificate = identity(listing, config["APPLE_TEAM_ID"])
+            visible = run("security", "find-identity", "-v", "-p", "codesigning", capture=True)
+            if not any(line.split()[1:2] == [certificate] for line in visible.splitlines()):
+                raise RuntimeError("Imported Developer ID is missing from the keychain search list")
             run("xcrun", "notarytool", "store-credentials", NOTARY_PROFILE,
                 "--apple-id", config["APPLE_ID"], "--password", config["APPLE_ID_PASSWORD"],
                 "--team-id", config["APPLE_TEAM_ID"], "--keychain", keychain, "--validate")
             distribute(app, stage / "Gitok.dmg", folder, keychain, certificate)
         finally:
-            run("security", "delete-keychain", keychain)
+            try:
+                run("security", "list-keychains", "-d", "user", "-s", *previous)
+            finally:
+                run("security", "delete-keychain", keychain)
 
 
 if __name__ == "__main__":

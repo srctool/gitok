@@ -4,9 +4,9 @@
 
 ## Urutan kerja
 
-**Aktif · [FEAT-24 — Local History](#riwayat-lokal-dan-snapshot)**
+**Aktif · [FEAT-25.01 — Workspace Snapshots](#riwayat-lokal-dan-snapshot)**
 
-Verifikasi CI untuk perubahan terakhir, lalu rancang dan uji penyimpanan riwayat lokal sebelum menambahkan Compare dan Restore.
+Tinjau ukuran, isi staging dan file yang dikecualikan sebelum menyimpan snapshot bernama. Lanjutkan ke Compare dan Restore per repo.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -628,10 +628,10 @@ Pada [`git push fork`](https://git-scm.com/docs/git-push), `fork` adalah nama re
 
 ### Riwayat lokal dan snapshot
 
-- [ ] `FEAT-24` **Local History**: Simpan riwayat lokal perubahan yang belum di-commit. Izinkan pengguna membandingkan dan memulihkan versi file yang pernah direkam. Batasi masa simpan, penggunaan disk, dan cakupan file sensitif.
-
-  **Checkpoint 30 Desember 2026 pukul 12.32 WIB**. Kuota terakhir 11%, batas berhenti 10%. Workspace 601 lulus, 9 diabaikan, 0 gagal. Dua tes tambahan lulus terpisah. CI 4 job hijau, Core Windows dan macOS berjalan, App macOS menunggu. Commit lokal 7d71fa5, origin/main 2ea1eca. Tes Ignore lulus di macOS, Clippy juga lulus untuk Core Windows. Periksa [CI 2ea1eca](https://github.com/srctool/gitok/actions/runs/52686284583) lalu push commit lokal dan pantau workflow termasuk CHECK_IGNORE. FEAT-24 belum diimplementasikan. Mulai dari uji penyimpanan di luar repo, kuota, retensi dan pengecualian `gitok-sensitive`. Jangan sertakan perubahan terpisah FEAT-26 dan debug di flows.rs.
+- [x] `FEAT-24` **Local History**: Simpan riwayat lokal perubahan yang belum di-commit. Izinkan pengguna membandingkan dan memulihkan versi file yang pernah direkam. Batasi masa simpan, penggunaan disk, dan cakupan file sensitif. **Selesai 30 Desember 2026**. Commit [2abbab1](https://github.com/srctool/gitok/commit/2abbab1). Di macOS, 607 tes lulus, 9 diabaikan. Enam pemeriksaan GUI mencakup simpan manual, Compare, Restore dan cadangan sebelum pemulihan. Clippy Core juga lulus untuk target Windows. Teks UTF-8 sampai 512 KiB per file, 256 versi, 8 MiB dan tujuh hari per kanal. Abaikan file sensitif dan symlink.
 - [ ] `FEAT-25.01` **Workspace Snapshots**: Simpan snapshot bernama sebelum menjalankan agent atau mengubah banyak repo. Catat branch, HEAD, staging, perubahan lokal, dan pointer submodule per repo. Tampilkan pengecualian serta ukuran sebelum menyimpan.
+
+  **Checkpoint 30 Desember 2026 pukul 12.52 WIB**. Kuota terakhir 82%, batas berhenti 10%. Acuan `2abbab1`. Pratinjau snapshot lokal lulus dua tes Core, termasuk submodule bertingkat. Lanjutkan dialog palet perintah, validasi saat simpan dan tes GUI. Periksa status CI terbaru untuk Ignore dan Local History.
 - [ ] `FEAT-25.02` **Compare dan Restore**: Bandingkan snapshot dengan kondisi saat ini, pilih repo yang ingin dipulihkan, dan tampilkan potensi bentrok. Uji pemulihan partial staging dan submodule bertingkat tanpa menimpa edit baru.
 - [ ] `FEAT-25.03` **Penyimpanan snapshot**: Beri pilihan untuk mengecualikan file sensitif, mengatur kuota dan masa simpan, serta menghapus snapshot lokal. Tandai snapshot yang hanya berhasil sebagian.
 

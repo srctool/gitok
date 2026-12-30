@@ -4,9 +4,9 @@
 
 ## Urutan kerja
 
-**Aktif · [UX-21.01 — Combobox di Settings](#ux-21-combobox-di-settings)**
+**Aktif · [FEAT-24 — Local History](#riwayat-lokal-dan-snapshot)**
 
-Sambil menunggu kesepakatan cakupan Ignore di `FEAT-32.01`, uji combobox pertama dengan klik dan keyboard sebelum memperluasnya ke semua pilihan.
+Dahulukan regresi CI. Selama cakupan Ignore (`FEAT-32.01`) menunggu kesepakatan, lanjutkan riwayat lokal dengan pengecualian file sensitif, kuota, dan retensi.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -32,8 +32,8 @@ Workspace Branch Sets selesai. Lanjutkan dari baris terbuka pertama. Bila hanya 
 | Urut | Hasil yang dituju | Urutan dan dependensi |
 | --- | --- | --- |
 | 1 · Selesai | [Aktifkan satu tugas di beberapa repo](#workspace-dan-submodule) | `FEAT-64` memakai pratinjau `FEAT-55`. Uji dua repo dengan branch berbeda, kegagalan sebagian, dan buka ulang sesi tanpa checkout. |
-| 2 | Cegah perubahan yang tidak disengaja | [`FEAT-54` · Protected Branch](#operasi-git-sehari-hari) lalu [`FEAT-32` · Gitignore Assistant](#gitignore-assistant). Sepakati cakupan aturan di `FEAT-32.01` sebelum implementasi `.02`–`.04`. |
-| 3 | [Rapikan Settings](#ux-21-combobox-di-settings) | `UX-21.01`–`UX-21.05`. Uji klik dan keyboard pada komponen pertama sebelum memperluasnya ke semua pilihan. |
+| 2 · FEAT-54 selesai | Cegah perubahan yang tidak disengaja | [`FEAT-54` · Protected Branch](#operasi-git-sehari-hari) lalu [`FEAT-32` · Gitignore Assistant](#gitignore-assistant). Sepakati cakupan aturan di `FEAT-32.01` sebelum implementasi `.02`–`.04`. |
+| 3 · Selesai | [Rapikan Settings](#ux-21-combobox-di-settings) | `UX-21.01`–`UX-21.05`. Uji klik dan keyboard pada komponen pertama sebelum memperluasnya ke semua pilihan. |
 | 4 | [Pulihkan perubahan lokal](#riwayat-lokal-dan-snapshot) | `FEAT-24` lalu `FEAT-25.01`–`FEAT-25.03`. Tentukan pengecualian file sensitif, kuota, dan retensi saat merancang penyimpanan. |
 | 5 | [Telusuri pekerjaan lintas repo](#workspace-dan-submodule) | `FEAT-65` → `FEAT-66` → `FEAT-67` → `FEAT-69`. Gunakan pencarian, perbandingan submodule, dan integrasi PR yang sudah ada. |
 | 6 | [Kelola pekerjaan per repo](#alat-kerja-git) | `FEAT-26` memakai log `ENG-05`. Lanjut ke `FEAT-28`, `FEAT-30`, lalu [`FEAT-68`](#workspace-dan-submodule) yang membutuhkan tag dan changelog per repo. |
@@ -531,15 +531,15 @@ Jika pengguna mengatur [`gh` sebagai credential helper](https://cli.github.com/m
 
 ### UX-21: Combobox di Settings
 
+**Selesai 30 Desember 2026** di [3764f40](https://github.com/srctool/gitok/commit/3764f40). Semua butir memakai kontrol yang sama. Bukti tes ada di UX-21.05.
+
 Ganti deretan tombol pilihan tunggal di [Settings](crates/gitok-app/src/app/preferences.rs) dengan satu combobox per pengaturan. Saat tertutup, kontrol hanya menampilkan nilai aktif dan panah di sebelah kanan label. Jumlah opsi tidak boleh menambah tinggi baris.
 
-- [ ] `UX-21.01` Buat [komponen combobox bersama](crates/gitok-app/src/components.rs). Tampilkan daftar di atas konten tanpa menggeser pengaturan lain. Tandai nilai aktif, batasi tinggi daftar sesuai ruang jendela, dan izinkan pengguna menggulir daftar panjang.
-
-  **Checkpoint 30 Desember 2026 pukul 12.16 WIB**. Kuota tersisa 44%, batas berhenti 10%. Acuan e426887. Prototipe lokal di `components/combobox.rs` dan `app/preferences.rs` lolos cargo check. Uji Editor dan Terminal di jendela Dev, termasuk Enter, Spasi, Esc dan perubahan yang gagal disimpan. Pantau juga CI untuk FEAT-64 dan FEAT-54.
-- [ ] `UX-21.02` Mulai dari **Editor**, **Terminal**, dan **Agent**. Tawarkan hanya editor dan terminal yang terpasang. Jika daftarnya kosong, nonaktifkan kontrol dan jelaskan alasannya. Untuk Agent, pertahankan **No AI**, status ketersediaan, pemeriksaan program, dan tombol pemulihan seperti **Check again**.
-- [ ] `UX-21.03` Terapkan pola yang sama pada **External Diff Tool**, **Auto Fetch**, **When pulling**, **Theme**, **Font size**, **Start with**, dan **Motion**. Pertahankan keterangan dampak pilihan dan aksi **Choose executable…**. Jika pengguna membatalkan dialog, pertahankan nilai sebelumnya.
-- [ ] `UX-21.04` Dukung klik dan keyboard. Gunakan Tab untuk berpindah kontrol, Enter atau Spasi untuk membuka daftar, ↑/↓ untuk memindahkan sorotan, dan Enter untuk memilih. Esc atau klik di luar menutup daftar tanpa mengubah nilai. Jika validasi atau penyimpanan gagal, tampilkan alasannya dan pertahankan nilai lama.
-- [ ] `UX-21.05` Uji [alur Settings](crates/gitok-app/src/app/flows.rs) dengan jendela sempit, ukuran huruf besar, nama program panjang, serta daftar kosong dan panjang. Pastikan kontrol tetap satu baris, daftar tidak terpotong di tepi jendela, dan pilihan yang berhasil disimpan tetap aktif setelah Gitok dibuka ulang.
+- [x] `UX-21.01` Buat [komponen combobox bersama](crates/gitok-app/src/components.rs). Tampilkan daftar di atas konten tanpa menggeser pengaturan lain. Tandai nilai aktif, batasi tinggi daftar sesuai ruang jendela, dan izinkan pengguna menggulir daftar panjang.
+- [x] `UX-21.02` Mulai dari **Editor**, **Terminal**, dan **Agent**. Tawarkan hanya editor dan terminal yang terpasang. Jika daftarnya kosong, nonaktifkan kontrol dan jelaskan alasannya. Untuk Agent, pertahankan **No AI**, status ketersediaan, pemeriksaan program, dan tombol pemulihan seperti **Check again**.
+- [x] `UX-21.03` Terapkan pola yang sama pada **External Diff Tool**, **Auto Fetch**, **When pulling**, **Theme**, **Font size**, **Start with**, dan **Motion**. Pertahankan keterangan dampak pilihan dan aksi **Choose executable…**. Jika pengguna membatalkan dialog, pertahankan nilai sebelumnya.
+- [x] `UX-21.04` Dukung klik dan keyboard. Gunakan Tab untuk berpindah kontrol, Enter atau Spasi untuk membuka daftar, ↑/↓ untuk memindahkan sorotan, dan Enter untuk memilih. Esc atau klik di luar menutup daftar tanpa mengubah nilai. Jika validasi atau penyimpanan gagal, tampilkan alasannya dan pertahankan nilai lama.
+- [x] `UX-21.05` Uji [alur Settings](crates/gitok-app/src/app/flows.rs) dengan jendela sempit, ukuran huruf besar, nama program panjang, serta daftar kosong dan panjang. Pastikan kontrol tetap satu baris, daftar tidak terpotong di tepi jendela, dan pilihan yang berhasil disimpan tetap aktif setelah Gitok dibuka ulang. **Selesai 30 Desember 2026**. Commit 3764f40 lulus 11 pemeriksaan GUI di macOS, termasuk 800 × 500, font besar, daftar 45 pilihan, daftar kosong, pembatalan, kegagalan simpan dan pembukaan ulang. Alur Agent lulus 20 pemeriksaan.
 
 ## Kandidat fitur tambahan
 
@@ -629,6 +629,8 @@ Pada [`git push fork`](https://git-scm.com/docs/git-push), `fork` adalah nama re
 ### Riwayat lokal dan snapshot
 
 - [ ] `FEAT-24` **Local History**: Simpan riwayat lokal perubahan yang belum di-commit. Izinkan pengguna membandingkan dan memulihkan versi file yang pernah direkam. Batasi masa simpan, penggunaan disk, dan cakupan file sensitif.
+
+  **Checkpoint 30 Desember 2026 pukul 12.22 WIB**. Kuota tersisa 29%, batas berhenti 10%. Acuan 3764f40. Perbaikan Clippy Windows 4cef5fd lulus lint lintas target dan 65 tes branch serta remote. Pantau CI setelah push. Mulai FEAT-24 dari penyimpanan eksplisit di luar repo dan pengujian penolakan file sensitif.
 - [ ] `FEAT-25.01` **Workspace Snapshots**: Simpan snapshot bernama sebelum menjalankan agent atau mengubah banyak repo. Catat branch, HEAD, staging, perubahan lokal, dan pointer submodule per repo. Tampilkan pengecualian serta ukuran sebelum menyimpan.
 - [ ] `FEAT-25.02` **Compare dan Restore**: Bandingkan snapshot dengan kondisi saat ini, pilih repo yang ingin dipulihkan, dan tampilkan potensi bentrok. Uji pemulihan partial staging dan submodule bertingkat tanpa menimpa edit baru.
 - [ ] `FEAT-25.03` **Penyimpanan snapshot**: Beri pilihan untuk mengecualikan file sensitif, mengatur kuota dan masa simpan, serta menghapus snapshot lokal. Tandai snapshot yang hanya berhasil sebagian.
@@ -721,7 +723,7 @@ Tabel ini menunjukkan hubungan [template commit](#alat-kerja-git), [Issues dan P
 - [x] `FEAT-51` **Advanced History Search**. Perluas **Find commits** dengan filter penulis, rentang tanggal, branch, dan path. Tambahkan [pencarian di diff](https://git-scm.com/docs/git-log) untuk menemukan perubahan jumlah kemunculan teks (`-S`) atau pola pada baris yang ditambahkan atau dihapus (`-G`). Buka hasil langsung pada diff yang cocok. **Selesai 30 Desember 2026 pukul 04.54 WIB**. Commit a3fd26c. Tiga tes pencarian core, Clippy dan skenario GUI GITOK_CHECK_SEARCH lulus. Kueri branch, path berisi spasi dan -G membuka diff yang sesuai tanpa checkout.
 - [x] `FEAT-52` **Branch Cleanup**. Kelompokkan branch lokal yang sudah digabung ke branch acuan, kehilangan upstream, atau lama tidak aktif. Tampilkan waktu fetch terakhir dan commit yang belum masuk ke acuan. Kecualikan branch aktif, branch yang dilindungi, dan branch yang dipakai worktree lain. Minta konfirmasi sebelum menghapus branch lokal. Biarkan branch remote tetap utuh. **Selesai 30 Desember 2026 pukul 05.01 WIB**. Commit 670ad36. Tes Git dan GUI macOS lulus untuk proteksi, worktree, perubahan tip setelah pratinjau, konfirmasi dan remote yang tetap utuh. Branch aktif menjadi acuan. Ambang tidak aktif 90 hari.
 - [x] `FEAT-53` **Issue to Branch**. Dari detail issue di `FEAT-18`, pilih repo dan branch asal, lalu sunting usulan nama seperti `feat/123-google-login`. Simpan kaitan dengan repo sumber dan nomor issue agar `FEAT-27` bisa menyarankan footer `Refs` yang tepat, termasuk untuk fork. Uji dua repo dengan nomor issue yang sama. **Selesai 30 Desember 2026 pukul 04.46 WIB**. Commit 2f1652a. Delapan belas skenario GUI macOS lulus, termasuk dua sumber dengan nomor issue sama, pemilihan basis dan nama yang disunting. Git menolak bentrok atau perubahan lokal yang akan tertimpa.
-- [x] `FEAT-54` **Protected Branch**. Izinkan pengguna menandai branch atau pola nama yang dilindungi per repo. Tampilkan peringatan sebelum commit atau push, termasuk dalam operasi massal. Bedakan aturan lokal dari aturan GitHub yang diketahui. Tawarkan pembuatan branch baru sambil mempertahankan draf dan perubahan lokal. **Selesai 30 Desember 2026**. [e426887](https://github.com/srctool/gitok/commit/e426887) memakai `gitok.protectedBranch` untuk nama dan awalan. Pada macOS 596 tes workspace dan 11 pemeriksaan GUI lulus, termasuk Push All, tujuan manual, penolakan server lokal, draf dan staging. Petunjuk GitHub bergantung pada penolakan yang tercatat, tanpa mengambil aturan privat.
+- [x] `FEAT-54` **Protected Branch**. Izinkan pengguna menandai branch atau pola nama yang dilindungi per repo. Tampilkan peringatan sebelum commit atau push, termasuk dalam operasi massal. Bedakan aturan lokal dari aturan GitHub yang diketahui. Tawarkan pembuatan branch baru sambil mempertahankan draf dan perubahan lokal. **Selesai 30 Desember 2026**. [e426887](https://github.com/srctool/gitok/commit/e426887) memakai `gitok.protectedBranch` untuk nama dan awalan. Pada macOS 596 tes workspace dan 11 pemeriksaan GUI lulus, termasuk Push All, tujuan manual, penolakan server lokal, draf dan staging. Petunjuk GitHub bergantung pada penolakan yang tercatat, tanpa mengambil aturan privat. Koreksi ukuran RepoState pada Windows di 4cef5fd lulus Clippy target MSVC dan 65 tes branch serta remote di macOS.
 - [x] `FEAT-55` **Multi-Repo Branch Management**. Buat atau pindah branch serentak di repo pilihan. Tinjau branch asal dan tujuan tiap repo, perubahan lokal yang menghalangi, serta branch yang dipakai worktree lain. Jika sebagian gagal, tampilkan hasil per repo dan tawarkan untuk mengulang hanya langkah yang belum selesai. **Selesai 30 Desember 2026**. Commit 90f6995 di origin/main. Dialog Workspace branches memeriksa tiap repo, menampilkan hasil antrean, dan meninjau ulang hanya repo yang belum selesai. Uji GUI dua repo lulus, termasuk perubahan lokal setelah pratinjau. Clippy dev dan production lulus.
 
 #### Produktivitas dan kolaborasi

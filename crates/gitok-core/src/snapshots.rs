@@ -12,6 +12,9 @@ use std::{
     sync::Arc,
 };
 
+mod restore;
+pub use restore::{Difference, Restore};
+
 const FILE: &str = "workspace-snapshots-v1.json";
 const MAX_STORE: usize = 64 * 1024 * 1024;
 const MAX_CAPTURE: usize = 8 * 1024 * 1024;

@@ -46,3 +46,17 @@ pub(crate) fn pointer(link: &Pointer) -> String {
         link.checked_out.as_deref().unwrap_or("unavailable")
     )
 }
+
+pub(crate) const COMPARE: &str = "Compare";
+pub(crate) const REVIEW_RESTORE: &str = "Compare before restoring";
+pub(crate) const RESTORE: &str = "Restore this repository";
+pub(crate) const CURRENT: &str = "Captured paths already match.";
+pub(crate) const INDEX: &str = "Staging";
+pub(crate) const WORKING: &str = "Working file";
+pub(crate) const DELETE: &str = "Delete working file";
+pub(crate) const LINK: &str = "Submodule pointer";
+pub(crate) const PROGRESS: &str = "Restoring repository snapshot";
+pub(crate) const DONE: &str = "Reviewed snapshot restored in this repository.";
+pub(crate) const HELP: &str = "Current → saved. Choose a change to inspect it. Restore applies all listed changes for one repository. Other paths, branches and checkouts stay in place.";
+pub(crate) const MODE: &str =
+    "No text changes. This operation changes file presence or permissions.";

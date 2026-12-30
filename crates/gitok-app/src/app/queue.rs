@@ -137,6 +137,7 @@ pub(super) enum Action {
     PushChoice(PushTarget, bool),
     Protection(String, bool),
     Ignore(Arc<gitok_core::IgnorePlan>),
+    RestoreSnapshot(Arc<gitok_core::snapshots::Restore>),
     RestoreLocal(Arc<gitok_core::local_history::Restore>),
 }
 
@@ -324,6 +325,7 @@ impl Action {
             Self::Clone(_) | Self::Init => Kind::Create,
             Self::Resolve(..)
             | Self::RestoreLocal(_)
+            | Self::RestoreSnapshot(_)
             | Self::Ignore(_)
             | Self::Stage(_)
             | Self::Unstage(_)
@@ -490,6 +492,7 @@ impl Action {
             Self::SetRemoteUrl { remote, url } => gitok_core::set_remote_url(repo, remote, url),
             Self::Sparse(plan) => plan.apply(repo),
             Self::RestoreLocal(plan) => plan.apply(repo),
+            Self::RestoreSnapshot(plan) => plan.apply(repo),
             Self::Ignore(plan) => plan.apply(repo),
             Self::Protection(pattern, enabled) => {
                 gitok_core::set_branch_protection(repo, pattern, *enabled)
@@ -552,6 +555,7 @@ impl Action {
             Self::SetRemoteUrl { .. } => text::CHANGING_REMOTE,
             Self::Sparse(_) => crate::i18n::sparse::UPDATING,
             Self::RestoreLocal(_) => crate::i18n::local_history::PROGRESS,
+            Self::RestoreSnapshot(_) => crate::i18n::snapshots::PROGRESS,
             Self::Ignore(_) => crate::i18n::ignore::PROGRESS,
             Self::Protection(..) => crate::i18n::protection::UPDATING,
             Self::PushChoice(..) => text::UPDATING_PUSH_DESTINATION,
@@ -606,6 +610,7 @@ impl Action {
             Self::SetRemoteUrl { .. } => key::SET_REMOTE_URL,
             Self::Sparse(_) => key::SPARSE,
             Self::RestoreLocal(_) => key::RESTORE_LOCAL,
+            Self::RestoreSnapshot(_) => key::RESTORE_SNAPSHOT,
             Self::Ignore(_) => key::IGNORE,
             Self::Protection(..) => key::PROTECTION,
             Self::PushChoice(..) => key::PUSH_CHOICE,
@@ -846,6 +851,7 @@ impl Job {
             }
             (Action::Sparse(_), Outcome::Done) => crate::i18n::sparse::DONE.into(),
             (Action::RestoreLocal(_), Outcome::Done) => crate::i18n::local_history::DONE.into(),
+            (Action::RestoreSnapshot(_), Outcome::Done) => crate::i18n::snapshots::DONE.into(),
             (Action::Ignore(_), Outcome::Done) => crate::i18n::ignore::DONE.into(),
             (Action::Protection(..), Outcome::Done) => crate::i18n::protection::UPDATED.into(),
             (Action::PushChoice(_, true), Outcome::Done) => success::SAVED_PUSH_DESTINATION.into(),

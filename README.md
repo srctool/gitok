@@ -478,6 +478,15 @@ limited to 256 paths and 8 MiB of file data. A **Partial** label means
 some content is missing. Snapshots are unencrypted, stored outside the
 workspace and listed for the same set of repository roots.
 
+Choose **Compare** for a saved snapshot to review each repository. Open
+**Staging** and **Working file** separately to see what would be restored.
+**Restore this repository** applies all listed changes to one repository.
+Other repositories, unrelated files and branch tips stay in place. Return
+to the recorded branch and HEAD first. Gitok refuses to overwrite newer
+changes to affected paths. A saved submodule pointer can be staged again
+when the child checkout still matches. Restore the child's own changes
+separately. Restoring a snapshot never switches submodule checkouts.
+
 ### Local History
 
 Right-click a file in **Changes → Local History** and choose **Save working

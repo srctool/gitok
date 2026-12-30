@@ -1,10 +1,15 @@
-use super::{Gitok, operations::typed};
+use super::{Gitok, operations::typed, queue::Action};
 use crate::{
     components::{button, primary_button},
     i18n::{controls, snapshots as text},
     platform::folders,
 };
+use gitok_core::snapshots::Restore;
 use gitok_core::snapshots::{self, Preview, Snapshot};
+use gpui_kit::component::{
+    dialog::DialogId,
+    diff::{Diff, DiffMode, DiffState},
+};
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
@@ -17,7 +22,15 @@ use gpui_kit::{
 };
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 
+struct Comparison {
+    name: String,
+    rows: Vec<(PathBuf, Result<Arc<Restore>, String>)>,
+    diff: Option<(String, Entity<DiffState>)>,
+}
+
 pub(super) struct Panel {
+    id: Option<DialogId>,
+    comparison: Option<Comparison>,
     owner: WeakEntity<Gitok>,
     session: Arc<()>,
     roots: Vec<PathBuf>,
@@ -51,6 +64,8 @@ impl Gitok {
         let panel = cx.new(|cx| {
             cx.observe(&name, |_, _, cx| cx.notify()).detach();
             Panel {
+                id: None,
+                comparison: None,
                 owner,
                 session: self.project.session.clone(),
                 roots,
@@ -63,13 +78,16 @@ impl Gitok {
             }
         });
         let content = panel.clone();
-        w.open_dialog(cx, move |d, w, _| {
+        let id = w.open_dialog(cx, move |d, w, _| {
             d.title(text::TITLE)
                 .width(w.viewport_size().width * 0.85)
                 .centered()
                 .child(content.clone())
         });
-        panel.update(cx, |v, cx| v.load(false, cx));
+        panel.update(cx, |v, cx| {
+            v.id = Some(id);
+            v.load(false, cx);
+        });
         Some(panel)
     }
 }
@@ -82,10 +100,136 @@ impl Panel {
             .then_some((self.items.len(), self.preview.is_some()))
     }
     #[cfg(not(feature = "production"))]
+    pub(super) fn ready_row(&self, path: &std::path::Path) -> Option<usize> {
+        self.comparison.as_ref()?.rows.iter().position(|(r, plan)| {
+            r == path && plan.as_ref().is_ok_and(|p| !p.differences().is_empty())
+        })
+    }
+    #[cfg(not(feature = "production"))]
     pub(super) fn sample(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.name
             .update(cx, |n, cx| n.set_value("Before refactor", w, cx));
         self.review(cx);
+    }
+
+    pub(super) fn compare(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.loading.is_some() || !self.current(cx) {
+            return;
+        }
+        let Some((snapshot, _)) = self.items.get(index) else {
+            return;
+        };
+        let snapshot = snapshot.clone();
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let Some(workspace) = owner.read(cx).project.workspace() else {
+            return;
+        };
+        let paths = workspace
+            .repos
+            .iter()
+            .map(|r| r.path.clone())
+            .collect::<BTreeSet<_>>();
+        self.note = None;
+        self.loading = Some(cx.spawn(async move |this, cx| {
+            let comparison = cx
+                .background_spawn(async move {
+                    let folder = folders::settings();
+                    let rows = snapshot
+                        .repos()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, repo)| {
+                            let plan = if !paths.contains(&repo.path) {
+                                Err(text::MOVED.to_string())
+                            } else if let Some(folder) = &folder {
+                                Restore::review(folder, snapshot.clone(), i)
+                                    .map(Arc::new)
+                                    .map_err(|e| e.to_string())
+                            } else {
+                                Err(text::NO_FOLDER.into())
+                            };
+                            (repo.path.clone(), plan)
+                        })
+                        .collect();
+                    Comparison {
+                        name: snapshot.name().into(),
+                        rows,
+                        diff: None,
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |p, cx| {
+                p.comparison = Some(comparison);
+                p.loading = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn inspect(&mut self, row: usize, i: usize, staged: bool, cx: &mut Context<Self>) {
+        let Some((_, Ok(plan))) = self.comparison.as_ref().and_then(|c| c.rows.get(row)) else {
+            return;
+        };
+        let plan = plan.clone();
+        self.note = None;
+        self.loading = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let path = &plan.differences()[i].path;
+                    let (a, b) = plan.contents(i, staged).ok_or(text::MOVED)?;
+                    let title = format!(
+                        "{} · {}",
+                        path.display(),
+                        if staged { text::INDEX } else { text::WORKING }
+                    );
+                    let files = if a == b {
+                        vec![]
+                    } else {
+                        super::compare_files::compare_text(a, b, path, path)?
+                    };
+                    Ok::<_, String>((title, files))
+                })
+                .await;
+            let _ = this.update(cx, |p, cx| {
+                p.loading = None;
+                match result {
+                    Ok((title, files)) if !files.is_empty() => {
+                        if let Some(comparison) = &mut p.comparison {
+                            comparison.diff = Some((
+                                title,
+                                cx.new(|cx| DiffState::new(files, cx).with_mode(DiffMode::Split)),
+                            ));
+                        }
+                    }
+                    Ok(_) => p.note = Some(text::MODE.into()),
+                    Err(e) => p.note = Some(e),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn restore(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.loading.is_some() || !self.current(cx) {
+            return;
+        }
+        let Some((repo, Ok(plan))) = self.comparison.as_ref().and_then(|c| c.rows.get(i)) else {
+            return;
+        };
+        if plan.differences().is_empty() {
+            return;
+        }
+        let Some(id) = self.id.take() else { return };
+        w.close_dialog_by_id(id, cx);
+        let _ = self.owner.update(cx, |app, cx| {
+            if app.project.contains(repo) {
+                app.act(repo.clone(), Action::RestoreSnapshot(plan.clone()), w, cx);
+            }
+        });
     }
 
     fn current(&self, cx: &Context<Self>) -> bool {
@@ -196,6 +340,93 @@ impl Render for Panel {
             .gap_2()
             .max_h(w.viewport_size().height * 0.45)
             .overflow_y_scroll();
+        if let Some(comparison) = &self.comparison {
+            let back = button("back", text::BACK, true, cx).on_click(cx.listener(|p, _, _, cx| {
+                p.note = None;
+                if !p
+                    .comparison
+                    .as_mut()
+                    .is_some_and(|c| c.diff.take().is_some())
+                {
+                    p.comparison = None;
+                }
+                cx.notify();
+            }));
+            body = body
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(back)
+                        .child(text::REVIEW_RESTORE)
+                        .child(comparison.name.clone()),
+                )
+                .child(text::HELP);
+            if let Some((label, view)) = &comparison.diff {
+                return body.child(label.clone()).child(
+                    div().w_full().h(w.viewport_size().height * 0.55).child(
+                        Diff::new(view)
+                            .header_visible(false)
+                            .soft_wrap(true)
+                            .size_full(),
+                    ),
+                );
+            }
+            for (row, (repo, review)) in comparison.rows.iter().enumerate() {
+                list = list.child(repo.display().to_string());
+                match review {
+                    Err(e) => list = list.child(e.clone()),
+                    Ok(plan) if plan.differences().is_empty() => list = list.child(text::CURRENT),
+                    Ok(plan) => {
+                        for (i, d) in plan.differences().iter().enumerate() {
+                            let mut actions = h_flex()
+                                .gap_2()
+                                .child(div().flex_1().child(d.path.display().to_string()));
+                            let key = row * 10000 + i;
+                            if d.staged {
+                                actions = actions.child(
+                                    button(
+                                        ("inspect-index", key),
+                                        if d.pointer { text::LINK } else { text::INDEX },
+                                        true,
+                                        cx,
+                                    )
+                                    .on_click(
+                                        cx.listener(move |p, _, _, cx| p.inspect(row, i, true, cx)),
+                                    ),
+                                );
+                            }
+                            if d.working {
+                                actions = actions.child(
+                                    button(
+                                        ("inspect-file", key),
+                                        if d.deleted {
+                                            text::DELETE
+                                        } else {
+                                            text::WORKING
+                                        },
+                                        true,
+                                        cx,
+                                    )
+                                    .on_click(
+                                        cx.listener(move |p, _, _, cx| {
+                                            p.inspect(row, i, false, cx)
+                                        }),
+                                    ),
+                                );
+                            }
+                            list = list.child(actions);
+                        }
+                        list =
+                            list.child(h_flex().child(
+                                primary_button(("restore", row), text::RESTORE, true, cx).on_click(
+                                    cx.listener(move |p, _, w, cx| p.restore(row, w, cx)),
+                                ),
+                            ));
+                    }
+                }
+            }
+            return body.child(list);
+        }
         if let Some((plan, label)) = &self.preview {
             let mut index = 0usize;
             for repo in plan.snapshot().repos() {
@@ -263,8 +494,16 @@ impl Render for Panel {
             if self.items.is_empty() {
                 list = list.child(text::EMPTY);
             }
-            for (_, label) in &self.items {
-                list = list.child(label.clone());
+            for (i, (_, label)) in self.items.iter().enumerate() {
+                list = list.child(
+                    h_flex()
+                        .gap_2()
+                        .child(div().flex_1().child(label.clone()))
+                        .child(
+                            button(("compare", i), text::COMPARE, true, cx)
+                                .on_click(cx.listener(move |p, _, _, cx| p.compare(i, cx))),
+                        ),
+                );
             }
             body = body.child(list);
         }

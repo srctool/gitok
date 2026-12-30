@@ -126,3 +126,159 @@ fn missing_members_and_nested_links_are_reported() {
             .any(|r| r.path == root.join("outer/inner") && r.entries().count() == 1)
     );
 }
+
+#[test]
+fn restore_partial_staging_with_unrelated_edits_and_block_late_changes() {
+    use gitok_core::snapshots::Restore;
+    let d = repository(&[("x", b"base"), ("y", b"base"), ("gone", b"base")]);
+    let data = tempfile::tempdir().unwrap();
+    let repo = repository_root(d.path()).unwrap();
+    let roots = [repo.clone()];
+    let git = |args: &[&str]| common::git(&repo, args);
+    write(&repo, "x", "index");
+    write(&repo, "new file", "untracked");
+    git(&["add", "x"]);
+    write(&repo, "x", "working");
+    git(&["rm", "gone"]);
+    let p = Preview::review(&roots, "partial", BTreeSet::new()).unwrap();
+    p.save(data.path()).unwrap();
+    let snapshot = std::sync::Arc::new(list(data.path(), &roots).unwrap().remove(0));
+    let review = || Restore::review(data.path(), snapshot.clone(), 0);
+    assert!(review().unwrap().differences().is_empty());
+    git(&[
+        "restore",
+        "--source=HEAD",
+        "--staged",
+        "--worktree",
+        "--",
+        "x",
+        "gone",
+    ]);
+    fs::remove_file(repo.join("new file")).unwrap();
+    write(&repo, "y", "keep");
+    git(&["add", "y"]);
+    let plan = review().unwrap();
+    assert_eq!(plan.differences().len(), 3);
+    write(&repo, "x", "late");
+    assert!(plan.apply(&repo).is_err());
+    assert!(review().is_err());
+    assert_eq!(fs::read(repo.join("x")).unwrap(), b"late");
+    assert!(repo.join("gone").exists());
+    assert!(!repo.join("new file").exists());
+    git(&["restore", "--", "x"]);
+    review().unwrap().apply(&repo).unwrap();
+    assert_eq!(git(&["show", ":x"]), "index");
+    assert_eq!(git(&["show", ":y"]), "keep");
+    assert_eq!(fs::read(repo.join("x")).unwrap(), b"working");
+    assert_eq!(fs::read(repo.join("new file")).unwrap(), b"untracked");
+    assert!(!repo.join("gone").exists());
+    assert!(git(&["ls-files", "--", "gone", "new file"]).is_empty());
+    assert!(review().unwrap().differences().is_empty());
+}
+
+#[test]
+fn restore_is_bound_to_branch_and_snapshot_and_blocks_a_different_index() {
+    use gitok_core::snapshots::Restore;
+    let d = repository(&[("f", b"base")]);
+    let data = tempfile::tempdir().unwrap();
+    let repo = repository_root(d.path()).unwrap();
+    let roots = [repo.clone()];
+    write(&repo, "f", "saved");
+    Preview::review(&roots, "task", BTreeSet::new())
+        .unwrap()
+        .save(data.path())
+        .unwrap();
+    let s = std::sync::Arc::new(list(data.path(), &roots).unwrap().remove(0));
+    let review = || Restore::review(data.path(), s.clone(), 0);
+    git(&repo, &["restore", "f"]);
+    let plan = review().unwrap();
+    git(&repo, &["switch", "-c", "other"]);
+    assert!(plan.apply(&repo).is_err());
+    git(&repo, &["switch", "main"]);
+    write(&repo, "f", "staged");
+    git(&repo, &["add", "f"]);
+    assert!(review().is_err());
+    assert_eq!(git(&repo, &["show", ":f"]), "staged");
+}
+
+#[test]
+fn restore_nested_pointer_and_child_content_separately() {
+    use gitok_core::snapshots::Restore;
+    let a = repository(&[("a", b"base")]);
+    let b = repository(&[("b", b"base")]);
+    let c = repository(&[("f", b"original")]);
+    git(
+        b.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            c.path().to_str().unwrap(),
+            "inner",
+        ],
+    );
+    git(b.path(), &["commit", "-am", "nested"]);
+    git(
+        a.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            b.path().to_str().unwrap(),
+            "outer",
+        ],
+    );
+    git(a.path(), &["commit", "-am", "parent"]);
+    git(
+        a.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "update",
+            "--init",
+            "--recursive",
+        ],
+    );
+    let root = repository_root(a.path()).unwrap();
+    let outer = root.join("outer");
+    let inner = outer.join("inner");
+    write(&inner, "f", "next");
+    git(
+        &inner,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-am",
+            "new tip",
+        ],
+    );
+    let tip = git(&inner, &["rev-parse", "HEAD"]);
+    git(&outer, &["add", "inner"]);
+    write(&inner, "f", "edit");
+    let roots = [root];
+    let data = tempfile::tempdir().unwrap();
+    Preview::review(&roots, "task", BTreeSet::new())
+        .unwrap()
+        .save(data.path())
+        .unwrap();
+    let s = std::sync::Arc::new(list(data.path(), &roots).unwrap().remove(0));
+    git(&outer, &["restore", "--staged", "inner"]);
+    git(&inner, &["restore", "f"]);
+    let plan = Restore::review(data.path(), s.clone(), 1).unwrap();
+    assert!(plan.differences()[0].pointer);
+    plan.apply(&outer).unwrap();
+    assert_eq!(git(&outer, &["rev-parse", ":inner"]), tip);
+    assert_eq!(fs::read(inner.join("f")).unwrap(), b"next");
+    Restore::review(data.path(), s, 2)
+        .unwrap()
+        .apply(&inner)
+        .unwrap();
+    assert_eq!(fs::read(inner.join("f")).unwrap(), b"edit");
+    assert_eq!(git(&inner, &["rev-parse", "HEAD"]), tip);
+}

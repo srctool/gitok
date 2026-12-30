@@ -6,7 +6,7 @@
 
 **Aktif · [REL-02 — Otomatisasi paket per OS](#persiapan-rilis-stabil-v100)**
 
-Pantau CI dan verifikasi paket f9f6bec di GitHub Actions, khususnya runner Mac, sebelum menyiapkan tag.
+Verifikasi paket macOS dan tes instalasi serta rollback Linux di GitHub Actions.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -882,7 +882,7 @@ Tabel ini menyimpan target awal proyek. Untuk memilih tugas, gunakan [urutan ker
 - [x] `REL-01` Ukur respons UI dan pemakaian sumber daya pada workspace besar, lalu uji ulang alur utama dengan banyak repo dan submodule. **Selesai 30 Desember 2026 pukul 00.23 WIB**. [Tiga proses di macOS](docs/benchmarks/README.md#stage-dan-commit-di-workspace-besar) lulus dengan 201 repo, 3.000 perubahan dan 10.000 commit. Median pindah repo 2,559 ms, stage 3,661 detik dan commit 4,127 detik. HEAD, indeks, draft dan perubahan induk tetap utuh. Fase submodule mencatat 3.238 sesi Git termasuk verifikasi tes. Jalankan `python3 scripts/benchmark.py --load --release` untuk mengulang.
 - [ ] `REL-02` Otomatiskan paket per OS. Pertahankan build universal macOS dengan Developer ID dan notarization, siapkan distribusi Windows bertanda tangan, dan pilih format paket Linux berdasarkan distro yang diuji. Sejak `0275f50`, [workflow](.github/workflows/release.yml) mensyaratkan CI pada SHA yang sama dan menyiapkan sepuluh paket serta PR versi. Simulasi lokal v0.6.0 lulus.
 
-  **Checkpoint 30 Desember 2026 pukul 17.57 WIB**. Kuota tersisa 11%, batas 10%. `origin/main` di `f9f6bec`. Jalankan `gh run view 52732707218` untuk [CI](https://github.com/srctool/gitok/actions/runs/52732707218) dan `gh run view 52732757027` untuk [paket](https://github.com/srctool/gitok/actions/runs/52732757027). Paket Windows dan Linux lulus. Mac masih antre untuk paket. FEAT-72 `50d9841` lokal, tunggu CI selesai sebelum push. Salinan bersih lulus Clippy, 231 tes aplikasi dan 1 diabaikan. Cek ulang hasil tes Core lengkap, sandbox memblokir 127.0.0.1 dan pengulangan di luar sandbox belum terkonfirmasi. Pisahkan edit GitLab dan FEAT-26.
+  **Checkpoint 30 Desember 2026 pukul 18.10 WIB**. Kuota tersisa 82%, batas 10%. CI `f9f6bec` lulus 9/9. Cek `gh run view 52732757027` untuk percobaan kedua paket Mac setelah gagal memperoleh runner. FEAT-72 `50d9841` lulus 420 tes Core, 231 tes App dan 15 pemeriksaan GUI di Mac. Tes instalasi DEB/RPM `8eb18bb` lulus 51 tes skrip, ShellCheck dan actionlint. Cek `gh run list --workflow release.yml` untuk hasil uji Linux di main dengan `rollback=true`. Pisahkan edit GitLab dan FEAT-26.
 
   **CI 30 Desember 2026**. [CI c46497f](https://github.com/srctool/gitok/actions/runs/52727931016) lulus sembilan job pada percobaan pertama. Sejak `f14e11a`, [satu runner macOS 15](https://github.com/srctool/gitok/actions/runs/52727931016/job/163189922516) menjalankan App, GUI, Core dan Git minimum serta mengunggah [gitok-macos-15](https://github.com/srctool/gitok/actions/runs/52727931016/artifacts/18230663849). Windows, X11 dan Wayland juga lulus. Pemeriksaan `54c3b1b` menolak tag lama v0.2.3 dan menerima simulasi v0.2.4 pada c46497f setelah CI hijau. Tidak ada tag yang dibuat.
 

@@ -136,6 +136,7 @@ pub(super) enum Action {
     Sparse(Arc<gitok_core::SparsePlan>),
     PushChoice(PushTarget, bool),
     Protection(String, bool),
+    ApplyPatch(Arc<gitok_core::patch::Review>),
     Ignore(Arc<gitok_core::IgnorePlan>),
     RestoreSnapshot(Arc<gitok_core::snapshots::Restore>),
     CreateTag(Arc<gitok_core::release::Release>),
@@ -328,6 +329,7 @@ impl Action {
             Self::Resolve(..)
             | Self::RestoreLocal(_)
             | Self::RestoreSnapshot(_)
+            | Self::ApplyPatch(_)
             | Self::Ignore(_)
             | Self::Stage(_)
             | Self::Unstage(_)
@@ -498,6 +500,7 @@ impl Action {
             Self::RestoreSnapshot(plan) => plan.apply(repo),
             Self::CreateTag(plan) => plan.create(repo),
             Self::PublishTag(plan, i) => plan.publish(repo, *i, cancel),
+            Self::ApplyPatch(plan) => plan.apply(repo),
             Self::Ignore(plan) => plan.apply(repo),
             Self::Protection(pattern, enabled) => {
                 gitok_core::set_branch_protection(repo, pattern, *enabled)
@@ -563,6 +566,7 @@ impl Action {
             Self::RestoreSnapshot(_) => crate::i18n::snapshots::PROGRESS,
             Self::CreateTag(_) => crate::i18n::release::CREATING,
             Self::PublishTag(..) => crate::i18n::release::PUBLISHING,
+            Self::ApplyPatch(_) => crate::i18n::patch::PROGRESS,
             Self::Ignore(_) => crate::i18n::ignore::PROGRESS,
             Self::Protection(..) => crate::i18n::protection::UPDATING,
             Self::PushChoice(..) => text::UPDATING_PUSH_DESTINATION,
@@ -620,6 +624,7 @@ impl Action {
             Self::RestoreSnapshot(_) => key::RESTORE_SNAPSHOT,
             Self::CreateTag(_) => key::CREATE_TAG,
             Self::PublishTag(..) => key::PUBLISH_TAG,
+            Self::ApplyPatch(_) => key::APPLY_PATCH,
             Self::Ignore(_) => key::IGNORE,
             Self::Protection(..) => key::PROTECTION,
             Self::PushChoice(..) => key::PUSH_CHOICE,
@@ -865,6 +870,7 @@ impl Job {
             (Action::PublishTag(plan, _), Outcome::Done) => {
                 crate::i18n::release::published(plan.name())
             }
+            (Action::ApplyPatch(_), Outcome::Done) => crate::i18n::patch::DONE.into(),
             (Action::Ignore(_), Outcome::Done) => crate::i18n::ignore::DONE.into(),
             (Action::Protection(..), Outcome::Done) => crate::i18n::protection::UPDATED.into(),
             (Action::PushChoice(_, true), Outcome::Done) => success::SAVED_PUSH_DESTINATION.into(),

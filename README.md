@@ -314,6 +314,19 @@ in the old version for deletions or the new version for additions. Review
 suggestions before editing your code. Closing the dialog cancels an active
 request.
 
+### Sharing changes as a patch
+
+Open **Create or apply a patch** from the command palette. Pick **Staged**
+or **Unstaged**, include the files to share, and choose **Preview export**.
+Save to a new file. Gitok preserves binary changes and the original bytes
+even when the preview shows only the beginning. Patches are limited to
+64 MiB. Stage new symlinks first and export nested changes from their own repo.
+
+Use **Open patch** to review the affected paths and check for conflicts.
+**Apply to working tree** runs a second check against the reviewed repository
+and uses the same bytes you opened. It leaves staging untouched. If any file
+conflicts, resolve it first and reopen the patch.
+
 ### Changelists
 
 Use changelists to keep related files together across commits. Open

@@ -43,6 +43,7 @@ mod index;
 pub mod local_history;
 mod local_store;
 mod ongoing;
+pub mod patch;
 mod paths;
 mod process;
 mod proposal;

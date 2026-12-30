@@ -19,6 +19,7 @@ pub(crate) mod jobs;
 pub(crate) mod local_history;
 pub(crate) mod navigation;
 pub(crate) mod operations;
+pub(crate) mod patch;
 pub(crate) mod platform;
 pub(crate) mod preferences;
 pub(crate) mod profiles;

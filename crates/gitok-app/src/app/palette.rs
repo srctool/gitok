@@ -50,6 +50,7 @@ enum Choice {
     Health,
     LocalHistory,
     Snapshots,
+    Patch,
     WorkspaceRelease,
     Profiles,
     WorkspacePulls,
@@ -257,6 +258,7 @@ impl Gitok {
                 crate::i18n::workspace_release::TITLE,
                 Choice::WorkspaceRelease,
             ));
+            entries.push(Entry::new(crate::i18n::patch::TITLE, Choice::Patch));
             entries.push(Entry::new(crate::i18n::profiles::TITLE, Choice::Profiles));
             entries.push(Entry::new(
                 crate::i18n::workspace_pulls::TITLE,
@@ -442,6 +444,9 @@ impl Palette {
                 }
                 Choice::Profiles => {
                     app.profiles(window, owner);
+                }
+                Choice::Patch => {
+                    app.patch(window, owner);
                 }
                 Choice::WorkspaceRelease => {
                     app.workspace_release(window, owner);

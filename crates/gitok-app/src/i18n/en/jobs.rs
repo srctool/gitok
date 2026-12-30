@@ -41,6 +41,7 @@ pub(crate) fn label(name: &str) -> &str {
         key::SPARSE => "update sparse checkout",
         key::RESTORE_LOCAL => "restore local version",
         key::RESTORE_SNAPSHOT => "restore snapshot",
+        key::APPLY_PATCH => "apply patch",
         key::IGNORE => "ignore file",
         key::PROTECTION => "update branch protection",
         key::PUSH_CHOICE => "update push destination",

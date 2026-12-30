@@ -49,6 +49,7 @@ mod operations;
 mod outside;
 mod page;
 mod palette;
+mod patch;
 mod preferences;
 mod profiles;
 mod project;

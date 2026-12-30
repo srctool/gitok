@@ -49,6 +49,7 @@ use crate::{
 };
 
 mod branch_sets;
+mod combobox;
 mod end_to_end;
 #[cfg(feature = "frame-metrics")]
 mod frames;
@@ -238,6 +239,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_PULL_WORKTREE").is_some() {
             pull_worktree(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_COMBOBOX").is_some() {
+            combobox::check(&mut flow).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_PROTECTION").is_some() {

@@ -829,6 +829,12 @@ In **Settings**, configure automatic fetching, Git, pull behavior, appearance,
 and the terminal or editor Gitok opens. For commit drafts and AI agents,
 see [Auto Commit](#auto-commit).
 
+Use **Tab** to move between settings. Click a selection or press **Enter**
+or **Space** to open its list. Use **↑** and **↓** to highlight an option,
+then **Enter** to save. **Esc** or a click outside cancels the change.
+Editor and Terminal list installed applications only. If a program is
+unavailable, the setting explains why it cannot be selected.
+
 Under **Settings → Git**, select a Git executable you trust. Gitok runs
 `--version` before saving the selection. Choose **Use PATH** to let Gitok
 find Git on `PATH` again.

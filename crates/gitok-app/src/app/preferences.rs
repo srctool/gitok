@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::{Gitok, notice::Notice, page::heading};
 use crate::{
-    components::{button, choice, group, hint},
+    components::{button, combobox, group, hint},
     motion,
     platform::{
         programs::{Kind, Program},
@@ -413,22 +413,22 @@ impl Gitok {
             self.settings.messages().program(agent).is_none()
                 && installed.is_some_and(|installed| !installed.contains(&agent))
         };
-        let dim = cx.theme().muted_foreground;
-        let choices = [None].into_iter().chain(Agent::ALL.map(Some));
-        let choices = choices.map(|agent| {
+        let choices = [None].into_iter().chain(Agent::ALL.map(Some)).map(|agent| {
             let label = agent.map_or(text::NO_AI, Agent::name);
-            let is_missing = agent.is_some_and(missing);
-            let is_chosen = agent == chosen;
-            let choice = choice(label, is_chosen, cx)
-                .when(is_missing && !is_chosen, |this| this.text_color(dim));
-            let choice = if is_missing {
-                hint(choice, text::NOT_INSTALLED)
+            let display = if agent.is_some_and(missing) {
+                text::unavailable_agent(label).into()
             } else {
-                choice
+                label.into()
             };
-            choice.on_click(cx.listener(move |this, _, _, cx| this.choose_agent(agent, cx)))
+            (agent, display, agent == chosen)
         });
-        let choices = choices.collect::<Vec<_>>();
+        let selector = combobox(
+            text::AGENT,
+            choices,
+            text::NO_AI,
+            cx,
+            |app, agent, _, cx| app.choose_agent(agent, cx),
+        );
         let effect = match chosen {
             None => text::LOCAL_ONLY.to_owned(),
             Some(agent) => text::agent_disclosure(agent.name()),
@@ -472,7 +472,7 @@ impl Gitok {
                 v_flex().gap_1().child(warning(guide, cx)).child(actions)
             })
         };
-        setting(text::AGENT, text::AGENT_HELP, choices, effect, cx)
+        setting(text::AGENT, text::AGENT_HELP, [selector], effect, cx)
             .children(recovery)
             .into_any_element()
     }
@@ -480,18 +480,20 @@ impl Gitok {
     fn render_start(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let chosen = self.settings.reopens_last();
         let choices = [(text::LAST_PROJECT, true), (text::PROJECT_LIST, false)];
-        let choices = choices.map(|(label, reopens_last)| {
-            choice(label, reopens_last == chosen, cx).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.reopen_last(reopens_last, cx);
-                },
-            ))
-        });
+        let selector = combobox(
+            text::START_WITH,
+            choices.map(|(label, value)| (value, label.into(), value == chosen)),
+            text::PROJECT_LIST,
+            cx,
+            |app, value, _, cx| app.reopen_last(value, cx),
+        );
+        #[cfg(not(feature = "production"))]
+        let selector = super::flows::measure(div().child(selector), 0);
         let effect = match chosen {
             true => text::START_LAST_DESCRIPTION,
             false => text::START_LIST_DESCRIPTION,
         };
-        setting(text::START_WITH, text::START_HELP, choices, effect, cx)
+        setting(text::START_WITH, text::START_HELP, [selector], effect, cx)
     }
 
     /// Hanya yang terpasang yang ditawarkan.
@@ -502,18 +504,24 @@ impl Gitok {
         };
         let chosen = self.chosen_program(kind);
         let installed = self.outside.installed(kind).iter().copied();
-        let choices = installed.map(|program| {
-            let is_chosen = chosen.is_some_and(|chosen| chosen.id == program.id);
-            choice(program.name, is_chosen, cx).on_click(cx.listener(move |this, _, _, cx| {
-                this.choose_program(kind, program, cx);
-            }))
-        });
-        let choices = choices.collect::<Vec<_>>();
+        let selector = combobox(
+            title,
+            installed.map(|program| {
+                (
+                    program,
+                    program.name.into(),
+                    chosen.is_some_and(|p| p.id == program.id),
+                )
+            }),
+            text::NOT_INSTALLED,
+            cx,
+            move |app, program, _, cx| app.choose_program(kind, program, cx),
+        );
         let effect = match chosen {
             Some(program) => text::opens_program(program.name),
             None => text::NO_PROGRAM.into(),
         };
-        setting(title, description, choices, effect, cx).into_any_element()
+        setting(title, description, [selector], effect, cx).into_any_element()
     }
 
     fn choose_diff_tool(&mut self, tool: Option<DiffTool>, cx: &mut Context<Self>) {
@@ -535,11 +543,7 @@ impl Gitok {
                     return;
                 }
                 match result {
-                    Ok(Ok(Some(paths))) => {
-                        if let Some(path) = paths.into_iter().next() {
-                            this.choose_diff_tool(Some(DiffTool::Custom(path)), cx);
-                        }
-                    }
+                    Ok(Ok(paths)) => this.apply_diff_selection(paths, cx),
                     Ok(Err(error)) => {
                         this.notice = Some(Notice::from(error.to_string()));
                         cx.notify();
@@ -551,27 +555,42 @@ impl Gitok {
         .detach();
     }
 
+    pub(super) fn apply_diff_selection(
+        &mut self,
+        paths: Option<Vec<PathBuf>>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(path) = paths.into_iter().flatten().next() {
+            self.choose_diff_tool(Some(DiffTool::Custom(path)), cx);
+        }
+        cx.notify();
+    }
+
     fn render_diff_tool(&self, cx: &mut Context<Self>) -> Div {
         let selected = self.settings.diff_tool();
-        let mut choices = [
-            (text::OFF, None),
-            ("Meld", Some(DiffTool::Meld)),
-            ("KDiff3", Some(DiffTool::KDiff3)),
-            ("VS Code", Some(DiffTool::VsCode)),
+        let choices = [
+            (text::OFF, Some(None)),
+            ("Meld", Some(Some(DiffTool::Meld))),
+            ("KDiff3", Some(Some(DiffTool::KDiff3))),
+            ("VS Code", Some(Some(DiffTool::VsCode))),
+            (text::CHOOSE_EXECUTABLE, None),
         ]
-        .into_iter()
         .map(|(label, tool)| {
-            choice(label, selected == tool.as_ref(), cx)
-                .on_click(cx.listener(move |app, _, _, cx| app.choose_diff_tool(tool.clone(), cx)))
-        })
-        .collect::<Vec<_>>();
-        choices.push(
-            choice(
-                text::CHOOSE_EXECUTABLE,
-                matches!(selected, Some(DiffTool::Custom(_))),
-                cx,
-            )
-            .on_click(cx.listener(|app, _, _, cx| app.pick_diff_tool(cx))),
+            let active = match &tool {
+                Some(tool) => selected == tool.as_ref(),
+                None => matches!(selected, Some(DiffTool::Custom(_))),
+            };
+            (tool, label.into(), active)
+        });
+        let selector = combobox(
+            text::EXTERNAL_DIFF_TOOL,
+            choices,
+            text::OFF,
+            cx,
+            |app, tool, _, cx| match tool {
+                Some(tool) => app.choose_diff_tool(tool, cx),
+                None => app.pick_diff_tool(cx),
+            },
         );
         let effect = match selected {
             Some(DiffTool::Custom(path)) => text::custom_diff(path),
@@ -581,7 +600,7 @@ impl Gitok {
         setting(
             text::EXTERNAL_DIFF_TOOL,
             text::DIFF_HELP,
-            choices,
+            [selector],
             effect,
             cx,
         )
@@ -593,11 +612,15 @@ impl Gitok {
         let choices = choices.map(|minutes| {
             let is_chosen = minutes.map(|minutes| Duration::from_secs(minutes * 60)) == chosen;
             let label = minutes.map_or(text::OFF.into(), text::minutes);
-            choice(label, is_chosen, cx).on_click(cx.listener(move |this, _, window, cx| {
-                this.choose_auto_fetch(minutes, window, cx);
-            }))
+            (minutes, label.into(), is_chosen)
         });
-        let choices = choices.collect::<Vec<_>>();
+        let selector = combobox(
+            text::AUTO_FETCH,
+            choices,
+            text::OFF,
+            cx,
+            Self::choose_auto_fetch,
+        );
         let effect = match chosen {
             None => text::FETCH_DISABLED,
             Some(_) => text::FETCH_ENABLED,
@@ -608,7 +631,7 @@ impl Gitok {
             let names = names.collect::<Vec<_>>().join(", ");
             warning(text::fetch_failed(&names, reason), cx)
         });
-        setting(text::AUTO_FETCH, text::FETCH_HELP, choices, effect, cx).children(problem)
+        setting(text::AUTO_FETCH, text::FETCH_HELP, [selector], effect, cx).children(problem)
     }
 
     pub(super) fn choose_appearance(
@@ -631,17 +654,27 @@ impl Gitok {
             (text::PAPER, Scheme::Paper),
             (text::MIDNIGHT, Scheme::Midnight),
         ]
-        .map(|(label, theme)| {
-            choice(label, theme == chosen.theme, cx).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    this.choose_appearance(Appearance { theme, ..chosen }, window, cx);
-                },
-            ))
-        });
+        .map(|(label, value)| (value, label.into(), value == chosen.theme));
+        let selector = combobox(
+            text::THEME,
+            choices,
+            text::SYSTEM,
+            cx,
+            |app, theme, w, cx| {
+                app.choose_appearance(
+                    Appearance {
+                        theme,
+                        ..app.settings.appearance()
+                    },
+                    w,
+                    cx,
+                );
+            },
+        );
         setting(
             text::THEME,
             text::THEME_HELP,
-            choices,
+            [selector],
             text::SYSTEM_THEME_HELP,
             cx,
         )
@@ -654,17 +687,27 @@ impl Gitok {
             (text::DEFAULT, FontSize::Default),
             (text::LARGE, FontSize::Large),
         ]
-        .map(|(label, font)| {
-            choice(label, font == chosen.font, cx).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    this.choose_appearance(Appearance { font, ..chosen }, window, cx);
-                },
-            ))
-        });
+        .map(|(label, value)| (value, label.into(), value == chosen.font));
+        let selector = combobox(
+            text::FONT_SIZE,
+            choices,
+            text::DEFAULT,
+            cx,
+            |app, font, w, cx| {
+                app.choose_appearance(
+                    Appearance {
+                        font,
+                        ..app.settings.appearance()
+                    },
+                    w,
+                    cx,
+                );
+            },
+        );
         setting(
             text::FONT_SIZE,
             text::FONT_HELP,
-            choices,
+            [selector],
             text::FONT_EFFECT,
             cx,
         )
@@ -711,26 +754,34 @@ impl Gitok {
             (text::REBASE, Pull::Rebase),
             (text::FAST_FORWARD_ONLY, Pull::FastForward),
         ]
-        .map(|(label, pull)| {
-            choice(label, pull == chosen, cx)
-                .on_click(cx.listener(move |this, _, _, cx| this.choose_pull(pull, cx)))
-        });
+        .map(|(label, value)| (value, label.into(), value == chosen));
+        let selector = combobox(
+            text::WHEN_PULLING,
+            choices,
+            text::FOLLOW_GIT,
+            cx,
+            |app, value, _, cx| app.choose_pull(value, cx),
+        );
         let effect = match chosen {
             Pull::Git => text::PULL_DEFAULT,
             Pull::Merge => text::PULL_MERGE,
             Pull::Rebase => text::PULL_REBASE,
             Pull::FastForward => text::PULL_FF_ONLY,
         };
-        setting(text::WHEN_PULLING, text::PULL_HELP, choices, effect, cx)
+        setting(text::WHEN_PULLING, text::PULL_HELP, [selector], effect, cx)
     }
 
     fn render_motion(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let chosen = self.settings.reduces_motion();
-        let choices =
-            [(text::FOLLOW_SYSTEM, false), (text::REDUCED, true)].map(|(label, always)| {
-                choice(label, always == chosen, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.reduce_motion(always, cx)))
-            });
+        let choices = [(text::FOLLOW_SYSTEM, false), (text::REDUCED, true)]
+            .map(|(label, value)| (value, label.into(), value == chosen));
+        let selector = combobox(
+            text::MOTION,
+            choices,
+            text::FOLLOW_SYSTEM,
+            cx,
+            |app, value, _, cx| app.reduce_motion(value, cx),
+        );
         let effect = if chosen {
             text::MOTION_REDUCED
         } else if cx.reduce_motion() {
@@ -738,7 +789,7 @@ impl Gitok {
         } else {
             text::MOTION_ANIMATED
         };
-        setting(text::MOTION, text::MOTION_HELP, choices, effect, cx)
+        setting(text::MOTION, text::MOTION_HELP, [selector], effect, cx)
     }
 }
 

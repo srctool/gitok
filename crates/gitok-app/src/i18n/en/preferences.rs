@@ -146,3 +146,7 @@ fn git_version_and_path_keep_their_original_digits() {
         "2.1234.0.windows.1 · 東京 1234/git"
     );
 }
+
+pub(crate) fn unavailable_agent(name: &str) -> String {
+    format!("{name} · {NOT_INSTALLED}")
+}

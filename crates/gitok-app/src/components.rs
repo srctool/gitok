@@ -1,6 +1,9 @@
 //! Bagian kecil yang dipakai di beberapa tempat, sepadan dengan milik Togok.
 //! Tidak tahu apa-apa tentang keadaan aplikasi.
 
+mod combobox;
+pub(crate) use combobox::combobox;
+
 use std::{cell::RefCell, collections::HashMap, ops::Range, path::Path, rc::Rc};
 
 use gpui_kit::{

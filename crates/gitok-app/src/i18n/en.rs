@@ -13,6 +13,7 @@ pub(crate) mod history;
 pub(crate) mod hosting;
 pub(crate) mod ignore;
 pub(crate) mod jobs;
+pub(crate) mod local_history;
 pub(crate) mod navigation;
 pub(crate) mod operations;
 pub(crate) mod platform;

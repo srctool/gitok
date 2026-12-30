@@ -37,6 +37,7 @@ pub(crate) fn label(name: &str) -> &str {
         key::ADD_REMOTE => "add remote",
         key::SET_REMOTE_URL => "change remote",
         key::SPARSE => "update sparse checkout",
+        key::RESTORE_LOCAL => "restore local version",
         key::IGNORE => "ignore file",
         key::PROTECTION => "update branch protection",
         key::PUSH_CHOICE => "update push destination",

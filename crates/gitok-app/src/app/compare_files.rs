@@ -53,6 +53,15 @@ fn read_text(path: &Path) -> Result<String, String> {
 fn compare(left: &Path, right: &Path) -> Result<Vec<DiffFile>, String> {
     let a = read_text(left)?;
     let b = read_text(right)?;
+    compare_text(&a, &b, left, right)
+}
+
+pub(super) fn compare_text(
+    a: &str,
+    b: &str,
+    left: &Path,
+    right: &Path,
+) -> Result<Vec<DiffFile>, String> {
     if a.is_empty() && b.is_empty() {
         return Ok(vec![]);
     }
@@ -78,7 +87,7 @@ fn compare(left: &Path, right: &Path) -> Result<Vec<DiffFile>, String> {
     } else {
         let diff = TextDiff::configure()
             .timeout(Duration::from_secs(2))
-            .diff_lines(&a, &b);
+            .diff_lines(a, b);
         patch.push_str(&diff.unified_diff().context_radius(MAX_LINES).to_string());
     }
     DiffFile::parse(&patch).map_err(messages::comparison_error)

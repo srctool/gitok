@@ -224,6 +224,17 @@ impl Target {
                     move |app, _, cx| app.open_file(origin.clone(), target.clone(), cx),
                 ));
                 if let Source::Area(area) = source {
+                    if !change.is_submodule && *area != Area::Conflicts {
+                        let path = change.path.clone();
+                        menu = menu.item(item(
+                            &owner,
+                            cx,
+                            crate::i18n::local_history::TITLE,
+                            move |app, w, cx| {
+                                app.local_history(Some(path.clone()), w, cx);
+                            },
+                        ));
+                    }
                     let (area, target) = (*area, change.clone());
                     let label = match area {
                         Area::Staged => crate::i18n::navigation::UNSTAGE,

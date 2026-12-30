@@ -462,6 +462,28 @@ destination while the problem is open. It does not query GitHub for a
 complete list of rules. Branches protected by default for cleanup only
 need an explicit rule to show commit and push warnings.
 
+### Local History
+
+Right-click a file in **Changes → Local History** and choose **Save working
+file** to record its current contents on disk. A partially staged file keeps
+its separate staged version. Open **Local History** in the command palette
+to see saved versions for the current repository, even after a commit.
+**Compare** shows the current file on the left and the saved version on the
+right. **Restore working file** first saves the file it replaces and leaves
+the index alone. Compare again if the file changed after preview. A missing
+file can be recreated if its parent directory still exists.
+
+Gitok stores these manual versions as unencrypted text in its settings
+folder, outside the working repository. The limit across repositories in
+one app channel is 256 versions or 8 MiB. Oldest versions are evicted first.
+Entries expire after seven days and are pruned on the next use. To remove a
+version earlier, choose **Remove → Confirm removal**.
+
+Only regular UTF-8 text files up to 512 KiB are supported. Gitok skips
+symlinks, ignored paths, common credential filenames and files marked
+\`gitok-sensitive\` in Git attributes. Review the contents before saving.
+A filename check cannot find every secret.
+
 ### Ignoring a file
 
 In **Changes**, right-click a changed file and choose **Ignore…**. The

@@ -38,6 +38,8 @@ mod hunk;
 mod ignore;
 pub use ignore::{IgnoreAction, IgnorePlan, IgnoreScope, IgnoreTarget};
 mod index;
+pub mod local_history;
+mod local_store;
 mod ongoing;
 mod paths;
 mod process;

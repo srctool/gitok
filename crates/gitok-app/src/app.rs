@@ -37,6 +37,7 @@ mod hosting;
 mod identity;
 mod ignore;
 mod listing;
+mod local_history;
 mod merge_preview;
 mod message_options;
 mod navigation;

@@ -6,7 +6,7 @@
 
 **Aktif · [FEAT-24 — Local History](#riwayat-lokal-dan-snapshot)**
 
-Dahulukan regresi CI. Selama cakupan Ignore (`FEAT-32.01`) menunggu kesepakatan, lanjutkan riwayat lokal dengan pengecualian file sensitif, kuota, dan retensi.
+Verifikasi CI untuk perubahan terakhir, lalu rancang dan uji penyimpanan riwayat lokal sebelum menambahkan Compare dan Restore.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -32,7 +32,7 @@ Workspace Branch Sets selesai. Lanjutkan dari baris terbuka pertama. Bila hanya 
 | Urut | Hasil yang dituju | Urutan dan dependensi |
 | --- | --- | --- |
 | 1 · Selesai | [Aktifkan satu tugas di beberapa repo](#workspace-dan-submodule) | `FEAT-64` memakai pratinjau `FEAT-55`. Uji dua repo dengan branch berbeda, kegagalan sebagian, dan buka ulang sesi tanpa checkout. |
-| 2 · FEAT-54 selesai | Cegah perubahan yang tidak disengaja | [`FEAT-54` · Protected Branch](#operasi-git-sehari-hari) lalu [`FEAT-32` · Gitignore Assistant](#gitignore-assistant). Sepakati cakupan aturan di `FEAT-32.01` sebelum implementasi `.02`–`.04`. |
+| 2 · Selesai | Cegah perubahan yang tidak disengaja | [`FEAT-54` · Protected Branch](#operasi-git-sehari-hari) lalu [`FEAT-32` · Gitignore Assistant](#gitignore-assistant). Sepakati cakupan aturan di `FEAT-32.01` sebelum implementasi `.02`–`.04`. |
 | 3 · Selesai | [Rapikan Settings](#ux-21-combobox-di-settings) | `UX-21.01`–`UX-21.05`. Uji klik dan keyboard pada komponen pertama sebelum memperluasnya ke semua pilihan. |
 | 4 | [Pulihkan perubahan lokal](#riwayat-lokal-dan-snapshot) | `FEAT-24` lalu `FEAT-25.01`–`FEAT-25.03`. Tentukan pengecualian file sensitif, kuota, dan retensi saat merancang penyimpanan. |
 | 5 | [Telusuri pekerjaan lintas repo](#workspace-dan-submodule) | `FEAT-65` → `FEAT-66` → `FEAT-67` → `FEAT-69`. Gunakan pencarian, perbandingan submodule, dan integrasi PR yang sudah ada. |
@@ -630,7 +630,7 @@ Pada [`git push fork`](https://git-scm.com/docs/git-push), `fork` adalah nama re
 
 - [ ] `FEAT-24` **Local History**: Simpan riwayat lokal perubahan yang belum di-commit. Izinkan pengguna membandingkan dan memulihkan versi file yang pernah direkam. Batasi masa simpan, penggunaan disk, dan cakupan file sensitif.
 
-  **Checkpoint 30 Desember 2026 pukul 12.22 WIB**. Kuota tersisa 29%, batas berhenti 10%. Acuan 3764f40. Perbaikan Clippy Windows 4cef5fd lulus lint lintas target dan 65 tes branch serta remote. Pantau CI setelah push. Mulai FEAT-24 dari penyimpanan eksplisit di luar repo dan pengujian penolakan file sensitif.
+  **Checkpoint 30 Desember 2026 pukul 12.32 WIB**. Kuota terakhir 11%, batas berhenti 10%. Workspace 601 lulus, 9 diabaikan, 0 gagal. Dua tes tambahan lulus terpisah. CI 4 job hijau, Core Windows dan macOS berjalan, App macOS menunggu. Commit lokal 7d71fa5, origin/main 2ea1eca. Tes Ignore lulus di macOS, Clippy juga lulus untuk Core Windows. Periksa [CI 2ea1eca](https://github.com/srctool/gitok/actions/runs/52686284583) lalu push commit lokal dan pantau workflow termasuk CHECK_IGNORE. FEAT-24 belum diimplementasikan. Mulai dari uji penyimpanan di luar repo, kuota, retensi dan pengecualian `gitok-sensitive`. Jangan sertakan perubahan terpisah FEAT-26 dan debug di flows.rs.
 - [ ] `FEAT-25.01` **Workspace Snapshots**: Simpan snapshot bernama sebelum menjalankan agent atau mengubah banyak repo. Catat branch, HEAD, staging, perubahan lokal, dan pointer submodule per repo. Tampilkan pengecualian serta ukuran sebelum menyimpan.
 - [ ] `FEAT-25.02` **Compare dan Restore**: Bandingkan snapshot dengan kondisi saat ini, pilih repo yang ingin dipulihkan, dan tampilkan potensi bentrok. Uji pemulihan partial staging dan submodule bertingkat tanpa menimpa edit baru.
 - [ ] `FEAT-25.03` **Penyimpanan snapshot**: Beri pilihan untuk mengecualikan file sensitif, mengatur kuota dan masa simpan, serta menghapus snapshot lokal. Tandai snapshot yang hanya berhasil sebagian.
@@ -653,11 +653,11 @@ Pada [`git push fork`](https://git-scm.com/docs/git-push), `fork` adalah nama re
 
 #### Gitignore Assistant
 
-- [ ] `FEAT-32` **Gitignore Assistant**: Jelaskan aturan yang membuat path diabaikan. Pratinjau perubahan aturan dan file yang akan terpengaruh sebelum menyimpan.
-  - [ ] `FEAT-32.01` **Abaikan file dari daftar Changes.** Diskusikan dan sepakati alurnya sebelum memulai implementasi. Pertimbangkan aksi **Ignore** lewat klik kanan pada file. Bahas apakah aturan disimpan di `.gitignore` untuk dibagikan dengan tim atau di `.git/info/exclude` untuk penggunaan lokal, serta cara menangani file yang sudah dilacak Git.
-  - [ ] `FEAT-32.02` **Pilih cakupan aturan.** Bahas pilihan untuk satu file, satu folder, atau semua file dengan ekstensi yang sama. Tampilkan file yang terdampak. Untuk file baru yang sudah masuk staging, minta konfirmasi sebelum mengeluarkannya dari staging. Pertimbangkan **Manage Ignored Files** untuk melihat dan membatalkan aturan.
-  - [ ] `FEAT-32.03` **Ignore & Stop Tracking.** Untuk file yang sudah di-commit, usulkan penambahan aturan ke `.gitignore` dan penghentian pelacakan dengan `git rm --cached` setelah konfirmasi. Jelaskan bahwa file lokal tetap ada, commit berikutnya mencatat penghapusan file dari repo bersama, dan riwayat lama tetap menyimpan isinya. Jika versi di staging berbeda dari versi di disk dan di HEAD, hentikan aksi tanpa memaksa.
-  - [ ] `FEAT-32.04` **Verifikasi hasil.** Pastikan isi file lokal tetap utuh, `git ls-files` tidak lagi menampilkan file tersebut, dan `git check-ignore -v` menunjukkan aturan yang berlaku. Untuk file yang sebelumnya dilacak, periksa bahwa staging hanya mencatat penghapusan untuk path itu. Setelah commit, ubah lagi file di repo uji dan pastikan file tidak muncul di **Changes** atau ikut dalam **Stage All** maupun **Auto Commit**.
+- [x] `FEAT-32` **Gitignore Assistant**: Jelaskan aturan yang membuat path diabaikan. Pratinjau perubahan aturan dan file yang akan terpengaruh sebelum menyimpan. **Selesai 30 Desember 2026**. Commit `7d71fa5`. Di macOS, tujuh tes Core dan tiga pemeriksaan GUI lulus. Pemulihan aturan setelah konflik, perubahan symlink, nama khusus, HEAD kosong, dan versi staging unik ikut diuji. Pratinjau pola luas menyebut kandidat. Aturan bertingkat bisa mengubah hasil. Pengelolaan massal aturan di luar cakupan ini.
+  - [x] `FEAT-32.01` **Abaikan file dari daftar Changes.** Diskusikan dan sepakati alurnya sebelum memulai implementasi. Pertimbangkan aksi **Ignore** lewat klik kanan pada file. Bahas apakah aturan disimpan di `.gitignore` untuk dibagikan dengan tim atau di `.git/info/exclude` untuk penggunaan lokal, serta cara menangani file yang sudah dilacak Git. **Selesai 30 Desember 2026**. Keputusan pengguna berlaku untuk klik kanan **Ignore** di Changes. Pilihan tim `.gitignore` menjadi default, lokal `.git/info/exclude` opsional. Tinjau satu file, folder atau ekstensi. Konfirmasi **Unstage** atau **Ignore & Stop Tracking**, pertahankan file lokal, blokir versi staging yang berbeda dari disk dan HEAD.
+  - [x] `FEAT-32.02` **Pilih cakupan aturan.** Bahas pilihan untuk satu file, satu folder, atau semua file dengan ekstensi yang sama. Tampilkan file yang terdampak. Untuk file baru yang sudah masuk staging, minta konfirmasi sebelum mengeluarkannya dari staging. Pertimbangkan **Manage Ignored Files** untuk melihat dan membatalkan aturan.
+  - [x] `FEAT-32.03` **Ignore & Stop Tracking.** Untuk file yang sudah di-commit, usulkan penambahan aturan ke `.gitignore` dan penghentian pelacakan dengan `git rm --cached` setelah konfirmasi. Jelaskan bahwa file lokal tetap ada, commit berikutnya mencatat penghapusan file dari repo bersama, dan riwayat lama tetap menyimpan isinya. Jika versi di staging berbeda dari versi di disk dan di HEAD, hentikan aksi tanpa memaksa.
+  - [x] `FEAT-32.04` **Verifikasi hasil.** Pastikan isi file lokal tetap utuh, `git ls-files` tidak lagi menampilkan file tersebut, dan `git check-ignore -v` menunjukkan aturan yang berlaku. Untuk file yang sebelumnya dilacak, periksa bahwa staging hanya mencatat penghapusan untuk path itu. Setelah commit, ubah lagi file di repo uji dan pastikan file tidak muncul di **Changes** atau ikut dalam **Stage All** maupun **Auto Commit**.
 
 #### Repository Health
 

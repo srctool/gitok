@@ -195,3 +195,102 @@ async fn check_remote(flow: &mut Flow<'_>) -> String {
         .await;
     flow.with(|app, _, _| summary(app).unwrap())
 }
+
+pub(super) async fn sync_receipts(flow: &mut Flow<'_>, repos: &super::Repos) {
+    let child = &repos.auth;
+    let parent = &repos.root;
+    let remote = repos.beside("auth.git");
+    for accepted in [false, true] {
+        let phase = if accepted {
+            "sync-after"
+        } else {
+            "sync-before"
+        };
+        let old = head(parent);
+        let published = head(&remote);
+        save(child, "receipt.txt", phase);
+        flow.reload().await;
+        flow.select(child);
+        let view = flow.with(|app, window, cx| {
+            app.review_sync(parent, window, cx);
+            app.sync_dialog.as_ref().unwrap().upgrade().unwrap()
+        });
+        let report = |flow: &mut Flow<'_>| {
+            flow.with_window(|_, cx| {
+                view.read(cx)
+                    .report()
+                    .map(|(done, count, error)| (done, count, error.map(str::to_owned)))
+            })
+        };
+        for pass in 0..3 {
+            let start = std::time::Instant::now();
+            while report(flow).is_none() && start.elapsed() < super::PATIENCE {
+                flow.pause(super::PAUSE).await;
+            }
+            let preview = report(flow);
+            if pass == 1 {
+                flow.check("offline child blocks the entire plan",
+                    matches!(&preview, Some((0, 0, Some(message))) if message.contains("Push status unknown"))
+                        && head(parent) == old,
+                    format_args!("{preview:?}"));
+                fs::rename(remote.with_extension("offline"), &remote).unwrap();
+                flow.with_window(|_, cx| view.update(cx, |dialog, cx| dialog.read_plan(cx)));
+                continue;
+            }
+            let expected = if pass == 2 && accepted { 2 } else { 3 };
+            flow.check(
+                "review contains only the remaining steps",
+                preview == Some((0, expected, None)) && head(parent) == old,
+                format_args!("{phase} pass {pass}: {preview:?}"),
+            );
+            if pass == 0 {
+                fs::write(flow.slow.with_extension("push"), phase).unwrap();
+                flow.count_git(&["auth ", " push "]);
+            } else {
+                let listed = flow
+                    .with(|app, _, _| app.push_all_targets().iter().any(|(repo, _)| repo == child));
+                flow.check(
+                    "Push All agrees with the reviewed child receipt",
+                    listed != accepted,
+                    listed,
+                );
+            }
+            flow.with_window(|window, cx| view.update(cx, |dialog, cx| dialog.submit(window, cx)));
+            flow.idle().await;
+            let state = report(flow);
+            if pass == 0 {
+                fs::remove_file(flow.slow.with_extension("push")).unwrap();
+                flow.check(
+                    "interrupted child Push stops before the parent pointer",
+                    matches!(&state, Some((0, 3, Some(_))))
+                        && head(parent) == old
+                        && head(&remote)
+                            == if accepted {
+                                head(child)
+                            } else {
+                                published.clone()
+                            }
+                        && git(child, &["rev-parse", "origin/main"]) == published,
+                    format_args!("{state:?}"),
+                );
+                fs::rename(&remote, remote.with_extension("offline")).unwrap();
+                flow.with_window(|_, cx| view.update(cx, |dialog, cx| dialog.read_plan(cx)));
+            } else {
+                let attempts = if accepted { 1 } else { 2 };
+                flow.check(
+                    "only a missing child commit is pushed again after approval",
+                    state == Some((expected, expected, None))
+                        && flow.slow_counts() == (attempts, attempts)
+                        && head(&remote) == head(child)
+                        && git(parent, &["rev-parse", "HEAD:libs/auth"]) == head(child)
+                        && head(&repos.beside("app.git")) == head(parent),
+                    format_args!("{state:?}, counts {:?}", flow.slow_counts()),
+                );
+                flow.stop_counting();
+                flow.with_window(|window, cx| {
+                    view.update(cx, |dialog, cx| dialog.close(window, cx))
+                });
+            }
+        }
+    }
+}

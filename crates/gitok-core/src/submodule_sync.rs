@@ -87,10 +87,21 @@ pub struct SyncReview {
     ahead: u32,
     pull_tip: Option<String>,
     created: Option<OnceLock<String>>,
-    pushed: Option<OnceLock<()>>,
+    pushed: Option<OnceLock<PushProof>>,
+    retry: OnceLock<crate::PushReceipt>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PushProof {
+    Sent,
+    Checked,
 }
 
 impl SyncReview {
+    pub fn needs_fetch(&self) -> bool {
+        self.pushed.as_ref().and_then(OnceLock::get) == Some(&PushProof::Checked)
+    }
+
     pub fn remote(&self) -> &RemoteEntry {
         &self.destination.remote
     }
@@ -248,6 +259,17 @@ impl SyncStep {
         }
     }
 
+    /// Sesudah CommitPointers, hash yang dikirim berbeda dari hash pratinjau.
+    pub fn push_target(&self) -> Option<PushTarget> {
+        let Self::Push { repo, review, .. } = self else {
+            return None;
+        };
+        Some(PushTarget {
+            commit: review.tip(repo).ok()?.to_owned(),
+            ..review.before.clone()
+        })
+    }
+
     pub fn review(&self) -> &SyncReview {
         match self {
             Self::Pull { review, .. }
@@ -272,6 +294,87 @@ impl SyncPlan {
     /// Termasuk anak yang sudah dikirim tetapi belum dicatat induknya.
     pub fn repos(&self) -> &[PathBuf] {
         &self.repos
+    }
+
+    /// Hanya untuk pratinjau baru. Tracking ref lokal bisa tertinggal sesudah
+    /// server menerima Push tanpa mengirim balasan.
+    pub fn recheck_push(
+        &mut self,
+        repo: &Path,
+        saved: &crate::PushCheckpoint,
+    ) -> Result<Option<(PushTarget, crate::PushReceipt)>, GitError> {
+        use crate::PushReceipt;
+
+        let retry = self.steps.iter().position(|step| {
+            matches!(step, SyncStep::Push { repo: path, after_commit: false, target, .. }
+                if path == repo && target.commit == saved.commit())
+        });
+        let planned = retry.map(|i| &self.steps[i].review().before).or_else(|| {
+            self.steps.iter().find_map(|step| {
+                let SyncStep::CommitPointers {
+                    repo: parent,
+                    pointers,
+                    ..
+                } = step
+                else {
+                    return None;
+                };
+                pointers
+                    .iter()
+                    .find(|p| {
+                        !p.follows_commit()
+                            && p.oid == saved.commit()
+                            && parent.join(&p.path) == repo
+                    })
+                    .map(|p| &p.child.before)
+            })
+        });
+        let Some(planned) = planned else {
+            return Ok(None);
+        };
+        let uncertain = || {
+            GitError::Failed(format!(
+                "Push status unknown for {} → {}. Check the original repository, destination and connection before reviewing again.",
+                repo.display(),
+                saved.label()
+            ))
+        };
+        let Some((target, receipt)) = saved.check(repo) else {
+            return Err(uncertain());
+        };
+        if *planned != target {
+            // Konfirmasi Push once ke fork tidak berlaku untuk tujuan Sync.
+            return Ok(None);
+        }
+        match (receipt, retry) {
+            (PushReceipt::Found, Some(index)) => {
+                let pushed = self.steps[index]
+                    .review()
+                    .pushed
+                    .as_ref()
+                    .ok_or_else(uncertain)?;
+                pushed.set(PushProof::Checked).map_err(|_| changed(repo))?;
+                self.steps.remove(index);
+            }
+            (PushReceipt::Found, None) => {}
+            (PushReceipt::Missing | PushReceipt::BranchMissing, Some(index)) => {
+                self.steps[index]
+                    .review()
+                    .retry
+                    .set(receipt)
+                    .map_err(|_| changed(repo))?;
+            }
+            (PushReceipt::Missing | PushReceipt::BranchMissing, None) => {
+                // Jangan izinkan pointer tanpa langkah Push hanya karena tracking ref usang.
+                return Err(GitError::Failed(format!(
+                    "Fetch {} in {} before reviewing again. The remote does not contain the commit.",
+                    saved.label(),
+                    repo.display()
+                )));
+            }
+            (PushReceipt::Unknown, _) => return Err(uncertain()),
+        }
+        Ok(Some((target, receipt)))
     }
 
     /// Sebelum langkah pertama, periksa juga target langkah yang lebih akhir.
@@ -552,6 +655,7 @@ fn review(
         ahead,
         created: commit.then(OnceLock::new),
         pushed: push.then(OnceLock::new),
+        retry: OnceLock::new(),
     })
 }
 
@@ -618,7 +722,7 @@ fn verify_pointers(
         }
         let child = &pointer.child;
         // Saat pemeriksaan awal, anak yang punya langkah push sudah diperiksa.
-        if !ready && child.pushed.is_some() {
+        if !ready && child.pushed.is_some() && !child.needs_fetch() {
             continue;
         }
         let expected = if ready {
@@ -627,6 +731,10 @@ fn verify_pointers(
             &pointer.oid
         };
         child.verify(&path, expected)?;
+        if ready && child.needs_fetch() {
+            refresh_confirmed_child(&path, child, expected, cancel)?;
+            child.verify(&path, expected)?;
+        }
         if ready
             && child
                 .pushed
@@ -638,6 +746,44 @@ fn verify_pointers(
                 pointer.path.display()
             )));
         }
+    }
+    Ok(())
+}
+
+// Git memeriksa tracking ref anak saat Push induk dengan --recurse-submodules=check.
+// Perbarui hanya ref tujuan yang disetujui, setelah pengguna menerima pratinjau.
+fn refresh_confirmed_child(
+    path: &Path,
+    child: &SyncReview,
+    expected: &str,
+    cancel: &Cancel,
+) -> Result<(), GitError> {
+    let tracking = child.before.push_config.tracking_ref()
+        .filter(|reference| reference.starts_with("refs/remotes/"))
+        .ok_or_else(|| GitError::Failed(format!(
+            "No remote-tracking ref for {}/{}. Fetch the confirmed commit before updating its parent.",
+            child.remote().name, child.remote_branch()
+        )))?;
+    let spec = format!("refs/heads/{}:{tracking}", child.remote_branch());
+    git::write_until(
+        path,
+        [
+            "fetch",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--no-tags",
+            "--no-prune",
+            "--refmap=",
+            "--",
+            &child.remote().name,
+            &spec,
+        ],
+        Vec::new(),
+        cancel,
+        "Fetch cancelled.",
+    )?;
+    if git::includes_commit(path, tracking, expected)? != crate::PushReceipt::Found {
+        return Err(changed(path));
     }
     Ok(())
 }
@@ -729,6 +875,13 @@ pub fn run(step: &SyncStep, cancel: &Cancel) -> Result<String, GitError> {
             if result.get().is_some() {
                 return Err(changed(repo));
             }
+            if let Some(previous) = review.retry.get() {
+                // Server mungkin baru menyelesaikan Push pertama sesudah pratinjau.
+                if &crate::check_push(repo, &review.before)? != previous {
+                    return Err(changed(repo));
+                }
+                check_stop(cancel)?;
+            }
             // Satu hash dan satu ref yang ditinjau. Jangan biarkan konfigurasi
             // push matching, tag, atau rekursi menambah target yang lain.
             let refspec = format!("{oid}:refs/heads/{}", review.remote_branch());
@@ -747,7 +900,7 @@ pub fn run(step: &SyncStep, cancel: &Cancel) -> Result<String, GitError> {
                 cancel,
                 remote::PUSH_CANCELLED,
             )?;
-            result.set(()).map_err(|_| changed(repo))?;
+            result.set(PushProof::Sent).map_err(|_| changed(repo))?;
             Ok(oid.to_owned())
         }
     }

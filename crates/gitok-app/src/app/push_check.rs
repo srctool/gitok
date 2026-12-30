@@ -55,6 +55,13 @@ impl PushCheck {
         }
     }
 
+    pub(super) fn checkpoint(&self) -> Option<PushCheckpoint> {
+        match &self.source {
+            Source::Live(target) => PushCheckpoint::capture(target),
+            Source::Interrupted { saved, .. } => Some(saved.clone()),
+        }
+    }
+
     pub(super) fn matches(&self, target: &PushTarget) -> bool {
         match &self.source {
             Source::Live(original) => original == target,

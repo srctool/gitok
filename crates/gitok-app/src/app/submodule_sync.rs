@@ -9,7 +9,9 @@ use std::{
     sync::Arc,
 };
 
-use gitok_core::{GitError, RepoKind, RepoState, SyncPlan, SyncStep, Workspace};
+use gitok_core::{
+    GitError, PushReceipt, PushTarget, RepoKind, RepoState, SyncPlan, SyncStep, Workspace,
+};
 use gpui_kit::{
     AppContext as _, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
@@ -192,6 +194,30 @@ impl Gitok {
             .find_map(|path| self.refusal(path, Kind::SmartSync))
     }
 
+    fn record_sync_receipt(&mut self, repo: PathBuf, target: PushTarget, receipt: PushReceipt) {
+        if !self.project.contains(&repo) {
+            return;
+        }
+        if receipt == PushReceipt::Found {
+            self.project
+                .problems
+                .resolved(&repo, &Action::Push(target.clone()));
+            if let Some(super::notice::Kind::Operation {
+                repo: shown,
+                push: Some(check),
+                ..
+            }) = self.notice.as_ref().map(|n| &n.kind)
+                && shown == &repo
+                && check.matches(&target)
+            {
+                self.notice = None;
+            }
+            self.confirmed_pushes.insert(repo, target);
+        } else if self.confirmed_pushes.get(&repo) == Some(&target) {
+            self.confirmed_pushes.remove(&repo);
+        }
+    }
+
     pub(super) fn sync_progress(
         &mut self,
         plan: &Arc<SyncPlan>,
@@ -269,26 +295,63 @@ impl SyncDialog {
                 .collect::<Vec<_>>();
             (paths, commits)
         });
+        let owner = self.owner.clone();
         self.load = Some(cx.spawn(async move |view, cx| {
+            let Ok((mut pending, confirmed)) = owner.read_with(cx, |app, _| {
+                let mut pending = app.project.problems.pending_pushes();
+                if let Some(failure) = &app.batch_failure
+                    && let Some(saved) = failure.push.as_ref().and_then(|check| check.checkpoint())
+                {
+                    pending.entry(failure.repo.clone()).or_insert(saved);
+                }
+                (pending, app.confirmed_pushes.clone())
+            }) else {
+                return;
+            };
             let result = cx
                 .background_spawn(async move {
-                    if let Some((paths, commits)) = choices {
-                        return gitok_core::plan_workspace_sync(&paths, &commits)
-                            .map(|plan| (plan, 0));
+                    let (mut plan, skipped) = if let Some((paths, commits)) = choices {
+                        (gitok_core::plan_workspace_sync(&paths, &commits)?, 0)
+                    } else {
+                        let all = Workspace::open_many(&[root])?;
+                        let skipped = all
+                            .repos
+                            .iter()
+                            .filter(|repo| repo.state == RepoState::Uninitialized)
+                            .count();
+                        (gitok_core::plan_submodule_sync(&all)?, skipped)
+                    };
+                    // Push All bisa sudah memverifikasi target sementara tracking ref masih lama.
+                    for step in &plan.steps {
+                        if let Some(target) = step.push_target()
+                            && confirmed.get(step.repo()) == Some(&target)
+                            && let Some(saved) = gitok_core::PushCheckpoint::capture(&target)
+                        {
+                            pending.entry(step.repo().to_owned()).or_insert(saved);
+                        }
                     }
-                    // Jangan biarkan Git naik ke repo lain bila .git hilang.
-                    let all = Workspace::open_many(&[root])?;
-                    let skipped = all
-                        .repos
-                        .iter()
-                        .filter(|repo| repo.state == RepoState::Uninitialized)
-                        .count();
-                    gitok_core::plan_submodule_sync(&all).map(|plan| (plan, skipped))
+                    let mut verified = Vec::new();
+                    for (path, saved) in pending {
+                        if plan.repos().contains(&path)
+                            && let Some((target, receipt)) = plan.recheck_push(&path, &saved)?
+                        {
+                            verified.push((path, target, receipt));
+                        }
+                    }
+                    Ok::<_, GitError>((plan, skipped, verified))
                 })
                 .await;
             let _ = view.update(cx, |dialog, cx| {
                 match result {
-                    Ok((plan, skipped)) => {
+                    Ok((plan, skipped, verified)) => {
+                        if !verified.is_empty() {
+                            let _ = dialog.owner.update(cx, |app, cx| {
+                                for (repo, target, receipt) in verified {
+                                    app.record_sync_receipt(repo, target, receipt);
+                                }
+                                cx.notify();
+                            });
+                        }
                         dialog.plan = Some(Arc::new(plan));
                         dialog.skipped = skipped;
                         dialog.phase = Phase::Review;
@@ -464,6 +527,13 @@ impl SyncDialog {
                                 },
                             )),
                         );
+                    }
+                    if pointer.child().needs_fetch() {
+                        details.push(workspace_text::fetch_confirmed(
+                            pointer.path.display(),
+                            &pointer.child().remote().name,
+                            pointer.child().remote_branch(),
+                        ));
                     }
                     let target = match pointer.child().created() {
                         Some(oid) => short(oid),

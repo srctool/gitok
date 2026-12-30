@@ -452,6 +452,23 @@ fn pretend_to_be_git() -> ExitCode {
     }
     // Tahan balasan Git tepat sebelum atau sesudah Push diterima server lokal.
     if is_slow && let Ok(phase) = fs::read_to_string(slow.with_extension("push")) {
+        if phase == "sync-before" || phase == "sync-after" {
+            if phase == "sync-after" {
+                // Kirim ke alamat langsung agar tracking ref tetap tertinggal.
+                let mut send = arguments.clone();
+                let pos = send.iter().position(|v| v == "--").unwrap() + 1;
+                assert_eq!(send[pos], "origin");
+                send[pos] = slow.with_file_name("auth.git").into();
+                let status = Command::new(env::var_os(REAL_GIT).unwrap())
+                    .args(send)
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+            }
+            log(&slow, "finished");
+            eprintln!("Connection closed before push confirmation");
+            return ExitCode::FAILURE;
+        }
         if phase == "after-push" {
             assert!(command.status().unwrap().success());
         }

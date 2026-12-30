@@ -196,6 +196,10 @@ pub(crate) fn pull_step(name: &str, branch: &str) -> String {
     format!("Pull · {name} · {branch}")
 }
 
+pub(crate) fn fetch_confirmed(path: impl std::fmt::Display, remote: &str, branch: &str) -> String {
+    format!("Push confirmed in {path}. Fetch {remote}/{branch} before recording the pointer.")
+}
+
 pub(crate) fn push_target(message: &str, remote: &str, branch: &str) -> String {
     format!("{message} · Push target {remote}/{branch}")
 }

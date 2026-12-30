@@ -146,9 +146,14 @@ impl Gitok {
             .filter(|job| ws.find(&job.repo).is_some())
         {
             jobs.push(format!("{} · {}", job.action.name(), job.repo.display()));
-            if let Action::Push(target) = &job.action
-                && let Some(saved) = PushCheckpoint::capture(target)
-            {
+            let saved = match &job.action {
+                Action::Push(target) => PushCheckpoint::capture(target),
+                Action::SmartSync(plan, index) => plan.steps[*index]
+                    .push_target()
+                    .and_then(|target| PushCheckpoint::capture(&target)),
+                _ => None,
+            };
+            if let Some(saved) = saved {
                 pushes.insert(job.repo.clone(), saved);
             }
         }

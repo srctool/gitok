@@ -136,6 +136,17 @@ yang belum ada dari commit yang sudah diterima. Perubahan alamat dan server
 offline harus menghasilkan status belum pasti. Tes memeriksa jumlah Push,
 HEAD, staging, dan perbandingan dengan hasil Fetch terakhir.
 
+Untuk menguji **Review remaining steps** dan **Push All** setelah koneksi
+terputus saat Push submodule, jalankan perintah berikut.
+
+```sh
+GITOK_CHECK_SYNC_RECEIPTS=1 cargo test --locked -p gitok-app --test flows -- run
+```
+
+Tes memakai server lokal dan simulasi hilangnya balasan. Pastikan induk tetap
+utuh saat server offline, lalu periksa jumlah Push anak dan pointer yang
+diterima remote induk setelah persetujuan berikutnya.
+
 Untuk [regresi visual](../crates/gitok-app/tests/visual/README.md) di macOS,
 jalankan `GITOK_VISUAL=check cargo test --locked -p gitok-app --features visual-tests --test flows -- run`.
 Tes membandingkan 12 tampilan Gitok Dev dengan gambar referensi.

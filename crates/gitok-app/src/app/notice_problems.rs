@@ -49,6 +49,25 @@ impl Problems {
         )
     }
 
+    pub(super) fn pending_pushes(
+        &self,
+    ) -> std::collections::HashMap<PathBuf, gitok_core::PushCheckpoint> {
+        self.0
+            .iter()
+            .filter_map(|(_, notice)| {
+                let Kind::Operation {
+                    repo,
+                    push: Some(check),
+                    ..
+                } = &notice.kind
+                else {
+                    return None;
+                };
+                Some((repo.clone(), check.checkpoint()?))
+            })
+            .collect()
+    }
+
     pub(super) fn locks(&self) -> Vec<PathBuf> {
         self.0
             .iter()

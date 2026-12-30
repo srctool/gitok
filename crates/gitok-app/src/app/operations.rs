@@ -234,6 +234,28 @@ impl Gitok {
         }
         if let Action::SmartSync(plan, index) = &job.action {
             let failed = result.is_err();
+            if let Some(target) = plan.steps[*index].push_target()
+                && target.push_config.label().is_some()
+                && self.project.contains(repo)
+            {
+                let action = Action::Push(target.clone());
+                if let Err(error) = &result {
+                    self.tell(
+                        repo,
+                        notice::Kind::Operation {
+                            repo: repo.clone(),
+                            step: action.name(),
+                            review: None,
+                            expanded: false,
+                            push: Some(Box::new(super::push_check::PushCheck::new(target))),
+                        },
+                        gitok_core::redact_diagnostic(&error.to_string()),
+                    );
+                } else {
+                    self.project.problems.resolved(repo, &action);
+                    self.confirmed_pushes.insert(repo.clone(), target);
+                }
+            }
             self.sync_progress(plan, *index, result.err(), finished.then.is_some(), cx);
             if let Some(next) = finished.then {
                 let next = self.operations.enqueue(next);

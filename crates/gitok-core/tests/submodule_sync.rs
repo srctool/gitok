@@ -4,7 +4,9 @@
 mod common;
 
 use common::{Remotes, configure, git, push, real, save};
-use gitok_core::{Cancel, SyncStep, Workspace, plan_submodule_sync, run_submodule_sync};
+use gitok_core::{
+    Cancel, PushReceipt, SyncStep, Workspace, plan_submodule_sync, run_submodule_sync,
+};
 use std::path::{Path, PathBuf};
 
 /// `app` memuat submodule `libs` di `app/libs`, keduanya sudah punya remote
@@ -503,4 +505,76 @@ fn workspace_pull_rechecks_the_reviewed_upstream_before_fast_forwarding() {
         git(&author, &["rev-parse", "HEAD"])
     );
     assert!(plan_workspace_sync(paths, &[]).unwrap().is_empty());
+}
+
+#[test]
+fn interrupted_child_push_is_verified_before_reviewing_remaining_steps() {
+    for accepted in [false, true] {
+        let (remotes, app, sub) = nested();
+        save(&sub, "b.txt", "pending\n");
+        let remote = bare(&remotes, "libs");
+        let original = git(&app, &["rev-parse", "HEAD"]);
+        let plan = preview(&app);
+        let target = plan.steps[0].push_target().unwrap();
+        let saved = gitok_core::PushCheckpoint::capture(&target).unwrap();
+        if accepted {
+            // Server menerima commit tanpa memperbarui tracking ref lokal.
+            git(&sub, &["push", remote.to_str().unwrap(), "main"]);
+        }
+        assert!(run_submodule_sync(&plan.steps[1], &Cancel::default()).is_err());
+        let offline = remote.with_extension("offline");
+        std::fs::rename(&remote, &offline).unwrap();
+        let mut rest = preview(&app);
+        assert!(rest.recheck_push(&sub, &saved).is_err());
+        std::fs::rename(offline, &remote).unwrap();
+        assert_eq!(git(&app, &["rev-parse", "HEAD"]), original);
+        assert_eq!(
+            git(&sub, &["rev-parse", "origin/main"]),
+            git(&sub, &["rev-parse", "HEAD^"])
+        );
+        let mut rest = preview(&app);
+        assert_eq!(
+            rest.recheck_push(&sub, &saved).unwrap().unwrap().1,
+            if accepted {
+                PushReceipt::Found
+            } else {
+                PushReceipt::Missing
+            }
+        );
+        assert_eq!(rest.steps.len(), if accepted { 2 } else { 3 });
+        assert_eq!(git(&app, &["rev-parse", "HEAD"]), original);
+        assert_eq!(rest.steps[0].repo() == sub, !accepted);
+        run_all(&rest);
+        assert_eq!(git(&app, &["rev-parse", "HEAD:libs"]), target.commit);
+        assert_eq!(git(&remote, &["rev-parse", "main"]), target.commit);
+    }
+}
+
+#[test]
+fn late_receipt_cancels_the_reviewed_retry_and_a_lost_remote_blocks_the_pointer() {
+    let (remotes, app, sub) = nested();
+    save(&sub, "b.txt", "pending\n");
+    let original = git(&app, &["rev-parse", "HEAD"]);
+    let remote = bare(&remotes, "libs");
+    let mut plan = preview(&app);
+    let target = plan.steps[0].push_target().unwrap();
+    let saved = gitok_core::PushCheckpoint::capture(&target).unwrap();
+    assert_eq!(
+        plan.recheck_push(&sub, &saved).unwrap().unwrap().1,
+        PushReceipt::Missing
+    );
+    git(&sub, &["push", remote.to_str().unwrap(), "main"]);
+    assert!(run_submodule_sync(&plan.steps[0], &Cancel::default()).is_err());
+    assert!(run_submodule_sync(&plan.steps[1], &Cancel::default()).is_err());
+    let mut rest = preview(&app);
+    assert_eq!(
+        rest.recheck_push(&sub, &saved).unwrap(),
+        Some((target, PushReceipt::Found))
+    );
+    assert_eq!(rest.steps.len(), 2);
+    rest.verify(&Cancel::default()).unwrap();
+    std::fs::rename(&remote, remote.with_extension("offline")).unwrap();
+    assert!(run_submodule_sync(&rest.steps[0], &Cancel::default()).is_err());
+    assert_eq!(git(&app, &["rev-parse", "HEAD"]), original);
+    assert!(git(&app, &["diff", "--cached", "--name-only"]).is_empty());
 }

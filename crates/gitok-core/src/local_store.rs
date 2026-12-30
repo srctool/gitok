@@ -121,3 +121,24 @@ impl Store {
         Ok(())
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_the_store_releases_the_lock_even_if_a_child_inherits_the_descriptor() {
+        let repository = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let open = || Store::open(folder.path(), repository.path(), "test.json", 1024);
+        let store = open().unwrap();
+        let inherited = store.lock.try_clone().unwrap();
+        assert!(open().is_err());
+        drop(store);
+        let reopened = open().unwrap();
+        drop(inherited);
+        assert!(open().is_err());
+        drop(reopened);
+        assert!(open().is_ok());
+    }
+}

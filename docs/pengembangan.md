@@ -136,6 +136,18 @@ yang belum ada dari commit yang sudah diterima. Perubahan alamat dan server
 offline harus menghasilkan status belum pasti. Tes memeriksa jumlah Push,
 HEAD, staging, dan perbandingan dengan hasil Fetch terakhir.
 
+Untuk menguji penolakan Commit dan percobaan ulang, sediakan `ssh-keygen`
+di PATH lalu jalankan perintah berikut.
+
+```sh
+GITOK_CHECK_COMMIT_RECOVERY=1 cargo test --locked -p gitok-app --test flows -- run
+```
+
+Tes memakai repo, kunci SSH dan daftar penanda tangan sementara. Periksa draf
+setelah identitas kosong, kunci signing belum tersedia, lalu hook mengubah
+staging dan menolak Commit. Satu persetujuan setelah perbaikan harus memanggil
+hook satu kali dan menghasilkan satu commit dengan tanda tangan yang valid.
+
 Untuk menguji **Review remaining steps** dan **Push All** setelah koneksi
 terputus saat Push submodule, jalankan perintah berikut.
 

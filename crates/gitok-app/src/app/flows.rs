@@ -161,6 +161,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
             browse_commit(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
+        if env::var_os("GITOK_CHECK_COMMIT_RECOVERY").is_some() {
+            recovery::commit_retry(&mut flow, &repos.root).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_SYNC_RECEIPTS").is_some() {
             recovery::sync_receipts(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));

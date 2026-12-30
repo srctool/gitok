@@ -294,3 +294,110 @@ pub(super) async fn sync_receipts(flow: &mut Flow<'_>, repos: &super::Repos) {
         }
     }
 }
+
+pub(super) async fn commit_retry(flow: &mut Flow<'_>, repo: &Path) {
+    // Pengaturan dan kunci hanya untuk repo sementara, tanpa memakai agent pengguna.
+    let before = head(repo);
+    let draft = "Keep this draft until signed";
+    let config = |key: &str, value: &str| git(repo, &["config", "--local", key, value]);
+    config("user.name", "");
+    config("user.email", "signer@example.invalid");
+    fs::write(repo.join("work.txt"), "draft\n").unwrap();
+    git(repo, &["add", "work.txt"]);
+    flow.reload().await;
+    flow.write(repo, draft);
+    flow.commit().await;
+    let error = flow.error();
+    let kept = head(repo) == before
+        && flow.message(repo) == draft
+        && flow.status(repo).staged.len() == 1
+        && flow.status(repo).identity.is_none();
+    flow.check(
+        "missing identity keeps the original draft and index",
+        kept && !error.is_empty(),
+        error,
+    );
+
+    let key = repo.parent().unwrap().join("temporary-commit-key");
+    config("user.name", "Test Signer");
+    config("gpg.format", "ssh");
+    config("commit.gpgsign", "true");
+    config("user.signingkey", key.to_str().unwrap());
+    flow.reload().await;
+    flow.commit().await;
+    let error = flow.error();
+    let kept = head(repo) == before
+        && flow.message(repo) == draft
+        && flow.status(repo).staged.len() == 1
+        && flow
+            .status(repo)
+            .identity
+            .as_deref()
+            .is_some_and(|id| id.contains("Test Signer"));
+    flow.check(
+        "signing failure keeps the draft and refreshed identity",
+        kept && !error.is_empty(),
+        error,
+    );
+
+    let generated = std::process::Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+        .arg(&key)
+        .status()
+        .unwrap();
+    assert!(generated.success());
+    let allowed = key.with_extension("allowed");
+    fs::write(
+        &allowed,
+        format!(
+            "signer@example.invalid {}",
+            fs::read_to_string(key.with_extension("pub")).unwrap()
+        ),
+    )
+    .unwrap();
+    config("gpg.ssh.allowedSignersFile", allowed.to_str().unwrap());
+    super::hook(
+        repo,
+        "pre-commit",
+        "echo updated > hook.txt\ngit add hook.txt\necho staging-changed >&2\nexit 1",
+    );
+    flow.commit().await;
+    let error = flow.error();
+    let kept = head(repo) == before
+        && flow.message(repo) == draft
+        && flow
+            .status(repo)
+            .staged
+            .iter()
+            .any(|file| file.path == Path::new("hook.txt"));
+    flow.check(
+        "rejected hook refreshes staging without losing the draft",
+        kept && error.contains("staging-changed"),
+        error,
+    );
+
+    super::hook(repo, "pre-commit", "echo accepted >> .git/hook-runs");
+    flow.reload().await;
+    flow.count_git(&[" commit --quiet"]);
+    flow.commit().await;
+    let commit = head(repo);
+    let signed = gitok_core::verify_signature(repo, &commit).unwrap();
+    let once = git(repo, &["rev-parse", "HEAD^"]) == before
+        && subject(repo) == draft
+        && git(repo, &["show", "HEAD:hook.txt"]) == "updated"
+        && git(repo, &["show", "HEAD:work.txt"]) == "draft"
+        && fs::read_to_string(repo.join(".git/hook-runs"))
+            .unwrap()
+            .lines()
+            .count()
+            == 1
+        && flow.slow_counts() == (1, 1)
+        && flow.message(repo).is_empty()
+        && flow.status(repo).staged.is_empty();
+    flow.check(
+        "one approval runs the hook once and creates one verified SSH-signed commit",
+        once && signed == gitok_core::Signature::Valid,
+        format_args!("{signed:?}"),
+    );
+    flow.stop_counting();
+}

@@ -830,6 +830,7 @@ mod tests {
             parents: Vec::new(),
             author: "Test".into(),
             day: day.into(),
+            committed_at: 0,
             time: "10:00".into(),
             refs: Vec::new(),
             subject: String::new(),

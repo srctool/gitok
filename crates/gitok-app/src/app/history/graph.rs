@@ -202,6 +202,7 @@ mod tests {
             parents: parents.iter().map(|s| s.to_string()).collect(),
             author: String::new(),
             day: String::new(),
+            committed_at: 0,
             time: String::new(),
             refs: Vec::new(),
             subject: String::new(),

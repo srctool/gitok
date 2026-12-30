@@ -132,3 +132,33 @@ fn workspace_search_matches_issue_numbers_and_never_reads_a_missing_child_as_its
     std::fs::create_dir(&child).unwrap();
     assert!(workspace_commits(&child, "Fixes", 5).is_err());
 }
+
+#[test]
+fn workspace_time_is_the_committer_instant_and_filters_include_the_whole_local_day() {
+    let temp = repository(&[("a", b"one")]);
+    let path = temp.path();
+    let day = git(
+        path,
+        &["log", "-1", "--date=format-local:%Y-%m-%d", "--format=%cd"],
+    )
+    .parse::<jiff::civil::Date>()
+    .unwrap();
+    let next = day.tomorrow().unwrap();
+    let until = day.yesterday().unwrap();
+    let found =
+        gitok_core::workspace_commits(path, &format!("since:{day} until:{day}"), 10).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].committed_at,
+        git(path, &["log", "-1", "--format=%ct"])
+            .parse::<i64>()
+            .unwrap()
+    );
+    for q in [format!("since:{next}"), format!("until:{until}")] {
+        assert!(
+            gitok_core::workspace_commits(path, &q, 10)
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

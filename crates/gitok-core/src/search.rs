@@ -164,7 +164,7 @@ impl Filters {
                 "since:" | "until:" => {
                     let day = value.parse::<jiff::civil::Date>().map_err(|_| invalid())?;
                     if *key == "since:" {
-                        out.args.push(format!("--since={day} 00:00:00"))
+                        out.args.push(format!("--since-as-filter={day} 00:00:00"))
                     } else {
                         out.args.push(format!("--until={day} 23:59:59"))
                     }

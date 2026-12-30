@@ -24,3 +24,11 @@ pub(crate) fn summary(c: &gitok_core::Commit) -> String {
         c.subject
     )
 }
+
+pub(crate) const TIMELINE: &str = "Workspace commit timeline";
+pub(crate) const PERIOD: &str = "Newest commits first, up to 30 per repository. Both dates are optional and include the entire local day.";
+pub(crate) const SINCE: &str = "From YYYY-MM-DD";
+pub(crate) const UNTIL: &str = "Through YYYY-MM-DD";
+pub(crate) const RANGE_ERROR: &str =
+    "Use YYYY-MM-DD and choose an end date on or after the start date.";
+pub(crate) const APPLY: &str = "Apply filters";

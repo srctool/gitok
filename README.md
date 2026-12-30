@@ -110,6 +110,9 @@ magnifying glass in the lower left. Type an action name, select it with
   occurrences, or `-Gpattern` for added or removed lines. Each repository
   reports up to 30 matches independently. **Open** switches to the source
   repository and shows the commit or the matching file diff.
+- **Workspace commit timeline** merges the latest 30 commits per selected
+  repository using commit time. Both local date filters are inclusive.
+  **Open** shows commit details in the source repository.
 - **Submodule dependency graph** shows each nested dependency, the commit
   in its immediate parent’s index and the local HEAD. Choose **Compare**
   on a changed link to inspect that exact pair. **Preview sync** opens

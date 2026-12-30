@@ -32,6 +32,21 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
     save(a, "first", "alpha");
     save(b, "target", "needle");
     git(b, &["commit", "--amend", "-qm", "Edit target for #57"]);
+    for (path, date) in [
+        (a, "2024-04-10T10:12:00+00:00"),
+        (b, "2024-04-14T10:12:00+00:00"),
+    ] {
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(path)
+                .args(["commit", "-q", "--amend", "--no-edit"])
+                .env("GIT_COMMITTER_DATE", date)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
     flow.with(|app, w, cx| {
         let saved = app
             .chooser
@@ -85,6 +100,63 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         "workspace search opens the matching diff in its repository",
         opened,
         b.display(),
+    );
+    let panel = flow.with(|app, w, cx| app.workspace_timeline(w, cx).unwrap());
+    find(flow, &panel, "").await;
+    let order = flow.with_window(|_, cx| panel.read(cx).timeline());
+    flow.check(
+        "timeline orders commits by committer time across repositories",
+        order == [(1, 0), (0, 0)],
+        format_args!("{order:?}"),
+    );
+    flow.with_window(|w, cx| panel.update(cx, |p, cx| p.through("2024-04-12", w, cx)));
+    find(flow, &panel, "2024-04-09").await;
+    let period = flow.with_window(|_, cx| panel.read(cx).timeline());
+    flow.check(
+        "timeline includes only commits in the selected local date range",
+        period == [(0, 0)],
+        format_args!("{period:?}"),
+    );
+    flow.with_window(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.select(Some(1), false, cx);
+            p.through("", w, cx);
+        })
+    });
+    find(flow, &panel, "").await;
+    let selected = flow.with_window(|_, cx| panel.read(cx).timeline());
+    flow.check(
+        "timeline repository filter excludes the other repository",
+        selected == [(0, 0)],
+        format_args!("{selected:?}"),
+    );
+    flow.with_window(|w, cx| panel.update(cx, |p, cx| p.open(0, 0, w, cx)));
+    let oid = head(a);
+    flow.until("source commit details", |app| {
+        app.navigation.repo() == Some(a)
+            && app
+                .navigation
+                .tab()
+                .commit
+                .as_ref()
+                .is_some_and(|c| c.commit.oid == oid && c.details.is_some())
+    })
+    .await;
+    let opened = flow.with(|app, _, _| {
+        app.navigation
+            .tab()
+            .commit
+            .as_ref()
+            .unwrap()
+            .details
+            .as_ref()
+            .unwrap()
+            .is_ok()
+    });
+    flow.check(
+        "timeline opens commit details in the source repository",
+        opened,
+        oid,
     );
     flow.open_project(&repos.root).await;
 }

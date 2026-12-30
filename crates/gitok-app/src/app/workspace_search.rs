@@ -38,9 +38,22 @@ pub(super) struct Panel {
     id: Option<DialogId>,
     repos: Vec<Repo>,
     input: Entity<InputState>,
+    until: Option<Entity<InputState>>,
     query: Option<String>,
     workers: Vec<Task<()>>,
     note: Option<String>,
+}
+
+fn unique_repos<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Vec<Repo> {
+    let mut seen = HashSet::new();
+    paths
+        .filter(|path| seen.insert(*path))
+        .map(|path| Repo {
+            path: path.clone(),
+            selected: true,
+            result: None,
+        })
+        .collect()
 }
 
 impl Gitok {
@@ -49,32 +62,43 @@ impl Gitok {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<Panel>> {
+        self.history_panel(false, w, cx)
+    }
+
+    pub(super) fn workspace_timeline(
+        &self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Panel>> {
+        self.history_panel(true, w, cx)
+    }
+
+    fn history_panel(
+        &self,
+        timeline: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Panel>> {
         if w.has_active_dialog(cx) || self.operations.is_closing() {
             return None;
         }
-        let mut seen = HashSet::new();
-        let repos = self
-            .project
-            .workspace()?
-            .repos
-            .iter()
-            .filter(|r| seen.insert(&r.path))
-            .map(|r| Repo {
-                path: r.path.clone(),
-                selected: true,
-                result: None,
-            })
-            .collect();
+        let repos = unique_repos(self.project.workspace()?.repos.iter().map(|r| &r.path));
         let owner = cx.weak_entity();
-        let input = cx.new(|cx| InputState::new(w, cx).placeholder(text::QUERY));
+        let input = cx.new(|cx| {
+            InputState::new(w, cx).placeholder(if timeline { text::SINCE } else { text::QUERY })
+        });
+        let until = timeline.then(|| cx.new(|cx| InputState::new(w, cx).placeholder(text::UNTIL)));
         let panel = cx.new(|cx: &mut Context<Panel>| {
-            cx.subscribe_in(&input, w, |p, _, event, _, cx| match event {
-                InputEvent::PressEnter { .. } => p.search(cx),
-                InputEvent::Change => p.clear(cx),
-                _ => {}
-            })
-            .detach();
+            for field in std::iter::once(&input).chain(until.as_ref()) {
+                cx.subscribe_in(field, w, |p, _, event, _, cx| match event {
+                    InputEvent::PressEnter { .. } => p.search(cx),
+                    InputEvent::Change => p.clear(cx),
+                    _ => {}
+                })
+                .detach();
+            }
             Panel {
+                until,
                 owner,
                 session: self.project.session.clone(),
                 id: None,
@@ -87,17 +111,64 @@ impl Gitok {
         });
         let content = panel.clone();
         let id = w.open_dialog(cx, move |d, w, _| {
-            d.title(text::TITLE)
-                .width(w.viewport_size().width * 0.85)
-                .centered()
-                .child(content.clone())
+            d.title(if timeline {
+                text::TIMELINE
+            } else {
+                text::TITLE
+            })
+            .width(w.viewport_size().width * 0.85)
+            .centered()
+            .child(content.clone())
         });
-        panel.update(cx, |p, _| p.id = Some(id));
+        panel.update(cx, |p, cx| {
+            p.id = Some(id);
+            if timeline {
+                p.search(cx);
+            }
+        });
         Some(panel)
     }
 }
 
+fn date_range(first: &str, last: &str) -> Option<String> {
+    let mut args = vec![];
+    let mut start = None;
+    for (filter, value) in [("since", first), ("until", last)] {
+        if value.is_empty() {
+            continue;
+        }
+        let day = value.parse::<jiff::civil::Date>().ok()?;
+        if day.to_string() != value || start.is_some_and(|from| from > day) {
+            return None;
+        }
+        args.push(format!("{filter}:{day}"));
+        start = Some(day);
+    }
+    Some(args.join(" "))
+}
+
 impl Panel {
+    pub(super) fn timeline(&self) -> Vec<(usize, usize)> {
+        let mut entries = vec![];
+        for (i, r) in self.repos.iter().enumerate().filter(|(_, r)| r.selected) {
+            if let Some(Ok(found)) = &r.result {
+                for (j, c) in found.commits.iter().take(LIMIT).enumerate() {
+                    entries.push((std::cmp::Reverse(c.committed_at), i, j));
+                }
+            }
+        }
+        entries.sort_unstable();
+        entries.into_iter().map(|(_, i, j)| (i, j)).collect()
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn through(&self, value: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.until
+            .as_ref()
+            .unwrap()
+            .update(cx, |field, cx| field.set_value(value.to_owned(), w, cx));
+    }
+
     fn clear(&mut self, cx: &mut Context<Self>) {
         self.workers.clear();
         self.query = None;
@@ -119,10 +190,18 @@ impl Panel {
 
     pub(super) fn search(&mut self, cx: &mut Context<Self>) {
         self.clear(cx);
-        let query = typed(&self.input, cx);
-        if query.is_empty() {
+        let first = typed(&self.input, cx);
+        let query = if let Some(until) = &self.until {
+            let Some(range) = date_range(&first, &typed(until, cx)) else {
+                self.note = Some(text::RANGE_ERROR.into());
+                return;
+            };
+            range
+        } else if first.is_empty() {
             return;
-        }
+        } else {
+            first
+        };
         let mut groups: [Vec<_>; WORKERS] = std::array::from_fn(|_| vec![]);
         for (worker, (i, r)) in self
             .repos
@@ -197,7 +276,11 @@ impl Panel {
             app.select(path.clone(), w, cx);
             if app.navigation.repo() == Some(&path) {
                 app.show_page(Page::History, cx);
-                app.open_search_result(commit, query, cx);
+                if self.until.is_some() {
+                    app.open_details(commit, None, cx);
+                } else {
+                    app.open_search_result(commit, query, cx);
+                }
             }
         });
     }
@@ -241,7 +324,11 @@ impl Render for Panel {
         let mut body = v_flex()
             .gap_2()
             .text_sm()
-            .child(text::HELP)
+            .child(if self.until.is_some() {
+                text::PERIOD
+            } else {
+                text::HELP
+            })
             .child(
                 h_flex()
                     .gap_2()
@@ -259,11 +346,21 @@ impl Render for Panel {
                 h_flex()
                     .gap_2()
                     .child(div().flex_1().child(Input::new(&self.input)))
+                    .children(
+                        self.until
+                            .as_ref()
+                            .map(|u| div().flex_1().child(Input::new(u))),
+                    )
                     .child(
                         primary_button(
                             "search",
-                            text::SEARCH,
-                            total > 0 && !typed(&self.input, cx).is_empty(),
+                            if self.until.is_some() {
+                                text::APPLY
+                            } else {
+                                text::SEARCH
+                            },
+                            total > 0
+                                && (self.until.is_some() || !typed(&self.input, cx).is_empty()),
                             cx,
                         )
                         .on_click(cx.listener(|p, _, _, cx| p.search(cx))),
@@ -280,6 +377,45 @@ impl Render for Panel {
             .gap_2()
             .max_h(height * 0.38)
             .overflow_y_scroll();
+        if self.until.is_some() {
+            for r in &self.repos {
+                if let Some(Err(error)) = &r.result {
+                    list = list.child(format!("{} · {}", r.path.display(), error));
+                }
+            }
+            let timeline = self.timeline();
+            if timeline.is_empty() && checked == total {
+                list = list.child(text::EMPTY);
+            }
+            for (i, j) in timeline {
+                let repo = &self.repos[i];
+                let Some(Ok(found)) = &repo.result else {
+                    continue;
+                };
+                let commit = &found.commits[j];
+                list = list.child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .font_weight(gpui_kit::FontWeight::BOLD)
+                                        .truncate()
+                                        .child(repo.path.display().to_string()),
+                                )
+                                .child(div().truncate().child(text::summary(commit))),
+                        )
+                        .child(
+                            button(("entry", i * LIMIT + j), text::OPEN, true, cx)
+                                .on_click(cx.listener(move |p, _, w, cx| p.open(i, j, w, cx))),
+                        ),
+                );
+            }
+            return body.child(list);
+        }
         for (i, r) in self.repos.iter().enumerate().filter(|(_, r)| r.selected) {
             list = list.child(
                 div()
@@ -312,5 +448,33 @@ impl Render for Panel {
             }
         }
         body.child(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{date_range, unique_repos};
+    #[test]
+    fn the_same_repository_in_multiple_groups_only_appears_once() {
+        let paths = ["one/lib", "two/lib", "one/lib"].map(std::path::PathBuf::from);
+        let repos = unique_repos(paths.iter());
+        assert_eq!(repos.len(), 2);
+        assert_eq!(repos[0].path, paths[0]);
+        assert_eq!(repos[1].path, paths[1]);
+    }
+    #[test]
+    fn timeline_dates_are_optional_ordered_and_cannot_inject_other_filters() {
+        assert_eq!(date_range("", "").as_deref(), Some(""));
+        assert_eq!(
+            date_range("", "2024-02-29").as_deref(),
+            Some("until:2024-02-29")
+        );
+        for (a, b) in [
+            ("2024-02-29", "2024-02-28"),
+            ("2025-02-29", ""),
+            ("", "2024-02-29 branch:main"),
+        ] {
+            assert!(date_range(a, b).is_none());
+        }
     }
 }

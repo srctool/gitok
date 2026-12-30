@@ -21,7 +21,7 @@ pub fn reflog(repo: &Path) -> Result<Vec<ReflogEntry>, GitError> {
         "--all",
         "--max-count=150",
         "--date=format-local:%d %b %Y|%H:%M",
-        "--format=%gD%x00%gs%x00%H%x00%P%x00%an%x00%cd%x00%D%x00%s%x00",
+        "--format=%gD%x00%gs%x00%H%x00%P%x00%an%x00%ct%x7c%cd%x00%D%x00%s%x00",
         "--",
     ];
     let out = git::read(repo, history::LOG_OPTIONS.iter().chain(&args))?;

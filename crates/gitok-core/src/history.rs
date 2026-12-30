@@ -32,6 +32,8 @@ pub struct Commit {
     pub author: String,
     /// Tanggal dan jam masuknya ke branch, menurut zona waktu komputer ini.
     pub day: String,
+    /// Commit time in Unix seconds, independent of the display locale.
+    pub committed_at: i64,
     pub time: String,
     pub refs: Vec<Ref>,
     pub subject: String,
@@ -110,7 +112,7 @@ pub(crate) const LOG_OPTIONS: &[&str] = &[
     "--no-show-signature",
     "--decorate=full",
     "--date=format-local:%d %b %Y|%H:%M",
-    "--format=%H%x00%P%x00%an%x00%cd%x00%D%x00%s%x00",
+    "--format=%H%x00%P%x00%an%x00%ct%x7c%cd%x00%D%x00%s%x00",
 ];
 
 /// Commit yang dipilih `selection`, yaitu argumen untuk `git log`.
@@ -149,12 +151,19 @@ pub(crate) fn parse_commit(record: &[&str]) -> Result<Commit, GitError> {
     let [oid, parents, author, date, refs, subject, _] = record else {
         return Err(GitError::Unexpected(record.join(" ")));
     };
+    let Some((timestamp, date)) = date.split_once('|') else {
+        return Err(GitError::Unexpected(record.join(" ")));
+    };
+    let committed_at = timestamp
+        .parse()
+        .map_err(|_| GitError::Unexpected(timestamp.to_owned()))?;
     let (day, time) = date.split_once('|').unwrap_or((date, ""));
     Ok(Commit {
         oid: (*oid).to_owned(),
         parents: parents.split_whitespace().map(str::to_owned).collect(),
         author: (*author).to_owned(),
         day: day.to_owned(),
+        committed_at,
         time: time.to_owned(),
         refs: refs.split(", ").filter_map(parse_ref).collect(),
         subject: (*subject).to_owned(),

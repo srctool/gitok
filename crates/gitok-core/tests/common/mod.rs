@@ -177,6 +177,28 @@ impl Remotes {
         Self(temp)
     }
 
+    /// Simulasikan server menerima main tanpa balasan ke klien. Push melalui
+    /// URL yang sama dengan origin juga bisa memperbarui tracking ref klien.
+    pub fn accept_main(&self, name: &str, repo: &Path) {
+        let remote = self.path().join(format!("{name}.git"));
+        let tracking = git(repo, &["rev-parse", "origin/main"]);
+        git(
+            &remote,
+            &[
+                "fetch",
+                "--quiet",
+                "--no-recurse-submodules",
+                repo.to_str().unwrap(),
+                "refs/heads/main:refs/heads/main",
+            ],
+        );
+        assert_eq!(git(repo, &["rev-parse", "origin/main"]), tracking);
+        assert_eq!(
+            git(&remote, &["rev-parse", "main"]),
+            git(repo, &["rev-parse", "main"])
+        );
+    }
+
     pub fn url(&self, name: &str) -> String {
         self.0
             .path()

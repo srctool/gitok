@@ -101,7 +101,7 @@ fn a_stopped_sync_keeps_completed_steps_and_checks_only_the_original_push() {
     assert_eq!(report.overall(), Outcome::Partial);
     assert_eq!(report.completed_steps, 2);
     assert_eq!(report.receipt, Some(PushReceipt::Missing));
-    git(&repo, &["push", &store.url("team"), "main"]);
+    store.accept_main("team", &repo);
     git(&repo, &["switch", "-qc", "other"]);
     let report = context.check_push(2);
     assert_eq!(report.repo, repo);

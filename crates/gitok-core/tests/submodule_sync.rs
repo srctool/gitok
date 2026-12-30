@@ -519,7 +519,7 @@ fn interrupted_child_push_is_verified_before_reviewing_remaining_steps() {
         let saved = gitok_core::PushCheckpoint::capture(&target).unwrap();
         if accepted {
             // Server menerima commit tanpa memperbarui tracking ref lokal.
-            git(&sub, &["push", remote.to_str().unwrap(), "main"]);
+            remotes.accept_main("libs", &sub);
         }
         assert!(run_submodule_sync(&plan.steps[1], &Cancel::default()).is_err());
         let offline = remote.with_extension("offline");
@@ -563,7 +563,7 @@ fn late_receipt_cancels_the_reviewed_retry_and_a_lost_remote_blocks_the_pointer(
         plan.recheck_push(&sub, &saved).unwrap().unwrap().1,
         PushReceipt::Missing
     );
-    git(&sub, &["push", remote.to_str().unwrap(), "main"]);
+    remotes.accept_main("libs", &sub);
     assert!(run_submodule_sync(&plan.steps[0], &Cancel::default()).is_err());
     assert!(run_submodule_sync(&plan.steps[1], &Cancel::default()).is_err());
     let mut rest = preview(&app);
@@ -573,6 +573,29 @@ fn late_receipt_cancels_the_reviewed_retry_and_a_lost_remote_blocks_the_pointer(
     );
     assert_eq!(rest.steps.len(), 2);
     rest.verify(&Cancel::default()).unwrap();
+    std::fs::rename(&remote, remote.with_extension("offline")).unwrap();
+    assert!(run_submodule_sync(&rest.steps[0], &Cancel::default()).is_err());
+    assert_eq!(git(&app, &["rev-parse", "HEAD"]), original);
+    assert!(git(&app, &["diff", "--cached", "--name-only"]).is_empty());
+}
+
+#[test]
+fn a_confirmed_child_with_current_tracking_still_requires_the_remote_before_commit() {
+    let (remotes, app, sub) = nested();
+    save(&sub, "b.txt", "pending\n");
+    let original = git(&app, &["rev-parse", "HEAD"]);
+    let target = preview(&app).steps[0].push_target().unwrap();
+    let saved = gitok_core::PushCheckpoint::capture(&target).unwrap();
+    push(&sub).unwrap();
+    assert_eq!(git(&sub, &["rev-parse", "origin/main"]), target.commit);
+    let mut rest = preview(&app);
+    assert_eq!(rest.steps.len(), 2);
+    assert_eq!(
+        rest.recheck_push(&sub, &saved).unwrap(),
+        Some((target, PushReceipt::Found))
+    );
+    rest.verify(&Cancel::default()).unwrap();
+    let remote = bare(&remotes, "libs");
     std::fs::rename(&remote, remote.with_extension("offline")).unwrap();
     assert!(run_submodule_sync(&rest.steps[0], &Cancel::default()).is_err());
     assert_eq!(git(&app, &["rev-parse", "HEAD"]), original);

@@ -87,7 +87,8 @@ pub struct SyncReview {
     ahead: u32,
     pull_tip: Option<String>,
     created: Option<OnceLock<String>>,
-    pushed: Option<OnceLock<PushProof>>,
+    requires_push: bool,
+    pushed: OnceLock<PushProof>,
     retry: OnceLock<crate::PushReceipt>,
 }
 
@@ -99,7 +100,7 @@ enum PushProof {
 
 impl SyncReview {
     pub fn needs_fetch(&self) -> bool {
-        self.pushed.as_ref().and_then(OnceLock::get) == Some(&PushProof::Checked)
+        self.pushed.get() == Some(&PushProof::Checked)
     }
 
     pub fn remote(&self) -> &RemoteEntry {
@@ -171,10 +172,7 @@ impl SyncReview {
                 self.before.branch
             )));
         }
-        let sent = self
-            .pushed
-            .as_ref()
-            .is_some_and(|result| result.get().is_some());
+        let sent = self.requires_push && self.pushed.get().is_some();
         let created = u32::from(self.created().is_some());
         if now.oid.as_deref() != Some(expected)
             || now.push_config != self.before.push_config
@@ -309,7 +307,7 @@ impl SyncPlan {
             matches!(step, SyncStep::Push { repo: path, after_commit: false, target, .. }
                 if path == repo && target.commit == saved.commit())
         });
-        let planned = retry.map(|i| &self.steps[i].review().before).or_else(|| {
+        let planned = retry.map(|i| self.steps[i].review()).or_else(|| {
             self.steps.iter().find_map(|step| {
                 let SyncStep::CommitPointers {
                     repo: parent,
@@ -326,7 +324,7 @@ impl SyncPlan {
                             && p.oid == saved.commit()
                             && parent.join(&p.path) == repo
                     })
-                    .map(|p| &p.child.before)
+                    .map(|p| p.child.as_ref())
             })
         });
         let Some(planned) = planned else {
@@ -342,21 +340,22 @@ impl SyncPlan {
         let Some((target, receipt)) = saved.check(repo) else {
             return Err(uncertain());
         };
-        if *planned != target {
+        if planned.before != target {
             // Konfirmasi Push once ke fork tidak berlaku untuk tujuan Sync.
             return Ok(None);
         }
         match (receipt, retry) {
-            (PushReceipt::Found, Some(index)) => {
-                let pushed = self.steps[index]
-                    .review()
+            (PushReceipt::Found, index) => {
+                // Tracking ref mungkin sudah ikut maju walau balasan Push hilang.
+                // Tetap periksa remote anak sebelum commit pointer induk.
+                planned
                     .pushed
-                    .as_ref()
-                    .ok_or_else(uncertain)?;
-                pushed.set(PushProof::Checked).map_err(|_| changed(repo))?;
-                self.steps.remove(index);
+                    .set(PushProof::Checked)
+                    .map_err(|_| changed(repo))?;
+                if let Some(index) = index {
+                    self.steps.remove(index);
+                }
             }
-            (PushReceipt::Found, None) => {}
             (PushReceipt::Missing | PushReceipt::BranchMissing, Some(index)) => {
                 self.steps[index]
                     .review()
@@ -654,7 +653,8 @@ fn review(
         outgoing,
         ahead,
         created: commit.then(OnceLock::new),
-        pushed: push.then(OnceLock::new),
+        requires_push: push,
+        pushed: OnceLock::new(),
         retry: OnceLock::new(),
     })
 }
@@ -722,7 +722,7 @@ fn verify_pointers(
         }
         let child = &pointer.child;
         // Saat pemeriksaan awal, anak yang punya langkah push sudah diperiksa.
-        if !ready && child.pushed.is_some() && !child.needs_fetch() {
+        if !ready && child.requires_push && !child.needs_fetch() {
             continue;
         }
         let expected = if ready {
@@ -735,12 +735,7 @@ fn verify_pointers(
             refresh_confirmed_child(&path, child, expected, cancel)?;
             child.verify(&path, expected)?;
         }
-        if ready
-            && child
-                .pushed
-                .as_ref()
-                .is_some_and(|result| result.get().is_none())
-        {
+        if ready && child.requires_push && child.pushed.get().is_none() {
             return Err(GitError::Failed(format!(
                 "Push {} before updating its parent.",
                 pointer.path.display()
@@ -871,8 +866,8 @@ pub fn run(step: &SyncStep, cancel: &Cancel) -> Result<String, GitError> {
         SyncStep::Push { .. } => {
             let oid = review.tip(repo)?;
             review.verify(repo, oid)?;
-            let result = review.pushed.as_ref().ok_or_else(|| changed(repo))?;
-            if result.get().is_some() {
+            let result = &review.pushed;
+            if !review.requires_push || result.get().is_some() {
                 return Err(changed(repo));
             }
             if let Some(previous) = review.retry.get() {

@@ -75,6 +75,7 @@ mod targets;
 mod updates;
 mod watching;
 mod workspace_pulls;
+mod workspace_release;
 mod workspace_search;
 mod workspaces;
 mod worktrees;
@@ -140,6 +141,7 @@ pub(crate) struct Gitok {
     operations: Operations,
     git_check: git_check::GitCheck,
     activity: activity::Activity,
+    releases: workspace_release::Book,
     /// Berjalan selama ada tindakan yang belum selesai.
     clock: Option<Task<()>>,
     /// Dialog tentang tindakan yang masih berjalan, saat pengguna mau keluar.
@@ -356,6 +358,7 @@ impl Gitok {
             operations: Operations::default(),
             git_check: Default::default(),
             activity: activity::Activity::default(),
+            releases: Default::default(),
             clock: None,
             closing_dialog: None,
             notice: None,

@@ -249,6 +249,9 @@ impl Gitok {
             .as_ref()
             .is_none_or(|session| std::sync::Arc::ptr_eq(session, &self.project.session));
         let repo = &job.repo;
+        if self.releases.record(job, &result) {
+            cx.notify();
+        }
         if let Action::WorkspaceBranch(_, receipt) = &job.action {
             let _ = receipt.set(result.as_ref().map(|_| ()).map_err(ToString::to_string));
             cx.notify();

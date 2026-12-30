@@ -785,7 +785,11 @@ pub(crate) fn remote_head(
         "-c",
         "credential.interactive=false",
         "ls-remote",
-        "--heads",
+        if reference.starts_with("refs/tags/") {
+            "--refs"
+        } else {
+            "--heads"
+        },
         "--",
         &name,
         reference,

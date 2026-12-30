@@ -432,6 +432,14 @@ same tag again, choose **Review push** for one remote and check its address.
 **Publish tag** can trigger remote workflows, including automatic releases.
 Gitok does not publish the draft or force an existing tag to move.
 
+Open **Workspace release manager** from the command palette to prepare tags
+for each repository’s HEAD and copy individual changelogs. Leave a version
+blank to skip that repository. Gitok compares committed submodule pointers
+with the index and nested checkouts. Create each local tag separately, then
+review again to publish. Results stay in this window. After confirmation,
+Gitok checks the remote and skips sending a tag it already has at the same
+object.
+
 ### Checking out an older commit
 
 Open a commit and click its short hash to copy the full hash. To copy a

@@ -61,6 +61,7 @@ pub struct Release {
     object: Option<String>,
     notes: String,
     destinations: Vec<RemoteEntry>,
+    pointers: Option<usize>,
 }
 impl Release {
     pub fn review(repo: &Path, oid: &str, name: &str, previous: &str) -> Result<Self, GitError> {
@@ -119,7 +120,22 @@ impl Release {
             object,
             notes,
             destinations,
+            pointers: None,
         })
+    }
+    /// A workspace release pins each repository to its checked-out HEAD.
+    /// Compare committed gitlinks with both staging and local checkouts.
+    pub fn workspace(repo: &Path, name: &str, previous: &str) -> Result<Self, GitError> {
+        let oid = peel(repo, "HEAD")?;
+        let mut plan = Self::review(repo, &oid, name, previous)?;
+        plan.pointers = Some(check_tree(repo, &oid, 0)?);
+        Ok(plan)
+    }
+    pub fn pointer_count(&self) -> Option<usize> {
+        self.pointers
+    }
+    pub fn destination(&self, index: usize) -> Option<&RemoteEntry> {
+        self.destinations.get(index)
     }
     pub fn name(&self) -> &str {
         &self.name
@@ -132,6 +148,9 @@ impl Release {
     }
     pub fn notes(&self) -> &str {
         &self.notes
+    }
+    pub fn tag_object(&self) -> Option<&str> {
+        self.object.as_deref()
     }
     pub fn exists(&self) -> bool {
         self.object.is_some()
@@ -151,6 +170,9 @@ impl Release {
         {
             return Err(changed());
         }
+        if self.pointers.is_some() {
+            check_tree(repo, &self.commit.oid, 0)?;
+        }
         if commit_by_oid(repo, &self.commit.oid)?.oid != self.commit.oid {
             return Err(changed());
         }
@@ -167,20 +189,46 @@ impl Release {
         self.verify(repo)?;
         let object = self.object.as_ref().ok_or_else(changed)?;
         let remote = self.destinations.get(index).ok_or_else(changed)?;
-        if !remotes(repo)?.contains(remote)
-            || remote.name.starts_with('-')
-            || remote.name.contains(['\r', '\n'])
-        {
-            return Err(changed());
+        let verify_destination = || -> Result<(), GitError> {
+            if !remotes(repo)?.contains(remote)
+                || remote.name.starts_with('-')
+                || remote.name.contains(['\r', '\n'])
+            {
+                return Err(changed());
+            }
+            let raw = git::read(
+                repo,
+                ["remote", "get-url", "--push", "--all", "--", &remote.name],
+            )?;
+            let expected = remote.push.as_ref().unwrap_or(&remote.fetch);
+            if expected.contains(['\r', '\n'])
+                || raw.strip_suffix(b"\n") != Some(expected.as_bytes())
+            {
+                return Err(failure(
+                    "Choose a remote with a single verified push address.",
+                ));
+            }
+            Ok(())
+        };
+        verify_destination()?;
+        // A previous push may have completed before a disconnect or restart.
+        // Check the push endpoint only after the explicit publish request.
+        if cancel.is_requested() {
+            return Err(GitError::Cancelled("Tag publication cancelled."));
         }
-        let raw = git::read(
-            repo,
-            ["remote", "get-url", "--push", "--all", "--", &remote.name],
-        )?;
-        let expected = remote.push.as_ref().unwrap_or(&remote.fetch);
-        if expected.contains(['\r', '\n']) || raw.strip_suffix(b"\n") != Some(expected.as_bytes()) {
+        let reference = format!("refs/tags/{}", self.name);
+        let advertised = git::remote_head(repo, &remote.name, remote.push.as_deref(), &reference)?
+            .ok_or_else(|| {
+                failure("Could not verify the remote tag. Check the destination and access, then review again.")
+            })?;
+        self.verify(repo)?;
+        verify_destination()?;
+        if !advertised.is_empty() {
+            if advertised == format!("{object}\t{reference}\n").as_bytes() {
+                return Ok(());
+            }
             return Err(failure(
-                "Choose a remote with a single verified push address.",
+                "The remote tag already exists with another target. Nothing was pushed.",
             ));
         }
         // No force, mirror, automatic annotated tags, or submodule pushes.
@@ -203,4 +251,60 @@ impl Release {
             "Tag push stopped. Check the remote before retrying.",
         )
     }
+}
+
+fn check_tree(repo: &Path, expected: &str, depth: usize) -> Result<usize, GitError> {
+    if depth > 32 || crate::repository_root(repo)? != repo || peel(repo, "HEAD")? != expected {
+        return Err(failure(
+            "HEAD changed or does not match the parent tag target. Review the workspace again.",
+        ));
+    }
+    let tree = git::read(repo, ["ls-tree", "-rz", "--full-tree", expected])?;
+    let index = git::read(repo, ["ls-files", "--stage", "-z"])?;
+    let recorded = links(&tree, true)?;
+    if recorded != links(&index, false)? {
+        return Err(failure(
+            "Staged submodule pointers differ from HEAD. Commit or unstage the pointers before release.",
+        ));
+    }
+    let mut count = recorded.len();
+    for (relative, oid) in recorded {
+        let path = repo.join(&relative);
+        if !path.join(".git").exists() || path.is_symlink() {
+            return Err(GitError::Failed(format!(
+                "Submodule {} is unavailable.",
+                relative.display()
+            )));
+        }
+        count += check_tree(&path, &oid, depth + 1)
+            .map_err(|e| GitError::Failed(format!("{} · {e}", relative.display())))?;
+    }
+    Ok(count)
+}
+
+fn links(raw: &[u8], tree: bool) -> Result<Vec<(PathBuf, String)>, GitError> {
+    let mut result = vec![];
+    for record in raw.split(|b| *b == 0).filter(|s| s.starts_with(b"160000 ")) {
+        let tab = record
+            .iter()
+            .position(|b| *b == b'\t')
+            .ok_or_else(changed)?;
+        let mut fields = record[..tab].split(|b| *b == b' ');
+        let oid = if tree { fields.nth(2) } else { fields.nth(1) };
+        if !tree && fields.next() != Some(b"0".as_slice()) {
+            return Err(failure("Resolve submodule conflicts before release."));
+        }
+        let oid = std::str::from_utf8(oid.ok_or_else(changed)?).map_err(|_| changed())?;
+        crate::file_history::check_oid(oid)?;
+        let path = crate::paths::path_from_bytes(&record[tab + 1..]);
+        if path.as_os_str().is_empty()
+            || path
+                .components()
+                .any(|p| !matches!(p, std::path::Component::Normal(_)))
+        {
+            return Err(changed());
+        }
+        result.push((path, oid.to_owned()));
+    }
+    Ok(result)
 }

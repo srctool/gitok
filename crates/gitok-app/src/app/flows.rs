@@ -66,6 +66,7 @@ mod snapshots;
 #[cfg(feature = "visual-tests")]
 mod visual;
 mod workspace_pulls;
+mod workspace_release;
 mod workspace_search;
 
 /// Berisi lama jeda dan potongan perintah git yang harus diperlambat.
@@ -280,6 +281,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_RELEASE").is_some() {
             release::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_WORKSPACE_RELEASE").is_some() {
+            workspace_release::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_IGNORE").is_some() {

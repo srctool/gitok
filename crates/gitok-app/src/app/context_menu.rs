@@ -224,7 +224,17 @@ impl Target {
                     move |app, _, cx| app.open_file(origin.clone(), target.clone(), cx),
                 ));
                 if let Source::Area(area) = source {
-                    if !change.is_submodule && *area != Area::Conflicts {
+                    // Keep Stage/Unstage immediately after Open Diff for keyboard users.
+                    let (area, target) = (*area, change.clone());
+                    let label = match area {
+                        Area::Staged => crate::i18n::navigation::UNSTAGE,
+                        Area::Unstaged => crate::i18n::navigation::STAGE,
+                        Area::Conflicts => crate::i18n::navigation::MARK_AS_RESOLVED,
+                    };
+                    menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
+                        app.toggle_staging_for_file(area, &target, window, cx);
+                    }));
+                    if !change.is_submodule && area != Area::Conflicts {
                         let path = change.path.clone();
                         menu = menu.item(item(
                             &owner,
@@ -235,15 +245,6 @@ impl Target {
                             },
                         ));
                     }
-                    let (area, target) = (*area, change.clone());
-                    let label = match area {
-                        Area::Staged => crate::i18n::navigation::UNSTAGE,
-                        Area::Unstaged => crate::i18n::navigation::STAGE,
-                        Area::Conflicts => crate::i18n::navigation::MARK_AS_RESOLVED,
-                    };
-                    menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
-                        app.toggle_staging_for_file(area, &target, window, cx);
-                    }));
                     if area != Area::Conflicts
                         && !change.is_submodule
                         && change.original.is_none()

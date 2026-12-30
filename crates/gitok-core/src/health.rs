@@ -193,13 +193,7 @@ impl OperationContext {
                 ))];
             }
         };
-        let mut issues = Vec::new();
-        if let Some(ongoing) = status.ongoing {
-            issues.push(Issue::Ongoing(ongoing));
-        }
-        if !status.conflicts.is_empty() {
-            issues.push(Issue::Conflicts(status.conflicts.len()));
-        }
+        let mut issues = status.active_issues().collect::<Vec<_>>();
         if status.lock.is_some() || !crate::index_is_unlocked(&self.repo) {
             issues.push(Issue::IndexLocked);
         }
@@ -220,5 +214,16 @@ impl OperationContext {
             });
         }
         issues
+    }
+}
+
+impl RepoStatus {
+    /// Urutan yang sama untuk diagnosis dan tampilan. Gunakan status yang
+    /// sudah dibaca agar menggambar jendela tidak menjalankan perintah Git.
+    pub fn active_issues(&self) -> impl Iterator<Item = Issue> {
+        self.ongoing
+            .map(Issue::Ongoing)
+            .into_iter()
+            .chain((!self.conflicts.is_empty()).then_some(Issue::Conflicts(self.conflicts.len())))
     }
 }

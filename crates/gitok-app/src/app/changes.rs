@@ -293,7 +293,12 @@ impl Gitok {
             components::message(id, icon, text, cx.theme().warning, cx)
         };
         use gitok_core::Ongoing;
-        let replay = match status.ongoing {
+        let mut issues = status.active_issues();
+        let ongoing = match issues.next() {
+            Some(gitok_core::health::Issue::Ongoing(op)) => Some(op),
+            _ => None,
+        };
+        let replay = match ongoing {
             Some(Ongoing::CherryPick { .. }) => Some(replay_text::CHERRY_PICK),
             Some(Ongoing::Revert { .. }) => Some(replay_text::REVERT),
             Some(Ongoing::Rebase) => Some(replay_text::REBASE),
@@ -302,13 +307,16 @@ impl Gitok {
         let unfinished = if let Some(name) = replay {
             Some(replay_text::unfinished(name))
         } else {
-            match status.ongoing {
+            match ongoing {
                 Some(ongoing) => Some(ongoing.next_step(!status.conflicts.is_empty())),
                 // Rebase juga melepaskan HEAD, tetapi hanya untuk sementara.
                 None => status.branch.is_detached().then(|| DETACHED.to_owned()),
             }
         };
-        let reported = matches!(self.notice.as_ref().map(|n| &n.kind),
+        // Tanda konflik lama tidak boleh menyembunyikan langkah selanjutnya
+        // setelah pengguna menyelesaikan konflik di luar aplikasi.
+        let reported = !status.conflicts.is_empty()
+            && matches!(self.notice.as_ref().map(|n| &n.kind),
             Some(super::notice::Kind::Conflicts(path)) if path == &repo.path);
         let guidance = if reported {
             None

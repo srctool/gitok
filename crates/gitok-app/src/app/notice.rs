@@ -144,6 +144,9 @@ impl Gitok {
         if let Some(reason) = explanation {
             line.push('\n');
             line.push_str(reason);
+        } else if let Some(gitok_core::health::Issue::Ongoing(op)) = status.active_issues().next() {
+            line.push('\n');
+            line.push_str(&op.next_step(true));
         }
         let repo = path.to_owned();
         let label = if first.is_submodule {

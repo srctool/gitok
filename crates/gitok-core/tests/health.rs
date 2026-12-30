@@ -76,7 +76,17 @@ fn command_phase_and_active_merge_take_priority_over_untrusted_error_text() {
             },
         ]
     );
-    assert_eq!(status(&repo).ongoing, Some(Ongoing::Merge));
+    assert_eq!(
+        status(&repo).active_issues().collect::<Vec<_>>(),
+        report.issues[..2]
+    );
+    git(&repo, &["add", "a.txt"]);
+    let refreshed = status(&repo);
+    assert_eq!(refreshed.ongoing, Some(Ongoing::Merge));
+    assert_eq!(
+        refreshed.active_issues().collect::<Vec<_>>(),
+        [Issue::Ongoing(Ongoing::Merge)]
+    );
 }
 
 #[test]

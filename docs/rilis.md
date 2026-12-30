@@ -1,6 +1,9 @@
 # Prosedur rilis
 
-Tag rilis baru mewajibkan Developer ID dan notarization untuk macOS.
+Paket macOS standar memerlukan Developer ID dan notarization. Jika kelima
+secret Apple kosong, workflow hanya membuat paket macOS dengan akhiran
+`-ad-hoc.zip` dan `-ad-hoc.dmg`. Gitok tidak memilihnya untuk update
+otomatis. Gatekeeper dapat menolak aplikasi dari unduhan tersebut.
 Build Dev dan verifikasi paket di `main` memakai tanda tangan ad hoc.
 Konfigurasi tag perlu diuji dengan kredensial Apple dan Mac bersih sebelum
 menyatakan paket siap didistribusikan.
@@ -17,7 +20,7 @@ paket dari commit terbaru di main dengan versi yang ada di repo. Periksa
 langkah Package pada ketiga OS di GitHub Actions. Jalur main melewati
 penerapan versi tag, unggahan artefak, publikasi dan sinkronisasi versi.
 Untuk mengulang satu OS di main, tambahkan `-f platform=linux`,
-`-f platform=windows` atau `-f platform=macos`. Tag selalu membangun semua OS.
+`-f platform=windows` atau `-f platform=macos`. Pada tag, hanya OS dengan paket yang belum lengkap yang dibangun.
 Pengemasan memerlukan Python 3, Cargo dan Git untuk memeriksa
 [inventaris lisensi](licenses/README.md).
 
@@ -51,10 +54,10 @@ yang sama. Metode ini tidak memerlukan API key App Store Connect.
    berlabel `Gitok` di [akun Apple](https://account.apple.com/) untuk
    `APPLE_ID_PASSWORD`. Jangan gunakan password utama akun Apple.
 
-Untuk tag yang masih membutuhkan paket, `Prepare` memeriksa ketersediaan
-kelima secret sebelum build di ketiga OS. Langkah ini hanya menerima
-status tiap secret. Nilainya baru diberikan ke langkah signing macOS
-setelah build universal selesai.
+Pada tag, `Prepare` memilih jalur penandatanganan dari status kelima
+secret. Nilainya baru diberikan ke langkah signing macOS setelah build
+universal selesai. Jika hanya sebagian secret terisi, job macOS harus
+gagal. Workflow tetap menerbitkan paket Windows dan Linux yang lulus.
 [Skrip penandatanganan](../scripts/sign-macos.py) memilih tepat satu
 Developer ID Application sesuai tim di keychain sementara. `notarytool`
 memvalidasi akun dan menyimpan profil `gitok-notary` di keychain yang sama
@@ -67,7 +70,8 @@ dikirim dan diberi tiket. Keychain sementara dihapus saat langkah berakhir.
 Langkah berikutnya membuat ZIP akhir, memeriksa DMG, mengekstrak ZIP
 dan memasang DMG baca saja. Tanda tangan, tiket dan penilaian Gatekeeper
 harus lulus untuk DMG dan kedua salinan aplikasi. Kegagalan menghentikan
-alur sebelum publikasi. Jangan mengganti paket gagal dengan paket ad hoc.
+publikasi macOS. Workflow tidak mengulang build yang gagal dengan tanda
+tangan ad hoc.
 
 Jalankan `python3 -m unittest discover -s scripts -p 'test_sign_macos.py'`
 untuk memeriksa urutan, penolakan dan pembersihan tanpa menghubungi Apple.
@@ -132,7 +136,8 @@ pada SHA HEAD, kecocokan dengan main GitHub, ketersediaan nama tag
 lokal dan remote, serta keberhasilan CI push pada SHA tersebut.
 Perubahan lokal yang belum masuk commit tidak ikut diperiksa.
 Skrip juga memeriksa keberadaan lima nama secret repo dan memberi
-peringatan jika izin PR bot dinonaktifkan. Nilai secret, validitas
+peringatan jika konfigurasi Apple tidak lengkap, paket macOS hanya
+tersedia dalam mode ad hoc, atau izin PR bot dinonaktifkan. Nilai secret, validitas
 sertifikat dan hasil notarization baru diuji oleh job penandatanganan.
 
 Jika CI gagal atau masih berjalan, tunggu hasilnya atau perbaiki
@@ -152,8 +157,11 @@ Jangan memindahkan tag lama.
    Periksa tujuan tag dengan `git rev-parse v0.2.4^{commit}` sebelum
    menjalankan `git push origin refs/tags/v0.2.4`.
 3. Workflow menyamakan versi di `Cargo.toml` dan `Cargo.lock` pada salinan
-   build macOS, Windows, dan Linux. Setelah sepuluh paket siap, workflow
-   menerbitkan rilis. Jika gagal, jalankan ulang dari halaman Actions.
+   build macOS, Windows, dan Linux. Setelah job build selesai, **Publish**
+   memeriksa ulang SHA tag dan mengunggah aset tiap OS yang berhasil.
+   Bila satu OS gagal, paket OS lain tetap tersedia. Run dapat berstatus
+   gagal meskipun beberapa paket sudah terbit. Jika tidak ada build yang
+   berhasil, workflow tidak membuat rilis kosong.
    Penanda berbasis tag pada instalasi manual bisa muncul sebelum paket
    tersedia. Update langsung menunggu aset rilis yang cocok beserta digest.
 4. Tinjau PR sinkronisasi versi ke `main`. Jika GitHub secara eksplisit
@@ -357,8 +365,12 @@ akan tahu bahwa paketnya berbeda.
 - **Belum sempat diunduh orang.** Hapus rilis dan tag-nya di GitHub. Penanda update
   hilang saat Gitok mengecek lagi, paling lambat sehari kemudian atau setelah
   aplikasi dibuka ulang.
-- **Rilis terbit tanpa paket, dan tag-nya sudah benar.** Jalankan ulang workflow
-  rilis. Ia mengunggah kesepuluh paket ke rilis yang sama.
+- **Aset belum lengkap pada tag yang benar.** Jalankan ulang **Release**
+  pada tag tersebut. **Re-run all jobs** membaca ulang daftar aset dan
+  membangun hanya OS yang belum lengkap. **Publish** mengisi nama yang
+  belum ada tanpa menimpa aset lama. Aset kosong atau berstatus selain
+  `uploaded` memerlukan pemeriksaan manual. Untuk workflow versi lama,
+  ikuti petunjuk tag lama di bagian penandatanganan.
 - **Sudah beredar.** Tulis peringatan di halaman rilisnya, perbaiki, lalu terbitkan
   versi berikutnya, misalnya `v0.2.1` setelah `v0.2.0`.
 - **Perbaikannya lama.** Kembalikan kode ke versi yang baik terakhir, lalu

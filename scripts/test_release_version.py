@@ -85,8 +85,9 @@ class Preflight(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Incomplete"):
             self.run_check()
         result["total_count"] -= 1
-        with self.assertRaisesRegex(SystemExit, "Missing repository"):
-            self.run_check()
+        self.assertIn("blocks macOS only", self.run_check())
+        result.update(total_count=0, secrets=[])
+        self.assertIn("labeled ad hoc", self.run_check())
 
     def test_sync_is_idempotent_and_preserves_other_dependencies_and_crlf(self):
         new = release.updated("v0.2.4", MANIFEST, LOCK)

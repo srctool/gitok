@@ -8,6 +8,24 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ## Belum dirilis
 
+## [0.2.4] - 2026-12-30
+
+### Ditambahkan
+
+- Tinjau perubahan sintaks dengan Difftastic dan bandingkan usulan
+  Mergiraf dengan draf penyelesaian konflik sebelum menyimpan.
+- Periksa workflow dengan actionlint, ukuran repo dengan git-sizer, dan
+  siapkan draf catatan rilis dengan git-cliff. Aktifkan tiap alat per repo.
+- Telusuri regresi dengan bisect, bandingkan rangkaian commit, dan ekspor
+  patch, arsip ZIP, atau Git bundle.
+
+### Diperbaiki
+
+- Paket yang berhasil dibuat tetap tersedia jika platform lain gagal.
+  Pengulangan rilis hanya menambahkan berkas yang kurang. Paket macOS
+  tanpa Developer ID diberi tanda `ad-hoc` dan dikecualikan dari update otomatis.
+- Perbaikan instalasi dan rollback paket Linux serta akses alat Git di Flatpak.
+
 ## [0.2.3] - 2026-12-30
 
 ### Ditambahkan

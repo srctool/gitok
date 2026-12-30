@@ -8,9 +8,9 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 distribution=false
 case "$#:${1:-}" in
-    0:)
-        if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
-            echo "A release tag requires --distribution." >&2
+    0:|1:--ad-hoc)
+        if [ "${GITHUB_REF_TYPE:-}" = tag ] && [ "${1:-}" != --ad-hoc ]; then
+            echo "A release tag requires --distribution or explicitly labeled --ad-hoc packaging." >&2
             exit 1
         fi
         ./build-app.sh --production "$stage"
@@ -21,7 +21,7 @@ case "$#:${1:-}" in
         app="$2/Gitok.app"
         test -s "$2/Gitok.dmg"
         ;;
-    *) echo "Usage: $0 [--distribution SIGNED_FOLDER]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--distribution SIGNED_FOLDER | --ad-hoc]" >&2; exit 2 ;;
 esac
 
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Platform to verify on main (tags always build all platforms)
+        description: Platform to verify on main (tags build missing packages)
         type: choice
         default: all
         options: [all, linux, windows, macos]
@@ -44,7 +44,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      needed: ${{ steps.release.outputs.needed }}
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      ad_hoc: ${{ steps.signing.outputs.ad_hoc }}
       version: ${{ steps.release.outputs.version }}
       sha: ${{ steps.release.outputs.sha }}
     steps:
@@ -61,7 +64,6 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = branch ]; then
             echo "Package verification only. No release or version update."
             echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-            echo "needed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           tag="$GITHUB_REF_NAME"
@@ -77,47 +79,10 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-          expected="
-          Gitok-$version-macos-universal.zip
-          Gitok-$version-macos-universal.dmg
-          Gitok-$version-windows-x64.zip
-          Gitok-$version-windows-x64-portable.zip
-          Gitok-$version-windows-x64-setup.exe
-          Gitok-$version-linux-x86_64.tar.gz
-          Gitok-$version-linux-x86_64.AppImage
-          Gitok-$version-linux-amd64.deb
-          Gitok-$version-linux-x86_64.rpm
-          Gitok-$version-linux-x86_64.flatpak
-          "
-          assets=""
-          if gh release view "v$version" --json assets --jq '.assets[].name' > assets.txt 2>/dev/null; then
-            assets=$(cat assets.txt)
-          fi
-          present=0
-          missing=0
-          for name in $expected; do
-            if printf '%s\n' "$assets" | grep -Fxq "$name"; then
-              present=$((present + 1))
-            else
-              missing=$((missing + 1))
-            fi
-          done
-
-          if [ "$missing" -eq 0 ]; then
-            echo "v$version already has every package; skip packaging."
-            echo "needed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$present" -ne 0 ]; then
-            echo "v$version already has a package. Do not replace published release contents." >&2
-            exit 1
-          fi
-
-          echo "v$version still needs its release packages."
-          echo "needed=true" >> "$GITHUB_OUTPUT"
-      - name: Check macOS signing configuration before building packages
-        if: github.ref_type == 'tag' && steps.release.outputs.needed == 'true'
-        # Pass only presence flags. Only the macOS signing step receives the values.
+      - name: Select macOS distribution mode
+        id: signing
+        if: github.ref_type == 'tag'
+        # Never fall back from a failed or partially configured signing operation.
         env:
           HAS_SIGNING_DEV_ID_CERTIFICATE: ${{ secrets.DEV_ID_CERTIFICATE != '' }}
           HAS_SIGNING_DEV_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEV_ID_CERTIFICATE_PASSWORD != '' }}
@@ -125,23 +90,28 @@ jobs:
           HAS_SIGNING_APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD != '' }}
           HAS_SIGNING_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
         run: |
-          missing=()
+          ad_hoc=true
           for flag in "${!HAS_SIGNING_@}"; do
-            if [[ "${!flag}" != true ]]; then
-              missing+=("${flag#HAS_SIGNING_}")
-            fi
+            if [[ "${!flag}" == true ]]; then ad_hoc=false; fi
           done
-          if (( ${#missing[@]} )); then
-            echo "::error::Missing signing secrets: ${missing[*]}. See docs/rilis.md and configure Actions secrets at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/settings/secrets/actions before rerunning."
-            exit 1
+          echo "ad_hoc=$ad_hoc" >> "$GITHUB_OUTPUT"
+          if [[ $ad_hoc == true ]]; then
+            echo "::warning::macOS ad hoc packages only. No Developer ID or Apple notarization."
           fi
+      - name: Find missing release assets
+        id: plan
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AD_HOC: ${{ steps.signing.outputs.ad_hoc }}
+        run: python3 scripts/release_assets.py plan
 
   macos:
     name: macOS
     needs: prepare
     if: >-
-      needs.prepare.outputs.needed == 'true' &&
-      (github.ref_type == 'tag' || inputs.platform == 'all' || inputs.platform == 'macos')
+      needs.prepare.outputs.macos == 'true' ||
+      (github.ref == 'refs/heads/main' && (inputs.platform == 'all' || inputs.platform == 'macos'))
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -160,13 +130,16 @@ jobs:
       - name: Package for local verification
         if: github.ref_type != 'tag'
         run: ./scripts/package-macos.sh
+      - name: Package explicitly labeled macOS ad hoc build
+        if: github.ref_type == 'tag' && needs.prepare.outputs.ad_hoc == 'true'
+        run: ./scripts/package-macos.sh --ad-hoc
       - name: Build universal application before loading signing credentials
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && needs.prepare.outputs.ad_hoc == 'false'
         run: |
           mkdir "$RUNNER_TEMP/gitok-release"
           TARGETS="aarch64-apple-darwin x86_64-apple-darwin" ./build-app.sh --prepare-release "$RUNNER_TEMP/gitok-release"
       - name: Sign and notarize the application and disk image
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && needs.prepare.outputs.ad_hoc == 'false'
         env:
           DEV_ID_CERTIFICATE: ${{ secrets.DEV_ID_CERTIFICATE }}
           DEV_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEV_ID_CERTIFICATE_PASSWORD }}
@@ -175,7 +148,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: python3 scripts/sign-macos.py "$RUNNER_TEMP/gitok-release"
       - name: Verify final signed distribution with Gatekeeper
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && needs.prepare.outputs.ad_hoc == 'false'
         run: ./scripts/package-macos.sh --distribution "$RUNNER_TEMP/gitok-release"
       - name: Verify in-app update packages and recovery
         run: |
@@ -198,13 +171,22 @@ jobs:
       - name: Test manual update and rollback
         if: github.ref == 'refs/heads/main' && inputs.rollback
         run: bash scripts/ci-rollback.sh
+      - name: Keep ad hoc files separate from signed updates
+        if: github.ref_type == 'tag' && needs.prepare.outputs.ad_hoc == 'true'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          for ext in zip dmg; do
+            base="dist/Gitok-$VERSION-macos-universal"
+            mv "$base.$ext" "$base-ad-hoc.$ext"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref_type == 'tag'
         with:
           name: release-macos
           path: |
-            dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal.zip
-            dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal.dmg
+            dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal${{ needs.prepare.outputs.ad_hoc == 'true' && '-ad-hoc' || '' }}.zip
+            dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal${{ needs.prepare.outputs.ad_hoc == 'true' && '-ad-hoc' || '' }}.dmg
           if-no-files-found: error
           retention-days: 3
 
@@ -212,8 +194,8 @@ jobs:
     name: Windows
     needs: prepare
     if: >-
-      needs.prepare.outputs.needed == 'true' &&
-      (github.ref_type == 'tag' || inputs.platform == 'all' || inputs.platform == 'windows')
+      needs.prepare.outputs.windows == 'true' ||
+      (github.ref == 'refs/heads/main' && (inputs.platform == 'all' || inputs.platform == 'windows'))
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -274,8 +256,8 @@ jobs:
     name: Linux
     needs: prepare
     if: >-
-      needs.prepare.outputs.needed == 'true' &&
-      (github.ref_type == 'tag' || inputs.platform == 'all' || inputs.platform == 'linux')
+      needs.prepare.outputs.linux == 'true' ||
+      (github.ref == 'refs/heads/main' && (inputs.platform == 'all' || inputs.platform == 'linux'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -342,52 +324,57 @@ jobs:
       contents: write
     name: Publish
     needs: [prepare, macos, windows, linux]
-    if: github.ref_type == 'tag' && needs.prepare.outputs.needed == 'true'
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && needs.prepare.result == 'success' &&
+      (needs.windows.result == 'success' || needs.linux.result == 'success' ||
+       needs.macos.result == 'success')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: source
         with:
-          pattern: release-*
-          path: dist
-          merge-multiple: true
-      - name: Publish the GitHub release packages
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.sha }}
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: windows
+        if: "!cancelled() && steps.source.outcome == 'success' && needs.windows.result == 'success'"
+        with:
+          name: release-windows
+          path: dist/windows
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: linux
+        if: "!cancelled() && steps.source.outcome == 'success' && needs.linux.result == 'success'"
+        with:
+          name: release-linux
+          path: dist/linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: macos
+        if: "!cancelled() && steps.source.outcome == 'success' && needs.macos.result == 'success'"
+        with:
+          name: release-macos
+          path: dist/macos
+      - name: Publish verified platforms without replacing existing assets
+        if: "!cancelled() && steps.source.outcome == 'success'"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.prepare.outputs.version }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.prepare.outputs.sha }}
-        run: |
-          files=(
-            "dist/Gitok-$VERSION-macos-universal.zip"
-            "dist/Gitok-$VERSION-macos-universal.dmg"
-            "dist/Gitok-$VERSION-windows-x64.zip"
-            "dist/Gitok-$VERSION-windows-x64-portable.zip"
-            "dist/Gitok-$VERSION-windows-x64-setup.exe"
-            "dist/Gitok-$VERSION-linux-x86_64.tar.gz"
-            "dist/Gitok-$VERSION-linux-x86_64.AppImage"
-            "dist/Gitok-$VERSION-linux-amd64.deb"
-            "dist/Gitok-$VERSION-linux-x86_64.rpm"
-            "dist/Gitok-$VERSION-linux-x86_64.flatpak"
-          )
-          for file in "${files[@]}"; do
-            test -f "$file"
-          done
-          actual=$(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha)
-          test "$actual" = "$SHA"
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" "${files[@]}"
-          else
-            gh release create "v$VERSION" "${files[@]}" \
-              --title "v$VERSION" --verify-tag
-          fi
+          AD_HOC: ${{ needs.prepare.outputs.ad_hoc }}
+          WINDOWS: ${{ steps.windows.outcome }}
+          LINUX: ${{ steps.linux.outcome }}
+          MACOS: ${{ steps.macos.outcome }}
+        run: python3 scripts/release_assets.py publish
 
   sync-version:
     name: Propose version update on main
     needs: [prepare, publish]
     if: >-
       github.ref_type == 'tag' && !cancelled() && needs.prepare.result == 'success' &&
-      (needs.publish.result == 'success' || needs.prepare.outputs.needed == 'false')
+      (needs.publish.result == 'success' ||
+       (needs.prepare.outputs.windows == 'false' && needs.prepare.outputs.linux == 'false' &&
+        needs.prepare.outputs.macos == 'false'))
     permissions:
       contents: write
       pull-requests: write

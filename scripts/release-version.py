@@ -82,8 +82,11 @@ def check(tag):
         errors.append("Incomplete repository secret list. Verify signing configuration manually.")
     else:
         missing = SIGNING.difference(item["name"] for item in result["secrets"])
-        if missing:
-            errors.append("Missing repository signing secrets: " + ", ".join(sorted(missing)))
+        if missing == SIGNING:
+            print("Warning: macOS packages will be labeled ad hoc without Developer ID or notarization.")
+        elif missing:
+            print("Warning: incomplete macOS signing configuration blocks macOS only. Missing " +
+                  ", ".join(sorted(missing)))
         else:
             print("All five macOS signing secret names exist. Values were not tested.")
     if not api("actions/permissions/workflow")["can_approve_pull_request_reviews"]:

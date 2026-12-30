@@ -4,6 +4,7 @@
 mod activity;
 mod agent_worktree;
 mod all_changes;
+mod archive;
 mod auto_commit;
 mod bisect;
 mod branches;

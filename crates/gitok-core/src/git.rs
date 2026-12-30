@@ -662,6 +662,30 @@ where
     finish(run(command, &input, None)?)
 }
 
+/// Stream a binary export to a private temporary file. Never pass the payload
+/// through console capture or expose a partial file at the chosen destination.
+pub(crate) fn export<I, S>(
+    repo: &Path,
+    args: I,
+    destination: &Path,
+) -> Result<tempfile::NamedTempFile, GitError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let dir = destination.parent().unwrap_or(Path::new("."));
+    let error = |e: std::io::Error| GitError::Failed(e.to_string());
+    let tmp = tempfile::NamedTempFile::new_in(dir).map_err(error)?;
+    let mut command = reader(repo);
+    command
+        .args(args)
+        .stdout(tmp.as_file().try_clone().map_err(error)?);
+    let result = environment::hearing_signals(|| command.output()).map_err(unavailable)?;
+    finish(result)?;
+    tmp.as_file().sync_all().map_err(error)?;
+    Ok(tmp)
+}
+
 fn finish(output: Output) -> Result<Vec<u8>, GitError> {
     if output.status.success() {
         return Ok(output.stdout);

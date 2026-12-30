@@ -48,6 +48,7 @@ use crate::{
     settings::{AUTO_FETCH, Appearance, FontSize, Panel, Pull, Scheme, Settings},
 };
 
+mod archive;
 mod bisect;
 mod branch_sets;
 mod combobox;
@@ -288,6 +289,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_RANGE_DIFF").is_some() {
             range_diff::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_ARCHIVE").is_some() {
+            archive::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_BISECT").is_some() {

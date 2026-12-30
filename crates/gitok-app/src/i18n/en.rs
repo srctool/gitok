@@ -3,6 +3,7 @@ use jiff::Timestamp;
 
 pub(crate) mod activity;
 pub(crate) mod agents;
+pub(crate) mod archive;
 pub(crate) mod bisect;
 pub(crate) mod changes;
 pub(crate) mod cleanup;

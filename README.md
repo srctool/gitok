@@ -453,6 +453,14 @@ review again to publish. Results stay in this window. After confirmation,
 Gitok checks the remote and skips sending a tag it already has at the same
 object.
 
+### Exporting a ZIP
+
+Open a commit in **History** and choose **Export ZIP**. To change revisions,
+choose **Commit or tag**, enter the tag or commit, then **Review ZIP**.
+Check the full commit hash and excluded submodules before **Save ZIP**.
+Choose a new filename. Gitok streams the archive from that commit, respects
+Git’s export attributes and leaves any existing destination untouched.
+
 ### Finding the first bad commit
 
 In **History**, open the commit where you know the problem occurs and choose

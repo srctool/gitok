@@ -1,0 +1,9 @@
+pub const TITLE: &str = "Export ZIP";
+pub const REVISION: &str = "Commit or tag";
+pub const REVIEW: &str = "Review ZIP";
+pub const SAVE: &str = "Save ZIP…";
+pub const SAVED: &str = "ZIP saved.";
+pub const HELP: &str = "Only committed files from this revision are included. Git honors export-ignore rules. Local edits and submodule contents stay out of the ZIP.";
+pub const EXCLUDED: &str = "Excluded submodule contents";
+pub const NONE: &str = "This commit has no submodules.";
+pub const CHANGED: &str = "The selected repository changed. Reopen Export ZIP.";

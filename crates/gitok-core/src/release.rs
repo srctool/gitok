@@ -282,7 +282,7 @@ fn check_tree(repo: &Path, expected: &str, depth: usize) -> Result<usize, GitErr
     Ok(count)
 }
 
-fn links(raw: &[u8], tree: bool) -> Result<Vec<(PathBuf, String)>, GitError> {
+pub(crate) fn links(raw: &[u8], tree: bool) -> Result<Vec<(PathBuf, String)>, GitError> {
     let mut result = vec![];
     for record in raw.split(|b| *b == 0).filter(|s| s.starts_with(b"160000 ")) {
         let tab = record

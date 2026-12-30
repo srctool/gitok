@@ -104,19 +104,52 @@ pub fn repository_root(folder: &Path) -> Result<PathBuf, GitError> {
     ))
 }
 
+#[cfg(not(windows))]
+use same_file::Handle as DirectoryId;
+
+// Di Windows, handle terbuka ke .git menghalangi penggantian nama folder
+// induknya. Simpan identitas yang sama dengan same-file, lalu tutup handle.
+#[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+struct DirectoryId {
+    volume: u64,
+    index: u64,
+}
+
+#[cfg(windows)]
+impl DirectoryId {
+    fn from_path(path: impl AsRef<Path>) -> std::io::Result<Self> {
+        let handle = winapi_util::Handle::from_path_any(path)?;
+        let info = winapi_util::file::information(&handle)?;
+        Ok(Self {
+            volume: info.volume_serial_number(),
+            index: info.file_index(),
+        })
+    }
+}
+
+#[cfg(windows)]
+impl std::hash::Hash for DirectoryId {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        // Pertahankan format hash Option<Key> milik same-file untuk
+        // checkpoint Push yang sudah tersimpan sebelum pembaruan.
+        Some((self.volume, self.index)).hash(state);
+    }
+}
+
 /// Simpan identitas kedua direktori selama aksi menunggu. Path yang sama
 /// bisa menunjuk ke repo baru atau ke gitdir worktree lain.
 #[derive(Debug, Hash, PartialEq, Eq)]
 pub struct WorktreeGuard {
-    root: same_file::Handle,
-    git_dir: same_file::Handle,
+    root: DirectoryId,
+    git_dir: DirectoryId,
 }
 
 impl WorktreeGuard {
     pub fn capture(repo: &Path) -> Option<Self> {
         Some(Self {
-            root: same_file::Handle::from_path(repo).ok()?,
-            git_dir: same_file::Handle::from_path(git::directory(repo)).ok()?,
+            root: DirectoryId::from_path(repo).ok()?,
+            git_dir: DirectoryId::from_path(git::directory(repo)).ok()?,
         })
     }
 
@@ -135,7 +168,7 @@ impl WorktreeGuard {
             return Ok(false);
         }
         let root = repository_root(repo)?;
-        Ok(same_file::Handle::from_path(root).is_ok_and(|actual| actual == self.root))
+        Ok(DirectoryId::from_path(root).is_ok_and(|actual| actual == self.root))
     }
 }
 

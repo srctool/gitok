@@ -158,3 +158,25 @@ fn a_failed_command_cannot_claim_a_push_based_on_stderr_or_a_replaced_remote() {
     assert_eq!(report.receipt, Some(PushReceipt::Unknown));
     assert_eq!(report.outcome, Outcome::Unknown);
 }
+
+#[cfg(windows)]
+#[test]
+fn worktree_identity_preserves_saved_push_checkpoints_without_holding_folders_open() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let store = Remotes::new(&["team"]);
+    let (_, repo) = store.pair("team");
+    let guard = gitok_core::WorktreeGuard::capture(&repo).unwrap();
+    let mut legacy = DefaultHasher::new();
+    for dir in [repo.clone(), repo.join(".git")] {
+        same_file::Handle::from_path(dir).unwrap().hash(&mut legacy);
+    }
+    let mut current = DefaultHasher::new();
+    guard.hash(&mut current);
+    assert_eq!(current.finish(), legacy.finish());
+
+    let moved = store.path().join("moved");
+    std::fs::rename(&repo, &moved).unwrap();
+    assert!(guard.matches(&moved));
+    assert!(!guard.matches(&repo));
+}

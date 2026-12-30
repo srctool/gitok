@@ -500,6 +500,11 @@ fn review_fork(repo: &Path, target: &PushTarget, cancel: &Cancel) -> Option<Stri
 
 /// Ganti dua penolakan yang paling sering dengan langkah berikutnya.
 fn explain(repo: &Path, target: &PushTarget, error: GitError, cancel: &Cancel) -> GitError {
+    // Jangan timpa penolakan akses dengan dugaan masalah riwayat atau
+    // melakukan Fetch lain saat server menolak operasi.
+    if error.access_problem().is_some() {
+        return error;
+    }
     let submodules = unpushed_submodules(repo);
     if !submodules.is_empty() {
         return GitError::Failed(format!(

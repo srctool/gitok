@@ -419,8 +419,15 @@ fn a_refusal_by_the_server_keeps_its_reason() {
         "echo 'This branch is protected'\nexit 1",
     );
     save(&first, "b.txt", "b\n");
-    let error = push(&first).unwrap_err().to_string();
+    let failure = push(&first).unwrap_err();
+    assert_eq!(
+        failure.access_problem(),
+        Some(gitok_core::health::AccessProblem::BranchRule)
+    );
+    let error = failure.to_string();
     assert!(error.contains("This branch is protected"), "{error}");
+    assert!(error.contains("pull request"), "{error}");
+    assert!(!error.contains("before pulling"), "{error}");
     assert_eq!(distance(&first), (1, 0));
 }
 

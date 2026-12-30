@@ -1,5 +1,7 @@
 //! Diagnosis operasi yang terhenti. Simpan konteks sebelum menulis, lalu
 //! periksa worktree yang sama. Pemeriksaan lokal tidak menghubungi server.
+mod access;
+pub use access::AccessProblem;
 use std::path::{Path, PathBuf};
 
 use crate::{
@@ -63,6 +65,7 @@ pub struct Diagnosis {
     pub completed_steps: usize,
     pub files: Option<FileProgress>,
     pub issues: Vec<Issue>,
+    pub access: Option<AccessProblem>,
     pub detail: Option<String>,
 }
 
@@ -146,6 +149,7 @@ impl OperationContext {
             completed_steps,
             files,
             issues: self.issues(),
+            access: error.and_then(GitError::access_problem),
             detail: error.map(|e| redact_diagnostic(&e.to_string())),
         }
     }

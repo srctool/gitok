@@ -259,3 +259,74 @@ if "%~4"=="--literal-pathspecs" if "%~5"=="{op}" (
         );
     }
 }
+
+#[test]
+fn remote_access_diagnostics_are_specific_and_redact_secrets() {
+    use gitok_core::health::AccessProblem::*;
+    let _guard = PROGRAM.lock().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let repo = common::repository(&[("a.txt", b"base")]);
+    let context = gitok_core::health::OperationContext::capture(
+        repo.path(),
+        &common::status(repo.path()).branch,
+        None,
+    );
+    for (i, (stderr, expected)) in [
+        (
+            "fatal: unable to access origin: Could not resolve host: offline.invalid",
+            Some(Connection),
+        ),
+        ("remote: Token has expired", Some(ExpiredCredential)),
+        (
+            "fatal: Authentication failed for origin",
+            Some(Authentication),
+        ),
+        (
+            "git@example.org: Permission denied (publickey).",
+            Some(SshKey),
+        ),
+        ("Host key verification failed.", Some(HostKey)),
+        (
+            "remote: Write access to repository not granted.",
+            Some(WriteDenied),
+        ),
+        (
+            "remote: GH013: Repository rule violations found",
+            Some(BranchRule),
+        ),
+        (
+            "fatal: unable to access origin: The requested URL returned error: 403",
+            None,
+        ),
+        ("remote: custom validation declined", None),
+        ("local protected branch rule", None),
+        ("remote: review the protected branch documentation", None),
+        ("fatal: local file: Permission denied", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let secret = "https://name:dummy_secret@example.invalid/project";
+        let fake = script(
+            tools.path(),
+            &format!("remote-{i}"),
+            &format!("#!/bin/sh\necho '{stderr}' >&2\necho '{secret}' >&2\nexit 1\n"),
+            &format!("@echo off\necho {stderr} 1>&2\necho {secret} 1>&2\nexit /b 1\n"),
+        );
+        gitok_core::set_git_program(Some(fake));
+        let result = common::fetch(repo.path());
+        gitok_core::set_git_program(None);
+        let error = result.unwrap_err();
+        let report = context.diagnose(gitok_core::health::CommandResult::Failed(&error), 0);
+        assert_eq!(report.access, expected, "{stderr}");
+        assert_eq!(report.outcome, gitok_core::health::Outcome::Unknown);
+        assert!(!format!("{report:?} {error:?}").contains("dummy_secret"));
+        let detail = report.detail.unwrap();
+        assert!(detail.contains(stderr), "{detail}");
+        if let Some(problem) = expected {
+            assert!(detail.starts_with(problem.advice()), "{detail}");
+        } else {
+            assert!(detail.starts_with(stderr), "{detail}");
+        }
+    }
+}

@@ -500,7 +500,11 @@ fn questions_from_gpg_and_ssh_are_refused() {
     );
     git(dir, &["remote", "add", "origin", "ssh://test/app.git"]);
     let output = computer.in_terminal("fetch");
-    assert!(output.contains("is not known yet"), "{output}");
+    assert!(
+        output.contains("Verify the SSH host fingerprint"),
+        "{output}"
+    );
+    assert!(!output.contains("is not known yet"), "{output}");
 }
 
 #[test]

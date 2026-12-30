@@ -70,6 +70,16 @@ impl fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
+impl GitError {
+    /// Pesan ini hanya petunjuk pemulihan, bukan bukti hasil Push.
+    pub fn access_problem(&self) -> Option<crate::health::AccessProblem> {
+        match self {
+            Self::Failed(message) => crate::health::AccessProblem::detect(message),
+            _ => None,
+        }
+    }
+}
+
 static PROGRAM: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
 
 /// Program git untuk semua perintah. `None` berarti `git` yang pertama di PATH.
@@ -265,18 +275,8 @@ fn advice(message: &str) -> Option<&'static str> {
         Some(
             "Git cannot read the index. Back up the repository, including the index and working files, before repairing it. Gitok did not rebuild the index.",
         )
-    } else if has(&["terminal prompts disabled", "Authentication failed for"]) {
-        Some(
-            "Gitok cannot ask for a password. Set up a Git credential helper or sign in once from \
-             a terminal, then retry.",
-        )
-    } else if has(&["Host key verification failed"]) {
-        Some("This server is not known yet. Connect to it once from a terminal, then retry.")
-    } else if has(&["Permission denied (publickey"]) {
-        Some(
-            "The server did not accept an SSH key. If yours has a passphrase, add it with ssh-add \
-             first, then retry.",
-        )
+    } else if let Some(problem) = crate::health::AccessProblem::detect(message) {
+        Some(problem.advice())
     } else if has(&[
         "gpg failed to sign",
         "Enter passphrase for",

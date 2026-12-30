@@ -197,6 +197,13 @@ fn main() -> ExitCode {
     let git = find_git();
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
+    // Keep the agent PATH filter below. Expose only the LFS executable in its own scenario.
+    if env::var_os("GITOK_CHECK_LFS").is_some()
+        && let Some(lfs) = gitok_core::find_program("git-lfs")
+    {
+        let name = format!("git-lfs{}", env::consts::EXE_SUFFIX);
+        fs::copy(lfs, bin.join(name)).unwrap();
+    }
     if env::var_os("GITOK_CHECK_WORKFLOWS").is_some() {
         fs::copy(
             &program,

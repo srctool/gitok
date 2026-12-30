@@ -53,6 +53,7 @@ enum Choice {
     Patch,
     RangeDiff,
     Bundle,
+    Lfs,
     WorkspaceRelease,
     Profiles,
     WorkspacePulls,
@@ -266,6 +267,13 @@ impl Gitok {
                 Choice::RangeDiff,
             ));
             entries.push(Entry::new(crate::i18n::bundle::TITLE, Choice::Bundle));
+            if self.navigation.repo().is_some_and(|repo| {
+                self.settings
+                    .tool(repo, gitok_core::git_tools::LFS)
+                    .is_some()
+            }) {
+                entries.push(Entry::new(crate::i18n::lfs::TITLE, Choice::Lfs));
+            }
             entries.push(Entry::new(crate::i18n::profiles::TITLE, Choice::Profiles));
             entries.push(Entry::new(
                 crate::i18n::workspace_pulls::TITLE,
@@ -460,6 +468,9 @@ impl Palette {
                 }
                 Choice::Bundle => {
                     app.bundle(window, owner);
+                }
+                Choice::Lfs => {
+                    app.lfs(window, owner);
                 }
                 Choice::WorkspaceRelease => {
                     app.workspace_release(window, owner);

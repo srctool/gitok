@@ -41,6 +41,7 @@ mod history;
 mod hosting;
 mod identity;
 mod ignore;
+mod lfs;
 mod listing;
 mod local_history;
 mod merge_preview;

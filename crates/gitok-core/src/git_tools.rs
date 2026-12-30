@@ -19,7 +19,7 @@ pub const KNOWN: &[&str] = &[
     "mergiraf",
 ];
 pub const ACTIONLINT: &str = "actionlint";
-pub const MANUAL: &str = "https://github.com/rhysd/actionlint/blob/main/docs/install.md";
+const MANUAL: &str = "https://github.com/rhysd/actionlint/blob/main/docs/install.md";
 
 #[derive(Deserialize)]
 struct Recommendations {
@@ -123,25 +123,54 @@ pub(crate) fn run(
     Ok(ran.output)
 }
 
-pub fn check_actionlint(repo: &Path) -> Result<Option<Installed>, String> {
-    let Some(path) = available(ACTIONLINT, repo) else {
-        return Ok(None);
-    };
-    let result = run(&path, &["-version"], &[], 8)?;
-    let version = String::from_utf8_lossy(&result.stdout)
-        .lines()
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if !result.status.success()
-        || version.is_empty()
-        || version.len() > 160
-        || version.chars().any(char::is_control)
-    {
-        return Err("Could not identify actionlint. Check the installed executable.".into());
+pub const LFS: &str = "git-lfs";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Actionlint,
+    Lfs,
+}
+
+impl Tool {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Actionlint => ACTIONLINT,
+            Self::Lfs => LFS,
+        }
     }
-    Ok(Some(Installed { path, version }))
+    pub fn manual(self) -> &'static str {
+        match self {
+            Self::Actionlint => MANUAL,
+            Self::Lfs => "https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md",
+        }
+    }
+    pub fn check(self, repo: &Path) -> Result<Option<Installed>, String> {
+        let Some(path) = available(self.name(), repo) else {
+            return Ok(None);
+        };
+        let flag = match self {
+            Self::Actionlint => "-version",
+            Self::Lfs => "version",
+        };
+        let result = run(&path, &[flag], &[], 8)?;
+        let version = String::from_utf8_lossy(&result.stdout)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !result.status.success()
+            || version.is_empty()
+            || version.len() > 160
+            || version.chars().any(char::is_control)
+        {
+            return Err(format!(
+                "Could not identify {}. Check the installed executable.",
+                self.name()
+            ));
+        }
+        Ok(Some(Installed { path, version }))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -163,21 +192,42 @@ const INSTALL: &[&str] = &[
     "github.com/rhysd/actionlint/cmd/actionlint@latest",
 ];
 
-pub fn installer() -> String {
-    INSTALL.join(" ")
-}
+#[cfg(windows)]
+const LFS_INSTALL: &[&str] = &[
+    "winget",
+    "install",
+    "--id",
+    "GitHub.GitLFS",
+    "--exact",
+    "--source",
+    "winget",
+];
+#[cfg(not(windows))]
+const LFS_INSTALL: &[&str] = &["brew", "install", "git-lfs"];
 
-pub fn install_actionlint(repo: &Path) -> Result<Option<Installed>, String> {
-    let path = available(INSTALL[0], repo).ok_or_else(|| {
-        format!(
-            "{} is unavailable. Follow the manual installation guide.",
-            INSTALL[0]
-        )
-    })?;
-    if !run(&path, &INSTALL[1..], &[], 300)?.status.success() {
-        return Err(
-            "Installation failed. Follow the manual installation guide and check again.".into(),
-        );
+impl Tool {
+    fn command(self) -> &'static [&'static str] {
+        match self {
+            Self::Actionlint => INSTALL,
+            Self::Lfs => LFS_INSTALL,
+        }
     }
-    check_actionlint(repo)
+    pub fn installer(self) -> String {
+        self.command().join(" ")
+    }
+    pub fn install(self, repo: &Path) -> Result<Option<Installed>, String> {
+        let args = self.command();
+        let path = available(args[0], repo).ok_or_else(|| {
+            format!(
+                "{} is unavailable. Follow the manual installation guide.",
+                args[0]
+            )
+        })?;
+        if !run(&path, &args[1..], &[], 300)?.status.success() {
+            return Err(
+                "Installation failed. Follow the manual installation guide and check again.".into(),
+            );
+        }
+        self.check(repo)
+    }
 }

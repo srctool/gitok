@@ -59,6 +59,7 @@ mod end_to_end;
 #[cfg(feature = "frame-metrics")]
 mod frames;
 mod ignore;
+mod lfs;
 mod load;
 mod local_history;
 mod patch;
@@ -303,6 +304,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_WORKFLOWS").is_some() {
             workflows::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_LFS").is_some() {
+            lfs::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_BISECT").is_some() {

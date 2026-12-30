@@ -842,6 +842,28 @@ the team's repository.
 
 <a name="push-ke-fork-atau-branch-lain"></a>
 
+### Managing Git LFS
+
+In **Settings → Git Tools → Manage tools**, select **git-lfs** to check
+its version, installation path and project recommendation. If needed, use
+**Install** after reviewing the proposed package command or follow the
+[Git LFS installation guide](https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md).
+Then choose **Enable for this repository**. Each submodule has its own choice.
+
+Open **Manage Git LFS** from the palette to see tracking patterns, file
+sizes, cache availability and checkout status. Git LFS may record its local
+repository format version. Gitok isolates hooks for these commands and does
+not configure filters or run `git lfs install`. Keep the usual LFS setup for
+normal Git uploads.
+
+- **Review tracking** previews a pattern such as `*.psd`. **Track pattern**
+  updates `.gitattributes`. Review and stage the change separately.
+- **Review fetch** shows the remote, LFS endpoints and commit. **Fetch objects**
+  downloads into the LFS cache without replacing pointer files.
+
+Disabling this integration leaves existing tracking rules, filters, hooks
+and local objects in place.
+
 ### Checking outgoing workflows locally
 
 In **Settings → Git Tools → Manage tools**, choose **Check actionlint**.

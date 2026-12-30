@@ -1,9 +1,9 @@
 use super::Gitok;
 use crate::{
-    components::{button, primary_button},
+    components::{button, choice_with_id, primary_button},
     i18n::{controls, git_tools as text},
 };
-use gitok_core::git_tools::{self, ACTIONLINT, Installed};
+use gitok_core::git_tools::{self, Installed, Tool};
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
@@ -15,6 +15,7 @@ pub(super) struct Tools {
     owner: WeakEntity<Gitok>,
     session: Arc<()>,
     repo: PathBuf,
+    tool: Tool,
     team: Option<Result<Vec<String>, String>>,
     checked: Option<Result<Option<Installed>, String>>,
     task: Option<Task<()>>,
@@ -36,6 +37,7 @@ impl Gitok {
         let owner = cx.weak_entity();
         let panel = cx.new(|_| Tools {
             repo,
+            tool: Tool::Actionlint,
             session,
             owner,
             team: None,
@@ -74,6 +76,7 @@ impl Tools {
         }
         self.confirm = false;
         self.problem = None;
+        let tool = self.tool;
         let repo = self.repo.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
             let (team, checked) = cx
@@ -81,9 +84,9 @@ impl Tools {
                     let team = git_tools::recommendations(&repo);
                     let checked = probe.then(|| {
                         if install {
-                            git_tools::install_actionlint(&repo)
+                            tool.install(&repo)
                         } else {
-                            git_tools::check_actionlint(&repo)
+                            tool.check(&repo)
                         }
                     });
                     (team, checked)
@@ -107,6 +110,12 @@ impl Tools {
         self.confirm = value;
         cx.notify();
     }
+    pub(super) fn select(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        if self.task.is_none() && self.tool != tool {
+            self.tool = tool;
+            self.refresh(true, false, cx);
+        }
+    }
     fn installed(&self) -> Option<&Installed> {
         self.checked.as_ref()?.as_ref().ok()?.as_ref()
     }
@@ -126,7 +135,7 @@ impl Tools {
             None
         };
         self.problem = owner.update(cx, |app, cx| {
-            let result = app.settings.set_tool(&self.repo, ACTIONLINT, path);
+            let result = app.settings.set_tool(&self.repo, self.tool.name(), path);
             cx.notify();
             result.err()
         });
@@ -143,7 +152,7 @@ impl Render for Tools {
         let Some(owner) = self.active(cx) else {
             return body.child(text::INVALID);
         };
-        let enabled = owner.read(cx).settings.tool(&self.repo, ACTIONLINT);
+        let enabled = owner.read(cx).settings.tool(&self.repo, self.tool.name());
         let mut body = body
             .child(match &self.team {
                 None => controls::LOADING.to_owned(),
@@ -151,7 +160,20 @@ impl Render for Tools {
                 Some(Ok(tools)) if tools.is_empty() => text::NONE.into(),
                 Some(Ok(tools)) => format!("{} · {}", text::TEAM, tools.join(", ")),
             })
-            .child(text::ACTIONLINT)
+            .child({
+                let mut tabs = h_flex().gap_2();
+                for tool in [Tool::Actionlint, Tool::Lfs] {
+                    tabs = tabs.child(
+                        choice_with_id(tool.name(), tool.name(), tool == self.tool, cx)
+                            .on_click(cx.listener(move |v, _, _, cx| v.select(tool, cx))),
+                    );
+                }
+                tabs
+            })
+            .child(match self.tool {
+                Tool::Actionlint => text::ACTIONLINT,
+                Tool::Lfs => text::LFS,
+            })
             .child(match enabled {
                 Some(path) => format!("{} · {}", text::ENABLED, path.display()),
                 None => text::OFF.into(),
@@ -163,7 +185,7 @@ impl Render for Tools {
         if self.confirm {
             return body
                 .child(text::INSTALL_HELP)
-                .child(git_tools::installer())
+                .child(self.tool.installer())
                 .child(
                     h_flex()
                         .gap_2()
@@ -227,7 +249,7 @@ impl Render for Tools {
         body.child(
             row.child(
                 button("manual", text::MANUAL, true, cx)
-                    .on_click(|_, _, cx| cx.open_url(git_tools::MANUAL)),
+                    .on_click(cx.listener(|v, _, _, cx| cx.open_url(v.tool.manual()))),
             ),
         )
     }

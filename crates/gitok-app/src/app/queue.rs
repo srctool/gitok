@@ -136,6 +136,7 @@ pub(super) enum Action {
     Sparse(Arc<gitok_core::SparsePlan>),
     PushChoice(PushTarget, bool),
     Protection(String, bool),
+    Lfs(Arc<gitok_core::lfs::Status>, gitok_core::lfs::Operation),
     ImportBundle(Arc<gitok_core::bundle::Bundle>, usize),
     ApplyPatch(Arc<gitok_core::patch::Review>),
     Ignore(Arc<gitok_core::IgnorePlan>),
@@ -361,6 +362,7 @@ impl Action {
             Self::Pull { .. } => Kind::Pull,
             Self::Fetch => Kind::Fetch,
             Self::Push(_) | Self::PublishTag(..) => Kind::Push,
+            Self::Lfs(..) => Kind::Config,
             Self::ImportBundle(..) => Kind::Config,
             Self::CreateTag(_) => Kind::Config,
             Self::SmartSync(..) => Kind::SmartSync,
@@ -502,6 +504,7 @@ impl Action {
             Self::RestoreSnapshot(plan) => plan.apply(repo),
             Self::CreateTag(plan) => plan.create(repo),
             Self::PublishTag(plan, i) => plan.publish(repo, *i, cancel),
+            Self::Lfs(plan, op) => plan.apply(repo, op),
             Self::ImportBundle(plan, index) => plan.import(repo, *index),
             Self::ApplyPatch(plan) => plan.apply(repo),
             Self::Ignore(plan) => plan.apply(repo),
@@ -569,6 +572,7 @@ impl Action {
             Self::RestoreSnapshot(_) => crate::i18n::snapshots::PROGRESS,
             Self::CreateTag(_) => crate::i18n::release::CREATING,
             Self::PublishTag(..) => crate::i18n::release::PUBLISHING,
+            Self::Lfs(..) => crate::i18n::lfs::PROGRESS,
             Self::ImportBundle(..) => crate::i18n::bundle::PROGRESS,
             Self::ApplyPatch(_) => crate::i18n::patch::PROGRESS,
             Self::Ignore(_) => crate::i18n::ignore::PROGRESS,
@@ -628,6 +632,7 @@ impl Action {
             Self::RestoreSnapshot(_) => key::RESTORE_SNAPSHOT,
             Self::CreateTag(_) => key::CREATE_TAG,
             Self::PublishTag(..) => key::PUBLISH_TAG,
+            Self::Lfs(..) => key::LFS,
             Self::ImportBundle(..) => key::IMPORT_BUNDLE,
             Self::ApplyPatch(_) => key::APPLY_PATCH,
             Self::Ignore(_) => key::IGNORE,
@@ -880,6 +885,7 @@ impl Job {
             (Action::PublishTag(plan, _), Outcome::Done) => {
                 crate::i18n::release::published(plan.name())
             }
+            (Action::Lfs(_, op), Outcome::Done) => crate::i18n::lfs::done(op).into(),
             (Action::ImportBundle(bundle, index), Outcome::Done) => {
                 crate::i18n::bundle::done(bundle, *index)
             }

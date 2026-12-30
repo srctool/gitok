@@ -33,7 +33,7 @@ fn local_check_uses_only_outgoing_committed_workflows_and_pins_the_diff() {
     let refs = git(repo, &["show-ref"]);
     let index = git(repo, &["write-tree"]);
     assert!(workflows::check(repo, &target, Path::new("from-config")).is_err());
-    if let Some(tool) = git_tools::check_actionlint(repo).unwrap() {
+    if let Some(tool) = git_tools::Tool::Actionlint.check(repo).unwrap() {
         let report = workflows::check(repo, &target, &tool.path).unwrap();
         assert_eq!(report.range.before().oid, base);
         assert_eq!(report.range.after().oid, target.commit);

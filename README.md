@@ -440,6 +440,15 @@ review again to publish. Results stay in this window. After confirmation,
 Gitok checks the remote and skips sending a tag it already has at the same
 object.
 
+### Finding the first bad commit
+
+In **History**, open the commit where you know the problem occurs and choose
+**Bisect**. Paste the full hash of a known good ancestor. Copy each candidate
+hash, test it in a separate checkout, then select **Good** or **Bad** until
+Gitok identifies the first bad commit. Close the dialog to finish or cancel.
+The session stays in memory and leaves your branch, staged changes, working
+files and any command-line bisect session untouched.
+
 ### Checking out an older commit
 
 Open a commit and click its short hash to copy the full hash. To copy a

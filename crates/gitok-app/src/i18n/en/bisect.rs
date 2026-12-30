@@ -1,0 +1,9 @@
+pub const TITLE: &str = "Bisect";
+pub const GOOD_HASH: &str = "Full hash of a known good ancestor";
+pub const START: &str = "Start bisect";
+pub const GOOD: &str = "Good";
+pub const BAD: &str = "Bad";
+pub const COPY: &str = "Copy hash";
+pub const RESULT: &str = "First bad commit";
+pub const HELP: &str = "The selected commit is known bad. This review leaves your checkout untouched. Close the dialog to end the session.";
+pub const TEST: &str = "Test this commit in a separate checkout. Choose Good if the problem is absent or Bad if it occurs.";

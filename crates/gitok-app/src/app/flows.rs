@@ -48,6 +48,7 @@ use crate::{
     settings::{AUTO_FETCH, Appearance, FontSize, Panel, Pull, Scheme, Settings},
 };
 
+mod bisect;
 mod branch_sets;
 mod combobox;
 mod console;
@@ -277,6 +278,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_PROFILES").is_some() {
             profiles::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_BISECT").is_some() {
+            bisect::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_RELEASE").is_some() {

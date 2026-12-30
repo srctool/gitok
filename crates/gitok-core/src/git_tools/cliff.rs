@@ -83,20 +83,15 @@ pub(crate) fn generate(
     if commits.is_empty() {
         return Err("There are no changes in the selected range.");
     }
-    let dir = tempfile::tempdir().map_err(|_| FAILED)?;
+    let dir = super::temporary_directory().map_err(|_| FAILED)?;
     let config = dir.path().join("draft.toml");
     std::fs::write(&config, CONFIG).map_err(|_| FAILED)?;
-    let mut cmd = environment::program_command(approved);
-    cmd.current_dir(dir.path()).env_clear();
-    for key in ["PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"] {
-        if let Some(value) = std::env::var_os(key) {
-            cmd.env(key, value);
-        }
-    }
-    cmd.env("HOME", dir.path())
-        .env("GIT_ALLOW_PROTOCOL", "")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .args(["--offline", "--no-exec", "--context", "--config"])
+    let mut cmd = super::preview::command(
+        approved,
+        dir.path(),
+        &[("GIT_ALLOW_PROTOCOL", ""), ("GIT_NO_LAZY_FETCH", "1")],
+    );
+    cmd.args(["--offline", "--no-exec", "--context", "--config"])
         .arg(config)
         .args(["--tag-pattern", "^$", "--repository"])
         .arg(repo)

@@ -47,14 +47,7 @@ impl Conflict {
             git::read_up_to(repo, ["cat-file", "blob", oid], LIMIT, false)?
                 .ok_or_else(|| error(UNSUPPORTED))?,
         )?;
-        let mut builder = tempfile::Builder::new();
-        builder.prefix("gitok-suggestion-");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            builder.permissions(fs::Permissions::from_mode(0o700));
-        }
-        let dir = builder.tempdir().map_err(error)?;
+        let dir = git_tools::temporary_directory().map_err(error)?;
         let path = dir.path();
         for (file, content) in [
             ("base", base.as_str()),
@@ -68,28 +61,7 @@ impl Conflict {
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or_else(|| error(UNSUPPORTED))?;
-        let mut cmd = environment::program_command(approved);
-        cmd.current_dir(path).env_clear();
-        for key in ["PATH", "SystemRoot", "WINDIR"] {
-            if let Some(value) = std::env::var_os(key) {
-                cmd.env(key, value);
-            }
-        }
-        // Even without --git, Mergiraf can store successful results for review.
-        for key in [
-            "HOME",
-            "USERPROFILE",
-            "APPDATA",
-            "LOCALAPPDATA",
-            "XDG_DATA_HOME",
-            "XDG_CACHE_HOME",
-            "XDG_CONFIG_HOME",
-            "TEMP",
-            "TMP",
-            "TMPDIR",
-        ] {
-            cmd.env(key, path);
-        }
+        let mut cmd = git_tools::preview::command(approved, path, &[]);
         cmd.args(["merge", "--compact=false", "--conflict-marker-size"])
             .arg(self.marker_size.to_string())
             .arg(format!("--path-name={name}"))

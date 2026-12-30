@@ -90,7 +90,7 @@ pub(crate) fn available(name: &str, repo: &Path) -> Option<PathBuf> {
     let path = environment::refreshed_path()
         .and_then(|p| environment::find_in_path(name, &p))
         .or_else(|| environment::find_program(name))?;
-    let real = path.canonicalize().ok()?;
+    let real = preview::host_path(&path)?;
     let root = repo.canonicalize().ok()?;
     (path.is_absolute() && !path.starts_with(repo) && !real.starts_with(root)).then_some(path)
 }
@@ -101,7 +101,7 @@ pub(crate) fn run(
     data: &[u8],
     timeout: u64,
 ) -> Result<std::process::Output, String> {
-    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let temp = temporary_directory().map_err(|e| e.to_string())?;
     let mut cmd = environment::program_command(program);
     cmd.args(args)
         .current_dir(temp.path())
@@ -125,7 +125,9 @@ pub(crate) fn run(
 
 pub(crate) mod cliff;
 pub const CLIFF: &str = "git-cliff";
+pub(crate) mod preview;
 pub mod structural;
+pub use preview::temporary_directory;
 pub const MERGIRAF: &str = "mergiraf";
 pub const DIFFTASTIC: &str = "difftastic";
 pub mod sizer;

@@ -77,23 +77,7 @@ pub(super) fn copies(
     names: [&Path; 2],
     pair: [FileContent; 2],
 ) -> Result<(TempDir, [PathBuf; 2]), String> {
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("gitok-diff-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        builder.permissions(fs::Permissions::from_mode(0o700));
-    }
-    // Folder /tmp Flatpak tidak terlihat dari host.
-    #[cfg(target_os = "linux")]
-    let base = std::env::var_os("FLATPAK_ID")
-        .and_then(|_| std::env::var_os("XDG_CACHE_HOME"))
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(std::env::temp_dir);
-    #[cfg(not(target_os = "linux"))]
-    let base = std::env::temp_dir();
-    let folder = builder.tempdir_in(base).map_err(messages::prepare_diff)?;
+    let folder = gitok_core::git_tools::temporary_directory().map_err(messages::prepare_diff)?;
     let mut paths = [PathBuf::new(), PathBuf::new()];
     for (i, content) in pair.into_iter().enumerate() {
         let (directory, side) = [("Before", messages::BEFORE), ("After", messages::AFTER)][i];

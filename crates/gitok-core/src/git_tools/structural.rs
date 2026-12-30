@@ -154,22 +154,18 @@ pub fn compare(
     };
     let before = read(paths[0])?;
     let after = read(paths[1])?;
-    let mut cmd = environment::program_command(approved);
-    cmd.current_dir(paths[0].parent().ok_or(Error::Invalid)?)
-        .env_clear();
-    for key in ["PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"] {
-        if let Some(value) = std::env::var_os(key) {
-            cmd.env(key, value);
-        }
-    }
-    cmd.env("DFT_UNSTABLE", "yes")
-        .args([
-            "--display=json",
-            "--color=never",
-            "--byte-limit=524288",
-            "--",
-        ])
-        .args(paths);
+    let mut cmd = super::preview::command(
+        approved,
+        paths[0].parent().ok_or(Error::Invalid)?,
+        &[("DFT_UNSTABLE", "yes")],
+    );
+    cmd.args([
+        "--display=json",
+        "--color=never",
+        "--byte-limit=524288",
+        "--",
+    ])
+    .args(paths);
     environment::detach(&mut cmd);
     environment::own_group(&mut cmd);
     let run = process::run(cmd, &[], Some(cancel), Some(Duration::from_secs(15)))

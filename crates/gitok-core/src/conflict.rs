@@ -170,7 +170,7 @@ impl Conflict {
     }
 
     fn patch(label: &str, before: &str, result: &str) -> Result<String, GitError> {
-        let dir = tempfile::TempDir::new().map_err(error)?;
+        let dir = crate::git_tools::temporary_directory().map_err(error)?;
         fs::write(dir.path().join(label), before).map_err(error)?;
         fs::write(dir.path().join("result"), result).map_err(error)?;
         let patch = git::read_up_to(

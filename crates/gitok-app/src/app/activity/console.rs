@@ -24,6 +24,7 @@ pub(super) struct Trace {
     log: CommandLog,
     start: jiff::Timestamp,
     failure: Option<String>,
+    cleared: bool,
 }
 
 pub(super) struct Running {
@@ -46,6 +47,7 @@ impl Activity {
                 log: log.clone(),
                 start: jiff::Timestamp::now(),
                 failure: None,
+                cleared: false,
             },
         });
         log
@@ -60,6 +62,10 @@ impl Activity {
             .iter()
             .position(|r| std::ptr::eq(r.job.as_ptr(), job))?;
         let mut trace = self.1.remove(index).trace;
+        if trace.cleared {
+            // The error can quote output emitted before Clear.
+            return (!trace.log.lines().is_empty()).then_some(trace);
+        }
         if let Err(error) = result {
             trace.failure = Some(
                 if matches!(job.action, Action::Compose { .. })
@@ -90,11 +96,27 @@ impl Activity {
             .join("\n")
     }
 
+    fn clear_logs(&mut self, repo: &Path) {
+        for event in self.0.iter_mut().filter(|e| e.repo == repo) {
+            event.output = None;
+        }
+        for running in &mut self.1 {
+            if running.job.upgrade().is_some_and(|job| job.repo == repo) {
+                running.trace.cleared = true;
+                running.trace.log.clear();
+            }
+        }
+    }
+
     fn rows(&self, repo: &Path) -> Vec<Row> {
         let now = Instant::now();
         let running = self.1.iter().rev().filter_map(|r| {
             let job = r.job.upgrade()?;
             if job.repo != repo {
+                return None;
+            }
+            let lines = r.trace.log.lines();
+            if r.trace.cleared && lines.is_empty() {
                 return None;
             }
             Some(Row {
@@ -104,7 +126,7 @@ impl Activity {
                     r.trace.start,
                     job.elapsed().as_millis(),
                 ),
-                output: r.trace.log.lines().join("\n"),
+                output: lines.join("\n"),
                 id: None,
             })
         });
@@ -197,6 +219,26 @@ impl Gitok {
 }
 
 impl Panel {
+    pub(in crate::app) fn clear(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        if !self.current(owner.read(cx)) {
+            return;
+        }
+        owner.update(cx, |app, cx| {
+            app.activity.clear_logs(&self.repo);
+            cx.notify();
+        });
+        self.query
+            .update(cx, |field, cx| field.set_value("", w, cx));
+        cx.notify();
+    }
+    #[cfg(not(feature = "production"))]
+    pub(in crate::app) fn empty_query(&self, cx: &gpui_kit::App) -> bool {
+        self.query.read(cx).value().is_empty()
+    }
+
     fn filtered(&self, app: &Gitok, cx: &Context<Self>) -> Vec<Row> {
         let needle = crate::app::operations::typed(&self.query, cx).to_lowercase();
         let mut rows = app.activity.rows(&self.repo);
@@ -274,7 +316,15 @@ impl Render for Panel {
                 &self.repo.display().to_string(),
             ))
             .child(text::HELP)
-            .child(Input::new(&self.query));
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(div().flex_1().child(Input::new(&self.query)))
+                    .child(
+                        button("clear", text::CLEAR, true, cx)
+                            .on_click(cx.listener(|p, _, w, cx| p.clear(w, cx))),
+                    ),
+            );
         let rows = self.filtered(app, cx);
         if rows.is_empty() {
             return body.child(if self.query.read(cx).value().trim().is_empty() {

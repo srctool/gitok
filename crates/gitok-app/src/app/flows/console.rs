@@ -7,6 +7,12 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
     save(&repo, "file", "initial");
     let before = head(&repo);
     fs::write(repo.join("file"), "hidden-file-content\n").unwrap();
+    let other = &repos.core_repo;
+    fs::write(other.join("console-other"), "new").unwrap();
+    flow.reload().await;
+    flow.select(other);
+    flow.stage(other).await;
+    let other_before = flow.with(|app, _, _| app.activity.console_text(other));
     flow.open_project(&repo).await;
     flow.stage(&repo).await;
     hook(
@@ -86,6 +92,55 @@ exit 1"#,
         "console opens the corresponding Activity entry",
         open,
         "no dialog",
+    );
+    flow.with_window(|w, cx| w.close_dialog(cx));
+    let panel = flow.with(|app, w, cx| app.show_console(w, cx).unwrap());
+    let refs = git(&repo, &["reflog", "--format=%H"]);
+    let empty = flow.with_window(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.search("no match", w, cx);
+            p.clear(w, cx);
+            p.empty_query(cx)
+        })
+    });
+    flow.draw();
+    let clean = flow.with(|app, _, _| {
+        app.activity.console_text(&repo).is_empty()
+            && !other_before.is_empty()
+            && app.activity.console_text(other) == other_before
+            && app.activity.diagnostic_preview() == report
+    });
+    flow.check(
+        "Clear removes hidden entries and the query, preserving Activity, reflog and other repos",
+        empty && clean && git(&repo, &["reflog", "--format=%H"]) == refs,
+        "scope or metadata changed",
+    );
+    flow.with_window(|w, cx| w.close_dialog(cx));
+    hook(
+        &repo,
+        "pre-commit",
+        r#"echo early-line >&2
+for i in $(seq 1 60); do [ -f .git/resume-hook ] && break; sleep 1; done
+echo later-line >&2
+exit 1"#,
+    );
+    flow.write(&repo, "second");
+    flow.with(|app, w, cx| app.commit(w, cx));
+    flow.until("new command before Clear", |app| {
+        app.activity.console_text(&repo).contains("early-line")
+    })
+    .await;
+    let panel = flow.with(|app, w, cx| app.show_console(w, cx).unwrap());
+    flow.with_window(|w, cx| panel.update(cx, |p, cx| p.clear(w, cx)));
+    let empty = flow.with(|app, _, _| app.activity.console_text(&repo).is_empty());
+    fs::write(git_dir(&repo).join("resume-hook"), "ok").unwrap();
+    flow.idle().await;
+    flow.draw();
+    let output = flow.with(|app, _, _| app.activity.console_text(&repo));
+    flow.check(
+        "Clear keeps the hook running and shows only subsequent output",
+        empty && output.contains("later-line") && !output.contains("early-line"),
+        "stale or missing hook output",
     );
     flow.with_window(|w, cx| w.close_dialog(cx));
     flow.open_project(&repos.root).await;

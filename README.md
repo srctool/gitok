@@ -1036,6 +1036,9 @@ masked. Custom hooks may print other sensitive content.
 
 Type part of an action, command, or visible output to filter the console.
 The filter ignores case. Empty the search field to show all actions again.
+**Clear** resets the filter and removes all console entries for this repo
+in this window, including hidden entries. Running jobs continue streaming
+new output. Activity, the reflog and other repositories stay intact.
 
 When operations are available, choose **Preview diagnostics** to inspect a
 report for the active repository. The JSON contains only UTC timestamps,

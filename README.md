@@ -515,6 +515,19 @@ warnings about published commits, since these checks use local
 remote-tracking references. Coordinate with your team before rebasing
 shared commits.
 
+### Reviewing a rebase
+
+Choose **Compare commit series** from the command palette after a rebase.
+Gitok remembers the most recent completed non-root interactive rebase for
+each repository in this session. You can also start in **Compare revisions**
+and supply the two bases. Each range excludes its base and includes its tip.
+
+Git matches up to 300 non-merge commits per side. Review **Changed** entries
+with **Show changes** and check **Added** and **Dropped** entries separately.
+**Compare files** opens the two fixed revisions in the usual file review.
+This compares the full trees, which can differ even for identical patches
+applied on different bases.
+
 ### Protected branches
 
 In **Branches → Protected branches**, enter an exact name like \`main\` or a

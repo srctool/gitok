@@ -650,6 +650,7 @@ pub(super) struct Job {
     locks: OnceLock<Arc<locks::Locks>>,
     pub(super) deleted: OnceLock<gitok_core::Commit>,
     pub(super) review_path: OnceLock<PathBuf>,
+    pub(super) rebased: OnceLock<[String; 4]>,
     pub(super) reviewed_identity: Option<Arc<String>>,
     reviewed_changes: Option<ReviewedChanges>,
     pub(super) session: Option<Arc<()>>,
@@ -753,6 +754,7 @@ impl Job {
             locks: OnceLock::new(),
             deleted: OnceLock::new(),
             review_path: OnceLock::new(),
+            rebased: OnceLock::new(),
             reviewed_identity: None,
             reviewed_changes: None,
             session: None,
@@ -817,6 +819,9 @@ impl Job {
                 success::committed(matches!(self.action, Action::Amend(..)), hash)
             }
             (Action::RebaseLayer(_), Outcome::Done) => crate::i18n::stack::DONE.into(),
+            (Action::Replay(..), Outcome::Done) if self.rebased.get().is_some() => {
+                crate::i18n::range_diff::READY.into()
+            }
             (Action::Replay(plan, ..), Outcome::Done) => {
                 success::replay_finished(crate::i18n::replay::label(plan.operation()))
             }
@@ -992,6 +997,11 @@ impl Job {
         }
         *started = true;
         let outcome = self.action.run(&self.repo, &self.cancel)?;
+        if let Action::Replay(plan, ..) = &self.action
+            && let Some(bounds) = plan.completed_range(&self.repo)
+        {
+            let _ = self.rebased.set(bounds);
+        }
         if let Some(review) = &self.reviewed_changes
             && let Some(receipt) = &review.after
         {

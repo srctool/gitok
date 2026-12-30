@@ -339,6 +339,13 @@ impl Gitok {
                 cx,
             );
         }
+        if let Some(bounds) = job.rebased.get()
+            && current
+            && result.is_ok()
+        {
+            self.rebases
+                .record(repo, &self.project.session, bounds.clone());
+        }
         if job.action.kind() == Kind::Replay && self.navigation.repo() == Some(repo) {
             self.show_page(super::navigation::Page::Changes, cx);
         }

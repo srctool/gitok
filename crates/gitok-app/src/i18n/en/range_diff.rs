@@ -1,0 +1,14 @@
+pub const TITLE: &str = "Compare commit series";
+pub const HELP: &str = "Enter a base (excluded) and a tip for each series. Git matches patches across the two ranges and skips merge commits.";
+pub const LABELS: [&str; 4] = ["Original base", "Original tip", "New base", "New tip"];
+pub const LAST: &str = "Use last rebase";
+pub const RUN: &str = "Compare series";
+pub const FILES: &str = "Compare files";
+pub const MOVED: &str = "The active repository changed. Reopen the comparison.";
+pub const DETAIL: &str = "Show changes";
+pub const HIDE: &str = "Hide changes";
+pub const SAME: &str = "Same patch";
+pub const ADDED: &str = "Added";
+pub const REMOVED: &str = "Dropped";
+pub const CHANGED: &str = "Changed";
+pub const READY: &str = "Rebase completed. Open Compare commit series to review it.";

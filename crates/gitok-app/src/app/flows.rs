@@ -62,6 +62,7 @@ mod local_history;
 mod patch;
 mod profiles;
 mod protection;
+mod range_diff;
 mod recovery;
 mod release;
 mod snapshots;
@@ -283,6 +284,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_PATCH").is_some() {
             patch::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_RANGE_DIFF").is_some() {
+            range_diff::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_BISECT").is_some() {

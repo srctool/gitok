@@ -264,6 +264,23 @@ impl Render for Picker {
                     .justify_end()
                     .gap_2()
                     .child(
+                        button("range-diff", crate::i18n::range_diff::TITLE, !busy, cx).on_click(
+                            cx.listener(|v, _, w, cx| {
+                                if v.task.is_some() {
+                                    return;
+                                }
+                                let tips =
+                                    [0, 1].map(|i| v.fields[i].read(cx).value().trim().to_owned());
+                                v.close(w, cx);
+                                let _ = v.owner.update(cx, |app, cx| {
+                                    if app.navigation.repo() == Some(&v.repo) {
+                                        app.compare_series(Some(tips), w, cx);
+                                    }
+                                });
+                            }),
+                        ),
+                    )
+                    .child(
                         button("cancel-compare", crate::i18n::navigation::CANCEL, true, cx)
                             .on_click(cx.listener(|v, _, window, cx| v.close(window, cx))),
                     )

@@ -25,6 +25,7 @@ pub(crate) mod preferences;
 pub(crate) mod profiles;
 pub(crate) mod progress;
 pub(crate) mod protection;
+pub(crate) mod range_diff;
 pub(crate) mod release;
 pub(crate) mod remotes;
 pub(crate) mod replay;

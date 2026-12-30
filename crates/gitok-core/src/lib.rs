@@ -47,6 +47,7 @@ pub mod patch;
 mod paths;
 mod process;
 mod proposal;
+pub mod range_diff;
 pub mod release;
 mod remote;
 mod replay;

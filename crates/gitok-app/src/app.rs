@@ -58,6 +58,7 @@ mod pull_composer;
 mod push_check;
 mod push_to;
 mod queue;
+mod range_diff;
 mod release;
 mod remotes;
 mod replay;
@@ -171,6 +172,7 @@ pub(crate) struct Gitok {
     sync_dialog: Option<gpui_kit::WeakEntity<submodule_sync::SyncDialog>>,
     workspace_editor: Option<gpui_kit::WeakEntity<workspaces::WorkspaceEditor>>,
     message_dialog: Option<gpui_kit::WeakEntity<message_options::Options>>,
+    rebases: range_diff::Recent,
     comparison_dialog: Option<gpui_kit::WeakEntity<compare::Picker>>,
     replay_dialog: Option<gpui_kit::WeakEntity<replay::Preview>>,
     resolver: Option<gpui_kit::WeakEntity<resolver::Resolver>>,
@@ -383,6 +385,7 @@ impl Gitok {
             sync_dialog: None,
             workspace_editor: None,
             message_dialog: None,
+            rebases: Default::default(),
             comparison_dialog: None,
             replay_dialog: None,
             resolver: None,

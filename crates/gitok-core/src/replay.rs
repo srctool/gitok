@@ -57,6 +57,7 @@ pub struct Replay {
     messages: Vec<String>,
     published: bool,
     context: Vec<Option<Vec<u8>>>,
+    previous_range: Option<[String; 3]>,
 }
 
 fn error(text: &str) -> GitError {
@@ -215,7 +216,27 @@ impl Replay {
                 }
             }
         }
+        let previous_range = match operation {
+            Operation::Rebase => commits
+                .first()
+                .and_then(|c| c.parents.first())
+                .zip(state.branch.oid.as_ref())
+                .map(|(base, tip)| [base.clone(), tip.clone(), base.clone()]),
+            Operation::Continue if state.ongoing == Some(Ongoing::Rebase) => {
+                let dir = git::directory(repo).join("rebase-merge");
+                let oid = |key: &str| {
+                    let text = fs::read_to_string(dir.join(key)).ok()?;
+                    crate::file_history::check_oid(text.trim()).ok()?;
+                    Some(text.trim().to_owned())
+                };
+                oid("orig-head")
+                    .zip(oid("onto"))
+                    .map(|(tip, base)| [base.clone(), tip, base])
+            }
+            _ => None,
+        };
         Ok(Self {
+            previous_range,
             operation,
             state,
             target: target.map(str::to_owned),
@@ -224,6 +245,17 @@ impl Replay {
             published,
             context,
         })
+    }
+
+    /// Capture only a completed rebase, while the queue still owns this worktree.
+    /// A paused edit, failed inspection, or root rewrite offers manual selection.
+    pub fn completed_range(&self, repo: &Path) -> Option<[String; 4]> {
+        let [before, tip, after] = self.previous_range.clone()?;
+        let now = RepoStatus::read_at_root(repo).ok()?;
+        if now.ongoing.is_some() || now.branch.is_detached() {
+            return None;
+        }
+        Some([before, tip, after, now.branch.oid?])
     }
 
     pub fn operation(&self) -> Operation {

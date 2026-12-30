@@ -9,7 +9,7 @@ pub struct Comparison {
     after: Commit,
 }
 
-fn resolve(repo: &Path, name: &str) -> Result<Commit, GitError> {
+pub(crate) fn resolve(repo: &Path, name: &str) -> Result<Commit, GitError> {
     let name = name.trim();
     if name.is_empty() || name.starts_with('-') || name.contains(['\0', '\n', '\r', ':']) {
         return Err(GitError::Failed("Enter a commit, branch or tag.".into()));

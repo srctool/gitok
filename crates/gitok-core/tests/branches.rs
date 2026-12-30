@@ -528,3 +528,42 @@ fn workspace_activation_rechecks_ignored_files_and_repository_identity() {
     assert_eq!(git(repo, &["branch", "--show-current"]), "main");
     assert!(BranchPlan::review(repo, "alternative", Switch).is_ok());
 }
+
+#[test]
+fn local_branch_rules_are_exact_or_prefix_only_and_scoped_to_the_repository() {
+    use gitok_core::{RepoStatus, set_branch_protection as set};
+    let dir = repository(&[("file", b"content")]);
+    let repo = dir.path();
+    let rules = || RepoStatus::read_at_root(repo).unwrap().branch.push_config;
+    assert!(!rules().protects("main"));
+    for invalid in [
+        "", "a*b", "refs/**", "--unset", "topic..x", "bad rule", "HEAD",
+    ] {
+        assert!(set(repo, invalid, true).is_err(), "{invalid}");
+    }
+    for value in ["main", "release/*", "v1.0", "v1x0", "main"] {
+        set(repo, value, true).unwrap();
+    }
+    assert_eq!(rules().protection_rules().len(), 4);
+    assert!(rules().protects("main"));
+    assert!(!rules().protects("mainline"));
+    assert!(!rules().protects("Release/v1"));
+    assert!(rules().protects("release/team/v1"));
+    set(repo, "v1.0", false).unwrap();
+    assert!(rules().protects("v1x0"));
+    assert!(!rules().protects("v1.0"));
+    git(
+        repo,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.invalid/org/repo",
+        ],
+    );
+    assert!(rules().protects("release/1"));
+    set(repo, "release/*", false).unwrap();
+    assert!(!rules().protects("release/1"));
+    assert!(rules().protects("main"));
+    assert_eq!(git(repo, &["branch", "--show-current"]), "main");
+}

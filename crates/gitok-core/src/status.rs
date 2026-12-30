@@ -130,6 +130,8 @@ impl Branch {
             if self.upstream.is_none() {
                 self.ahead = git::count(repo, ["HEAD", "--not", "--remotes"])?;
             }
+        } else {
+            self.push_config.read_protection(repo)?;
         }
         Ok(())
     }

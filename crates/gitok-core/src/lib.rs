@@ -11,7 +11,7 @@ mod branch_plan;
 pub use branch_plan::{BranchIntent, BranchPlan};
 mod branches;
 mod cleanup;
-pub use cleanup::{Cleanup, CleanupCandidate};
+pub use cleanup::{Cleanup, CleanupCandidate, set_branch_protection};
 mod browse;
 pub use browse::{TreeEntry, TreeKind, browse_blob, browse_diff, browse_tree};
 mod cancel;

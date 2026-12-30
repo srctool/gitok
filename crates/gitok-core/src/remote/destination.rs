@@ -14,6 +14,7 @@ static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PushConfig {
     fingerprint: u64,
+    protection: Option<std::sync::Arc<Vec<String>>>,
     remembered: bool,
     route: Option<std::sync::Arc<Result<Destination, String>>>,
 }
@@ -69,11 +70,31 @@ impl PushConfig {
             .any(|(k, _)| k.ends_with(b".gitokpushto") && k.starts_with(prefix.as_bytes()));
         let route =
             resolve(repo, branch, &entries, manual).map_err(|message| redact_diagnostic(&message));
+        let patterns = crate::cleanup::patterns(&config);
         Ok(Self {
             fingerprint,
+            protection: (!patterns.is_empty()).then(|| patterns.into()),
             remembered,
             route: Some(route.into()),
         })
+    }
+
+    pub(crate) fn read_protection(&mut self, repo: &Path) -> Result<(), GitError> {
+        let patterns = crate::cleanup::protected_patterns(repo)?;
+        self.protection = (!patterns.is_empty()).then(|| patterns.into());
+        Ok(())
+    }
+
+    pub fn protection_rules(&self) -> &[String] {
+        self.protection.as_deref().map_or(&[], Vec::as_slice)
+    }
+
+    pub fn protects(&self, branch: &str) -> bool {
+        crate::cleanup::matches_protection(branch, self.protection_rules())
+    }
+
+    pub fn remote_branch(&self) -> Option<&str> {
+        Some(&self.destination().ok()?.branch)
     }
 
     pub fn remembered(&self) -> bool {

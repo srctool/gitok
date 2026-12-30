@@ -47,6 +47,7 @@ mod page;
 mod palette;
 mod preferences;
 mod project;
+mod protection;
 mod pull_composer;
 mod push_check;
 mod push_to;
@@ -138,6 +139,7 @@ pub(crate) struct Gitok {
     notice: Option<Notice>,
     upstream_check: Option<page::UpstreamCheck>,
     signatures: history::Signatures,
+    protection: Option<gpui_kit::WeakEntity<protection::Dialog>>,
     confirmed_pushes: std::collections::HashMap<std::path::PathBuf, gitok_core::PushTarget>,
     done: Option<Done>,
     batch_failure: Option<BatchFailure>,
@@ -351,6 +353,7 @@ impl Gitok {
             notice: None,
             upstream_check: None,
             signatures: Default::default(),
+            protection: None,
             confirmed_pushes: Default::default(),
             done: None,
             batch_failure: None,

@@ -141,6 +141,14 @@ impl Gitok {
                 .and_then(|node| node.status())
                 .and_then(|status| status.identity.clone());
         }
+        if let Some(warning) = self.protection_warning(&job.repo, &job.action) {
+            self.review_protection(job, warning, window, cx);
+            return;
+        }
+        self.start_reviewed(job, window, cx);
+    }
+
+    pub(super) fn start_reviewed(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_news();
         let lane = self.enqueue_job(job);
         self.work(lane, window, cx);
@@ -684,7 +692,7 @@ impl Gitok {
     }
 
     /// Tampilkan masalah di `repo`, yang belum tentu repo yang sedang dilihat.
-    fn report(&mut self, repo: &Path, text: String) {
+    pub(super) fn report(&mut self, repo: &Path, text: String) {
         self.tell(repo, notice::Kind::Problem, text);
     }
 

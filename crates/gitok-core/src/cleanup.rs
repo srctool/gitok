@@ -26,19 +26,72 @@ pub struct Cleanup {
 
 pub(crate) fn protected(name: &str, patterns: &[String]) -> bool {
     matches!(name, "main" | "master" | "develop" | "production")
-        || patterns.iter().any(|p| {
-            p.strip_suffix('*')
-                .map_or(name == p, |prefix| name.starts_with(prefix))
-        })
+        || matches_protection(name, patterns)
+}
+
+pub(crate) fn matches_protection(name: &str, patterns: &[String]) -> bool {
+    patterns.iter().any(|p| {
+        p.strip_suffix('*')
+            .map_or(name == p, |prefix| name.starts_with(prefix))
+    })
 }
 
 pub(crate) fn protected_patterns(repo: &Path) -> Result<Vec<String>, GitError> {
     let config = git::read(repo, ["config", "--null", "--list"])?;
-    Ok(config
+    Ok(patterns(&config))
+}
+
+pub(crate) fn patterns(config: &[u8]) -> Vec<String> {
+    config
         .split(|b| *b == 0)
         .filter_map(|b| b.strip_prefix(b"gitok.protectedbranch\n"))
         .map(|b| String::from_utf8_lossy(b).into_owned())
-        .collect::<Vec<_>>())
+        .collect()
+}
+
+/// Only edit exact values in the repository. Never interpret user input as a regex.
+pub fn set_branch_protection(repo: &Path, pattern: &str, enabled: bool) -> Result<(), GitError> {
+    const KEY: &str = "gitok.protectedBranch";
+    if enabled {
+        let sample = pattern
+            .strip_suffix('*')
+            .map_or_else(|| pattern.to_owned(), |prefix| format!("{prefix}x"));
+        if sample.starts_with('-')
+            || sample == "HEAD"
+            || sample.contains('*')
+            || sample.contains('\0')
+            || sample.is_empty()
+        {
+            return Err(GitError::Failed(
+                "Enter a branch name or a prefix ending in *.".into(),
+            ));
+        }
+        git::read(repo, ["check-ref-format", &format!("refs/heads/{sample}")])?;
+        if !protected_patterns(repo)?.iter().any(|p| p == pattern) {
+            git::write(repo, ["config", "--local", "--add", KEY, pattern], vec![])?;
+        }
+    } else {
+        let config = git::read(repo, ["config", "--local", "--null", "--list"])?;
+        if !patterns(&config).iter().any(|p| p == pattern) {
+            return Err(GitError::Failed(
+                "This rule is not in the local repository config. Check inherited Git settings."
+                    .into(),
+            ));
+        }
+        git::write(
+            repo,
+            [
+                "config",
+                "--local",
+                "--fixed-value",
+                "--unset-all",
+                KEY,
+                pattern,
+            ],
+            vec![],
+        )?;
+    }
+    Ok(())
 }
 
 fn guard() -> GitError {

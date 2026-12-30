@@ -135,6 +135,7 @@ pub(super) enum Action {
     RemoveRemote(RemoteEntry),
     Sparse(Arc<gitok_core::SparsePlan>),
     PushChoice(PushTarget, bool),
+    Protection(String, bool),
 }
 
 /// Akhir dari tindakan yang tidak gagal.
@@ -354,6 +355,7 @@ impl Action {
                 Kind::Worktree
             }
             Self::Sparse(_)
+            | Self::Protection(..)
             | Self::PushChoice(..)
             | Self::AddRemote { .. }
             | Self::SetRemoteUrl { .. }
@@ -483,6 +485,9 @@ impl Action {
             Self::AddRemote { name, url } => gitok_core::add_remote(repo, name, url),
             Self::SetRemoteUrl { remote, url } => gitok_core::set_remote_url(repo, remote, url),
             Self::Sparse(plan) => plan.apply(repo),
+            Self::Protection(pattern, enabled) => {
+                gitok_core::set_branch_protection(repo, pattern, *enabled)
+            }
             Self::PushChoice(target, remember) => {
                 gitok_core::set_push_choice(repo, target, *remember)
             }
@@ -540,6 +545,7 @@ impl Action {
             Self::AddRemote { .. } => text::ADDING_REMOTE,
             Self::SetRemoteUrl { .. } => text::CHANGING_REMOTE,
             Self::Sparse(_) => crate::i18n::sparse::UPDATING,
+            Self::Protection(..) => crate::i18n::protection::UPDATING,
             Self::PushChoice(..) => text::UPDATING_PUSH_DESTINATION,
             Self::RemoveRemote(_) => text::REMOVING_REMOTE,
         }
@@ -591,6 +597,7 @@ impl Action {
             Self::AddRemote { .. } => key::ADD_REMOTE,
             Self::SetRemoteUrl { .. } => key::SET_REMOTE_URL,
             Self::Sparse(_) => key::SPARSE,
+            Self::Protection(..) => key::PROTECTION,
             Self::PushChoice(..) => key::PUSH_CHOICE,
             Self::RemoveRemote(_) => key::REMOVE_REMOTE,
         }
@@ -669,7 +676,7 @@ impl Job {
     pub(super) fn review_changes(&mut self, status: &gitok_core::RepoStatus) {
         self.capture_context(status);
         let after = match self.action {
-            Action::Commit { .. } => None,
+            Action::Commit { .. } | Action::CreateBranch(_) => None,
             Action::Stage(_)
             | Action::Unstage(_)
             | Action::StageHunk(..)
@@ -828,6 +835,7 @@ impl Job {
                 success::changed_remote(&remote.name)
             }
             (Action::Sparse(_), Outcome::Done) => crate::i18n::sparse::DONE.into(),
+            (Action::Protection(..), Outcome::Done) => crate::i18n::protection::UPDATED.into(),
             (Action::PushChoice(_, true), Outcome::Done) => success::SAVED_PUSH_DESTINATION.into(),
             (Action::PushChoice(_, false), Outcome::Done) => {
                 success::RESTORED_GIT_PUSH_DEFAULTS.into()

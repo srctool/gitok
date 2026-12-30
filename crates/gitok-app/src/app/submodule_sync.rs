@@ -491,6 +491,17 @@ impl SyncDialog {
         {
             details.push(warning);
         }
+        if let Some(owner) = self.owner.upgrade() {
+            let app = owner.read(cx);
+            let warning = match step {
+                SyncStep::Push { target, .. } => app.push_warning(step.repo(), target),
+                SyncStep::CommitPointers { .. } | SyncStep::CommitStaged { .. } => {
+                    app.commit_warning(step.repo())
+                }
+                SyncStep::Pull { .. } => None,
+            };
+            details.extend(warning);
+        }
         let mut comparisons = Vec::new();
         let title = match step {
             SyncStep::Pull { upstream, tip, .. } => {

@@ -80,7 +80,10 @@ impl Gitok {
                 .push_all_targets()
                 .into_iter()
                 .map(|(repo, target)| Target {
-                    warning: warning(&repo),
+                    warning: match (warning(&repo), self.push_warning(&repo, &target)) {
+                        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+                        (a, b) => a.or(b),
+                    },
                     repo,
                     push: Some(target),
                 })
@@ -321,6 +324,15 @@ impl Targets {
         {
             window.close_dialog_by_id(id, cx);
         }
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn warning_for(&self, path: &Path) -> Option<&str> {
+        self.targets
+            .iter()
+            .find(|t| t.repo == path)?
+            .warning
+            .as_deref()
     }
 
     #[cfg(not(feature = "production"))]

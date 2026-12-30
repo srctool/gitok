@@ -192,6 +192,13 @@ impl Gitok {
                         })),
                     )
                     .child(
+                        button("protection", crate::i18n::protection::TITLE, true, cx).on_click(
+                            cx.listener(|app, _, window, cx| {
+                                app.manage_protection(window, cx);
+                            }),
+                        ),
+                    )
+                    .child(
                         button("cleanup", crate::i18n::cleanup::TITLE, true, cx).on_click(
                             cx.listener(|app, _, window, cx| {
                                 app.cleanup(window, cx);

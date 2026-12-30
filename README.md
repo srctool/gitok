@@ -442,6 +442,26 @@ warnings about published commits, since these checks use local
 remote-tracking references. Coordinate with your team before rebasing
 shared commits.
 
+### Protected branches
+
+In **Branches → Protected branches**, enter an exact name like \`main\` or a
+case-sensitive prefix like \`release/*\`. **Protect locally** adds a
+\`gitok.protectedBranch\` entry to this repository's Git config. Remove a
+local rule in the same dialog. Inherited rules must be edited at their
+source. Cleanup and stack updates also respect these entries.
+
+Gitok warns before committing or pushing on a matching branch, including
+a one-time push to a protected destination. **Create and switch** keeps
+your draft, staged files and working changes so you can review the operation
+on the new branch. **Continue anyway** approves the reviewed operation.
+Check warnings on individual rows in Push All and Smart Submodule Sync.
+
+Local rules do not change GitHub permissions. If a server rejects a push
+under a branch rule, Gitok can show that prior rejection on the same
+destination while the problem is open. It does not query GitHub for a
+complete list of rules. Branches protected by default for cleanup only
+need an explicit rule to show commit and push warnings.
+
 ### Merging branches
 
 In **Branches**, click **Merge** or right-click a branch and choose

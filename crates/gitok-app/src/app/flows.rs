@@ -53,6 +53,7 @@ mod end_to_end;
 #[cfg(feature = "frame-metrics")]
 mod frames;
 mod load;
+mod protection;
 mod recovery;
 #[cfg(feature = "visual-tests")]
 mod visual;
@@ -237,6 +238,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_PULL_WORKTREE").is_some() {
             pull_worktree(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_PROTECTION").is_some() {
+            protection::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_WORKSPACE_BRANCH").is_some() {

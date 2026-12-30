@@ -26,6 +26,7 @@ case "$RUNNER_OS" in
     Linux)
         ./scripts/package-linux.sh
         verify linux-x86_64.tar.gz
+        bash scripts/ci-linux-rollback.sh "$old" "$new"
         ;;
     *) exit 1 ;;
 esac

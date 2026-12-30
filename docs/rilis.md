@@ -217,8 +217,8 @@ Pada langkah Package di main, `GITOK_CHECK_PACKAGE_WINDOWS=true` menguji
 Gitok.exe setelah instalasi Inno Setup sebelum uninstall. Di Linux,
 `installed_window_does_not_require_gh` menguji biner hasil ekstraksi DEB
 dan RPM serta biner dari instalasi Flatpak, semuanya langsung di host.
-Instalasi dengan pengelola paket dan peluncuran GUI dalam sandbox
-Flatpak masih harus diperiksa secara terpisah. Pengujian `--version`
+Jalur rollback Linux di bawah menguji instalasi DEB dan RPM dengan
+pengelola paket. Peluncuran GUI dalam sandbox Flatpak masih perlu diuji. Pengujian `--version`
 Flatpak berjalan di dalam sandbox.
 
 Setiap tes membuka dua
@@ -317,8 +317,28 @@ lama sambil membandingkan settings.json dan settings.json.bak.
 Di runner Windows, [tes Inno Setup](../scripts/ci-windows-rollback.ps1)
 juga memasang versi lama, mencoba tujuan yang tidak valid, lalu memasang
 versi baru dan versi lama di lokasi yang sama. Tes memeriksa versi produk
-dan hash pengaturan sampai proses uninstall selesai. Uji pemulihan khusus
-manajer paket Linux masih terpisah dari simulasi arsip.
+dan hash pengaturan sampai proses uninstall selesai.
+
+### Instalasi dan rollback DEB serta RPM
+
+Untuk menguji Linux saja, jalankan perintah berikut di repo Gitok.
+
+```sh
+gh workflow run release.yml --ref main -f platform=linux -f rollback=true
+```
+
+Setelah memeriksa kedua arsip, [tes paket Linux](../scripts/ci-linux-rollback.sh)
+menjalankan dua container amd64 sementara di runner GitHub. Ubuntu 24.04
+memakai APT untuk DEB dan Fedora 44 memakai DNF untuk RPM. Tiap container
+menerima dua berkas paket sebagai mount baca saja. Perbarui tag image
+beserta digest dalam skrip saat mengganti versi distro.
+
+Tes memeriksa versi dan arsitektur di basis data paket, kanal production,
+perintah Git, berkas desktop, ikon dan pemberitahuan lisensi. Setelah
+upgrade dan downgrade, kedua berkas pengaturan harus tetap identik.
+Setelah uninstall, pengaturan harus tetap ada dan program, ikon serta
+berkas desktop harus hilang. Peluncuran dari menu desktop dan migrasi
+konfigurasi antarversi produk masih perlu diuji pada perangkat acuan.
 
 ## Bila rilis bermasalah
 

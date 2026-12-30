@@ -4,9 +4,9 @@
 
 ## Urutan kerja
 
-**Aktif · [FEAT-65 — Cross-Repo History Search](#workspace-dan-submodule)**
+**Aktif · [FEAT-69 — Workspace Pull Requests](#workspace-dan-submodule)**
 
-Cari commit di repo pilihan, uji hasil parsial dan buka diff di repo asal. Berikutnya kerjakan grafik submodule.
+Kelompokkan PR lintas repo menurut tugas atau issue lengkap. Uji dependensi, cakupan sumber, review, CI dan tautan ke alur PR.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -741,13 +741,13 @@ Tabel ini menunjukkan hubungan [template commit](#alat-kerja-git), [Issues dan P
 
 - [x] `FEAT-64` **Workspace Branch Sets**. Simpan kombinasi branch per repo dengan nama tugas, misalnya `frontend` di `feat/login` dan `backend` di `main`. Saat pengguna memilih **Activate**, tinjau perbedaan dan branch yang hilang sebelum menjalankan `FEAT-55`. Membuka sesi `FEAT-46` tetap tidak memicu checkout. **Selesai 30 Desember 2026** di [fcda21f](https://github.com/srctool/gitok/commit/fcda21f). Tes macOS dengan Git 2.51.0 lulus 595, diabaikan 9. Sepuluh pemeriksaan GUI memverifikasi dua tujuan berbeda, sesi tanpa checkout, branch hilang, pemulihan parsial dan perpindahan repo. Tes Core memblokir penggantian gitdir dan penimpaan file lokal yang diabaikan.
 
-- [ ] `FEAT-65` **Cross-Repo History Search**. Jalankan pencarian `FEAT-51` untuk pesan commit, perubahan kode, atau nomor issue di repo pilihan. Kelompokkan hasil menurut repo, buka diff di repo asal, dan tampilkan hasil yang sudah tersedia meski satu repo gagal dibaca.
-
-  **Checkpoint 30 Desember 2026 pukul 13.09 WIB**. Kuota tersisa 48%, batas berhenti 10%. Snapshot selesai di `744f23b`. Pencarian lintas repo masih lokal, empat tes Core lulus. Lanjutkan uji GUI dua repo dan repo kosong, lalu cek diff hasil -S. Pantau ulang Core macOS setelah perbaikan kunci arsip dari [CI 2c55780](https://github.com/srctool/gitok/actions/runs/52690235312).
-- [ ] `FEAT-66` **Submodule Dependency Graph**. Gambarkan hubungan induk dan submodule bertingkat. Pada tiap hubungan, tampilkan commit yang dicatat induk dan HEAD lokal submodule. Sorot perbedaan dan submodule yang belum tersedia. Hubungkan ke perbandingan `FEAT-19` dan pratinjau sinkronisasi `FEAT-10`.
-- [ ] `FEAT-67` **Cross-Repo Commit Timeline**. Gabungkan commit dari repo pilihan dalam satu urutan waktu. Tampilkan repo, penulis, waktu, dan ringkasan tiap commit. Sediakan filter repo dan tanggal serta akses langsung ke detail commit. Hindari entri ganda bila satu repo muncul di beberapa grup.
+- [x] `FEAT-65` **Cross-Repo History Search**. Jalankan pencarian `FEAT-51` untuk pesan commit, perubahan kode, atau nomor issue di repo pilihan. Kelompokkan hasil menurut repo, buka diff di repo asal, dan tampilkan hasil yang sudah tersedia meski satu repo gagal dibaca. **Selesai 30 Desember 2026**. Commit `319eb78`. Empat tes Core dan empat pemeriksaan GUI macOS lulus, termasuk nomor issue utuh, satu repo gagal, cakupan repo dan membuka diff -S di repo asal. Clippy Core lulus pada target Windows.
+- [x] `FEAT-66` **Submodule Dependency Graph**. Gambarkan hubungan induk dan submodule bertingkat. Pada tiap hubungan, tampilkan commit yang dicatat induk dan HEAD lokal submodule. Sorot perbedaan dan submodule yang belum tersedia. Hubungkan ke perbandingan `FEAT-19` dan pratinjau sinkronisasi `FEAT-10`. **Selesai 30 Desember 2026**. Commit `8f483dc`. Empat pemeriksaan GUI macOS lulus untuk dua tingkat, submodule belum tersedia, perbandingan hash yang tepat dan pratinjau Sync tanpa mengubah HEAD atau staging. Clippy kedua konfigurasi dan actionlint lulus.
+- [x] `FEAT-67` **Cross-Repo Commit Timeline**. Gabungkan commit dari repo pilihan dalam satu urutan waktu. Tampilkan repo, penulis, waktu, dan ringkasan tiap commit. Sediakan filter repo dan tanggal serta akses langsung ke detail commit. Hindari entri ganda bila satu repo muncul di beberapa grup. **Selesai 30 Desember 2026**. Commit `6f028ce`. Delapan pemeriksaan GUI pencarian dan timeline di macOS serta dua tes validasi dan deduplikasi lulus. Lima belas tes Core riwayat file, reflog dan pencarian lulus. Clippy Core juga lulus untuk target Windows. Batas 30 commit per repo.
 - [ ] `FEAT-68` **Workspace Release Manager**. Perluas `FEAT-30` dengan rencana versi, tag, dan changelog per repo. Periksa tag yang sudah ada dan kesesuaian pointer submodule sebelum rilis. Pisahkan pembuatan tag lokal dari publikasi dan catat hasil per repo agar langkah yang berhasil tidak diulang.
 - [ ] `FEAT-69` **Workspace Pull Requests**. Kelompokkan PR lintas repo berdasarkan tugas atau referensi issue lengkap. Tampilkan branch tujuan, status review, CI, dan dependensi tiap PR. Hubungkan ke `FEAT-56`, `FEAT-58`, dan `FEAT-59`. Jangan gabungkan issue dari repo berbeda hanya karena nomornya sama.
+
+  **Checkpoint 30 Desember 2026 pukul 13.17 WIB**. Kuota 35%, batas berhenti 10%. Commit lokal `319eb78`, `8f483dc` dan `6f028ce`. Jalankan tes workspace, lalu lanjutkan dari GitHubProvider.changes, PR Worktree, Composer dan Actions. [CI a66eb9a](https://github.com/srctool/gitok/actions/runs/52692332925) berjalan.
 
 #### Contoh alur satu issue di tiga repo
 

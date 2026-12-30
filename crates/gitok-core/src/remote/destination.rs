@@ -14,9 +14,15 @@ static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PushConfig {
     fingerprint: u64,
-    protection: Option<std::sync::Arc<Vec<String>>>,
+    details: Option<std::sync::Arc<PushDetails>>,
+}
+
+// Share both the route and branch rules across workspace snapshots and jobs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct PushDetails {
+    protection: Vec<String>,
     remembered: bool,
-    route: Option<std::sync::Arc<Result<Destination, String>>>,
+    route: Option<Result<Destination, String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,20 +79,31 @@ impl PushConfig {
         let patterns = crate::cleanup::patterns(&config);
         Ok(Self {
             fingerprint,
-            protection: (!patterns.is_empty()).then(|| patterns.into()),
-            remembered,
-            route: Some(route.into()),
+            details: Some(
+                PushDetails {
+                    protection: patterns,
+                    remembered,
+                    route: Some(route),
+                }
+                .into(),
+            ),
         })
     }
 
     pub(crate) fn read_protection(&mut self, repo: &Path) -> Result<(), GitError> {
         let patterns = crate::cleanup::protected_patterns(repo)?;
-        self.protection = (!patterns.is_empty()).then(|| patterns.into());
+        self.details = (!patterns.is_empty()).then(|| {
+            PushDetails {
+                protection: patterns,
+                ..Default::default()
+            }
+            .into()
+        });
         Ok(())
     }
 
     pub fn protection_rules(&self) -> &[String] {
-        self.protection.as_deref().map_or(&[], Vec::as_slice)
+        self.details.as_ref().map_or(&[], |d| &d.protection)
     }
 
     pub fn protects(&self, branch: &str) -> bool {
@@ -97,8 +114,12 @@ impl PushConfig {
         Some(&self.destination().ok()?.branch)
     }
 
+    fn route(&self) -> Option<&Result<Destination, String>> {
+        self.details.as_ref()?.route.as_ref()
+    }
+
     pub fn remembered(&self) -> bool {
-        self.remembered
+        self.details.as_ref().is_some_and(|d| d.remembered)
     }
 
     pub(crate) fn resolved_branch(&self) -> Option<(&str, &str)> {
@@ -138,7 +159,7 @@ impl PushConfig {
     }
 
     pub fn problem(&self) -> Option<&str> {
-        self.route.as_deref()?.as_ref().err().map(String::as_str)
+        self.route()?.as_ref().err().map(String::as_str)
     }
 
     pub fn tracking_ref(&self) -> Option<&str> {
@@ -151,7 +172,7 @@ impl PushConfig {
     }
 
     pub fn summary(&self) -> String {
-        match self.route.as_deref() {
+        match self.route() {
             Some(Ok(d)) => format!("{}/{} · {}", d.remote, d.branch, d.address),
             Some(Err(error)) => error.clone(),
             None => "No push remote".into(),
@@ -159,8 +180,7 @@ impl PushConfig {
     }
 
     pub(super) fn destination(&self) -> Result<&Destination, GitError> {
-        self.route
-            .as_deref()
+        self.route()
             .ok_or_else(|| GitError::Failed("This repository has no remote to push to.".into()))?
             .as_ref()
             .map_err(|s| GitError::Failed(s.clone()))

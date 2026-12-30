@@ -454,13 +454,14 @@ fn pretend_to_be_git() -> ExitCode {
     if is_slow && let Ok(phase) = fs::read_to_string(slow.with_extension("push")) {
         if phase == "sync-before" || phase == "sync-after" {
             if phase == "sync-after" {
-                // Kirim ke alamat langsung agar tracking ref tetap tertinggal.
-                let mut send = arguments.clone();
-                let pos = send.iter().position(|v| v == "--").unwrap() + 1;
-                assert_eq!(send[pos], "origin");
-                send[pos] = slow.with_file_name("auth.git").into();
+                // Simulasikan penerimaan di sisi server. Git versi baru juga
+                // memperbarui tracking ref saat klien mendorong ke URL origin.
                 let status = Command::new(env::var_os(REAL_GIT).unwrap())
-                    .args(send)
+                    .arg("-C")
+                    .arg(slow.with_file_name("auth.git"))
+                    .args(["fetch", "--quiet", "--no-recurse-submodules"])
+                    .arg(slow.with_file_name("project").join("libs/auth"))
+                    .arg("refs/heads/main:refs/heads/main")
                     .status()
                     .unwrap();
                 assert!(status.success());

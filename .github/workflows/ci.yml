@@ -241,3 +241,18 @@ jobs:
           env -u DISPLAY GITOK_CHECK_PREREQUISITES=desktop program/flows run program/gitok
           env -u DISPLAY GITOK_CHECK_PREREQUISITES=1 program/flows run program/gitok
           env -u DISPLAY program/flows run program/gitok
+      # Satu layar per OS untuk skenario tambahan. Alur lengkap di atas
+      # tetap berjalan pada X11 dan Wayland.
+      - name: Check recovery and the five-click workflow
+        if: matrix.display != 'Wayland'
+        timeout-minutes: 8
+        run: |
+          display=()
+          if [ "$RUNNER_OS" = Linux ]; then
+            display=(env -u WAYLAND_DISPLAY xvfb-run --auto-servernum)
+          fi
+          for scenario in CHECK_RECOVERY CHECK_SYNC_RECEIPTS CHECK_HEALTH CHECK_COMMIT_RECOVERY CHECK_UPSTREAM MEASURE_PATH; do
+            echo "::group::$scenario"
+            "${display[@]}" env "GITOK_$scenario=1" program/flows run "program/${{ matrix.program }}"
+            echo "::endgroup::"
+          done

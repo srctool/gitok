@@ -4,9 +4,9 @@
 
 ## Urutan kerja
 
-**Aktif · [FEAT-25.01 — Workspace Snapshots](#riwayat-lokal-dan-snapshot)**
+**Aktif · [FEAT-65 — Cross-Repo History Search](#workspace-dan-submodule)**
 
-Tinjau ukuran, isi staging dan file yang dikecualikan sebelum menyimpan snapshot bernama. Lanjutkan ke Compare dan Restore per repo.
+Cari commit di repo pilihan, uji hasil parsial dan buka diff di repo asal. Berikutnya kerjakan grafik submodule.
 
 [Stabilisasi](#fase-stabilisasi-operasi-git) · [Antrean fitur](#antrean-fitur) · [Verifikasi dan rilis](#verifikasi-dan-rilis) · [Cara mencatat progres](#panduan-pelacakan) · [Target versi awal](#roadmap-versi)
 
@@ -34,7 +34,7 @@ Workspace Branch Sets selesai. Lanjutkan dari baris terbuka pertama. Bila hanya 
 | 1 · Selesai | [Aktifkan satu tugas di beberapa repo](#workspace-dan-submodule) | `FEAT-64` memakai pratinjau `FEAT-55`. Uji dua repo dengan branch berbeda, kegagalan sebagian, dan buka ulang sesi tanpa checkout. |
 | 2 · Selesai | Cegah perubahan yang tidak disengaja | [`FEAT-54` · Protected Branch](#operasi-git-sehari-hari) lalu [`FEAT-32` · Gitignore Assistant](#gitignore-assistant). Sepakati cakupan aturan di `FEAT-32.01` sebelum implementasi `.02`–`.04`. |
 | 3 · Selesai | [Rapikan Settings](#ux-21-combobox-di-settings) | `UX-21.01`–`UX-21.05`. Uji klik dan keyboard pada komponen pertama sebelum memperluasnya ke semua pilihan. |
-| 4 | [Pulihkan perubahan lokal](#riwayat-lokal-dan-snapshot) | `FEAT-24` lalu `FEAT-25.01`–`FEAT-25.03`. Tentukan pengecualian file sensitif, kuota, dan retensi saat merancang penyimpanan. |
+| 4 · Selesai | [Pulihkan perubahan lokal](#riwayat-lokal-dan-snapshot) | `FEAT-24` lalu `FEAT-25.01`–`FEAT-25.03`. Tentukan pengecualian file sensitif, kuota, dan retensi saat merancang penyimpanan. |
 | 5 | [Telusuri pekerjaan lintas repo](#workspace-dan-submodule) | `FEAT-65` → `FEAT-66` → `FEAT-67` → `FEAT-69`. Gunakan pencarian, perbandingan submodule, dan integrasi PR yang sudah ada. |
 | 6 | [Kelola pekerjaan per repo](#alat-kerja-git) | `FEAT-26` memakai log `ENG-05`. Lanjut ke `FEAT-28`, `FEAT-30`, lalu [`FEAT-68`](#workspace-dan-submodule) yang membutuhkan tag dan changelog per repo. |
 | 7 | Diagnosis, patch, dan pertukaran riwayat | [`FEAT-31` dan `FEAT-35`](#alat-kerja-git), lalu [review rebase (`FEAT-74`), ekspor ZIP (`FEAT-75`), dan transfer offline (`FEAT-76`)](#fitur-pilihan-yang-cukup-memakai-git-cli). |
@@ -629,11 +629,9 @@ Pada [`git push fork`](https://git-scm.com/docs/git-push), `fork` adalah nama re
 ### Riwayat lokal dan snapshot
 
 - [x] `FEAT-24` **Local History**: Simpan riwayat lokal perubahan yang belum di-commit. Izinkan pengguna membandingkan dan memulihkan versi file yang pernah direkam. Batasi masa simpan, penggunaan disk, dan cakupan file sensitif. **Selesai 30 Desember 2026**. Commit [2abbab1](https://github.com/srctool/gitok/commit/2abbab1). Di macOS, 607 tes lulus, 9 diabaikan. Enam pemeriksaan GUI mencakup simpan manual, Compare, Restore dan cadangan sebelum pemulihan. Clippy Core juga lulus untuk target Windows. Teks UTF-8 sampai 512 KiB per file, 256 versi, 8 MiB dan tujuh hari per kanal. Abaikan file sensitif dan symlink.
-- [ ] `FEAT-25.01` **Workspace Snapshots**: Simpan snapshot bernama sebelum menjalankan agent atau mengubah banyak repo. Catat branch, HEAD, staging, perubahan lokal, dan pointer submodule per repo. Tampilkan pengecualian serta ukuran sebelum menyimpan.
-
-  **Checkpoint 30 Desember 2026 pukul 12.52 WIB**. Kuota terakhir 82%, batas berhenti 10%. Acuan `2abbab1`. Pratinjau snapshot lokal lulus dua tes Core, termasuk submodule bertingkat. Lanjutkan dialog palet perintah, validasi saat simpan dan tes GUI. Periksa status CI terbaru untuk Ignore dan Local History.
-- [ ] `FEAT-25.02` **Compare dan Restore**: Bandingkan snapshot dengan kondisi saat ini, pilih repo yang ingin dipulihkan, dan tampilkan potensi bentrok. Uji pemulihan partial staging dan submodule bertingkat tanpa menimpa edit baru.
-- [ ] `FEAT-25.03` **Penyimpanan snapshot**: Beri pilihan untuk mengecualikan file sensitif, mengatur kuota dan masa simpan, serta menghapus snapshot lokal. Tandai snapshot yang hanya berhasil sebagian.
+- [x] `FEAT-25.01` **Workspace Snapshots**: Simpan snapshot bernama sebelum menjalankan agent atau mengubah banyak repo. Catat branch, HEAD, staging, perubahan lokal, dan pointer submodule per repo. Tampilkan pengecualian serta ukuran sebelum menyimpan. **Selesai 30 Desember 2026**. Commit `998d5db`. Dua tes Core dan empat pemeriksaan GUI lulus di macOS untuk dua repo, pengecualian file sensitif, perubahan setelah pratinjau dan pembukaan ulang. Clippy Core lulus pada target Windows. Akses lewat palet perintah **Workspace snapshots**.
+- [x] `FEAT-25.02` **Compare dan Restore**: Bandingkan snapshot dengan kondisi saat ini, pilih repo yang ingin dipulihkan, dan tampilkan potensi bentrok. Uji pemulihan partial staging dan submodule bertingkat tanpa menimpa edit baru. **Selesai 30 Desember 2026**. Commit `4fb19ff`. Lima tes Core dan delapan pemeriksaan GUI lulus di macOS. Perubahan baru dan perbedaan branch memblokir pemulihan, staging parsial dan pointer anak bertingkat dipulihkan terpisah. Clippy Core juga lulus pada target Windows.
+- [x] `FEAT-25.03` **Penyimpanan snapshot**: Beri pilihan untuk mengecualikan file sensitif, mengatur kuota dan masa simpan, serta menghapus snapshot lokal. Tandai snapshot yang hanya berhasil sebagian. **Selesai 30 Desember 2026**. Commit `744f23b`. Atur masa simpan 7/14/30 hari dan kuota 16/32/64 MiB. Penghapusan perlu konfirmasi. Di macOS 613 tes workspace lulus, 9 diabaikan, 11 pemeriksaan GUI snapshot lulus. Uji snapshot dan Local History lulus lima kali berturut-turut setelah perbaikan pelepasan kunci. Clippy Core lulus pada target Windows.
 
 ### Alat kerja Git
 
@@ -744,6 +742,8 @@ Tabel ini menunjukkan hubungan [template commit](#alat-kerja-git), [Issues dan P
 - [x] `FEAT-64` **Workspace Branch Sets**. Simpan kombinasi branch per repo dengan nama tugas, misalnya `frontend` di `feat/login` dan `backend` di `main`. Saat pengguna memilih **Activate**, tinjau perbedaan dan branch yang hilang sebelum menjalankan `FEAT-55`. Membuka sesi `FEAT-46` tetap tidak memicu checkout. **Selesai 30 Desember 2026** di [fcda21f](https://github.com/srctool/gitok/commit/fcda21f). Tes macOS dengan Git 2.51.0 lulus 595, diabaikan 9. Sepuluh pemeriksaan GUI memverifikasi dua tujuan berbeda, sesi tanpa checkout, branch hilang, pemulihan parsial dan perpindahan repo. Tes Core memblokir penggantian gitdir dan penimpaan file lokal yang diabaikan.
 
 - [ ] `FEAT-65` **Cross-Repo History Search**. Jalankan pencarian `FEAT-51` untuk pesan commit, perubahan kode, atau nomor issue di repo pilihan. Kelompokkan hasil menurut repo, buka diff di repo asal, dan tampilkan hasil yang sudah tersedia meski satu repo gagal dibaca.
+
+  **Checkpoint 30 Desember 2026 pukul 13.09 WIB**. Kuota tersisa 48%, batas berhenti 10%. Snapshot selesai di `744f23b`. Pencarian lintas repo masih lokal, empat tes Core lulus. Lanjutkan uji GUI dua repo dan repo kosong, lalu cek diff hasil -S. Pantau ulang Core macOS setelah perbaikan kunci arsip dari [CI 2c55780](https://github.com/srctool/gitok/actions/runs/52690235312).
 - [ ] `FEAT-66` **Submodule Dependency Graph**. Gambarkan hubungan induk dan submodule bertingkat. Pada tiap hubungan, tampilkan commit yang dicatat induk dan HEAD lokal submodule. Sorot perbedaan dan submodule yang belum tersedia. Hubungkan ke perbandingan `FEAT-19` dan pratinjau sinkronisasi `FEAT-10`.
 - [ ] `FEAT-67` **Cross-Repo Commit Timeline**. Gabungkan commit dari repo pilihan dalam satu urutan waktu. Tampilkan repo, penulis, waktu, dan ringkasan tiap commit. Sediakan filter repo dan tanggal serta akses langsung ke detail commit. Hindari entri ganda bila satu repo muncul di beberapa grup.
 - [ ] `FEAT-68` **Workspace Release Manager**. Perluas `FEAT-30` dengan rencana versi, tag, dan changelog per repo. Periksa tag yang sudah ada dan kesesuaian pointer submodule sebelum rilis. Pisahkan pembuatan tag lokal dari publikasi dan catat hasil per repo agar langkah yang berhasil tidak diulang.

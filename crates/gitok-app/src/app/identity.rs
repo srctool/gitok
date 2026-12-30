@@ -1,6 +1,7 @@
 //! Acuan identitas lokal Gitok. Jangan menulis konfigurasi Git.
 use super::Gitok;
 use crate::i18n::operations as operations_text;
+use crate::i18n::profiles as profile_text;
 use crate::{
     components::{button, hint},
     theme,
@@ -12,15 +13,24 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
 };
+use std::path::Path;
 
 impl Gitok {
     pub(super) fn identity_warning(&self, status: &RepoStatus) -> Option<String> {
-        self.identity_difference(status.identity.as_deref().map(String::as_str))
+        self.identity_difference(
+            self.navigation.repo()?,
+            status.identity.as_deref().map(String::as_str),
+        )
     }
 
-    pub(super) fn identity_difference(&self, active: Option<&str>) -> Option<String> {
-        let scope = self.settings_scope()?;
-        let expected = self.settings.expected_identity(&scope)?;
+    pub(super) fn identity_difference(&self, repo: &Path, active: Option<&str>) -> Option<String> {
+        let scope = self.settings_scope();
+        let expected = self
+            .settings
+            .profiles()
+            .active(repo)
+            .map(|(_, value)| value)
+            .or_else(|| self.settings.expected_identity(scope.as_deref()?))?;
         (Some(expected) != active).then(|| operations_text::identity_mismatch(expected, active))
     }
 
@@ -38,18 +48,32 @@ impl Gitok {
         let label = warning.clone().unwrap_or_else(|| {
             operations_text::branch_identity(&status.branch.label(), current.as_deref())
         });
+        let profile = self
+            .navigation
+            .repo()
+            .and_then(|repo| self.settings.profiles().active(repo));
+        let label = if let Some((name, _)) = profile {
+            profile_text::label(name, &label)
+        } else {
+            label
+        };
         let saved = expected.is_some();
-        let action = if saved {
+        let action = if profile.is_some() {
+            profile_text::TITLE
+        } else if saved {
             operations_text::CLEAR_EXPECTATION
         } else {
             operations_text::EXPECT_THIS_IDENTITY
         };
-        let enabled = scope.is_some() && (saved || current.is_some());
-        let tip = if saved {
+        let enabled = profile.is_some() || scope.is_some() && (saved || current.is_some());
+        let tip = if profile.is_some() {
+            profile_text::HELP
+        } else if saved {
             operations_text::CLEAR_IDENTITY_HINT
         } else {
             operations_text::SAVE_IDENTITY_HINT
         };
+        let assigned = profile.is_some();
         h_flex()
             .gap_2()
             .py_1()
@@ -69,7 +93,11 @@ impl Gitok {
             )
             .child(hint(
                 button("expected-identity", action, enabled, cx).when(enabled, |b| {
-                    b.on_click(cx.listener(move |app, _, _, cx| {
+                    b.on_click(cx.listener(move |app, _, window, cx| {
+                        if assigned {
+                            app.profiles(window, cx);
+                            return;
+                        }
                         let Some(key) = scope.clone() else { return };
                         if app.settings_scope().as_ref() != Some(&key) {
                             return;

@@ -252,6 +252,17 @@ supports UTF-8 text files up to 2 MiB and 50,000 lines each.
 
 ### Git identity
 
+Open **Repository profiles** from the Command Palette to see the active
+author and committer for every repository. Choose **Change**, name a
+profile such as Work, Personal or a client, then choose **Use current
+identity**. Review the expected identity and mismatch warning before
+saving. Reuse a profile in another repository with **Use profile**.
+
+A repository profile takes precedence over the workspace expectation in
+all workspaces that contain that path. **Use workspace default** restores
+the previous check. Unassigned profiles can be deleted. These choices
+change Gitok warnings only. Git continues to choose the commit identity.
+
 Check your Git name and email above the commit draft or in **Remotes**.
 Gitok shows both the author and committer if they differ.
 

@@ -50,6 +50,7 @@ enum Choice {
     Health,
     LocalHistory,
     Snapshots,
+    Profiles,
     WorkspacePulls,
     DependencyGraph,
     WorkspaceSearch,
@@ -251,6 +252,7 @@ impl Gitok {
                 Choice::LocalHistory,
             ));
             entries.push(Entry::new(crate::i18n::snapshots::TITLE, Choice::Snapshots));
+            entries.push(Entry::new(crate::i18n::profiles::TITLE, Choice::Profiles));
             entries.push(Entry::new(
                 crate::i18n::workspace_pulls::TITLE,
                 Choice::WorkspacePulls,
@@ -432,6 +434,9 @@ impl Palette {
                 }
                 Choice::WorkspacePulls => {
                     app.workspace_pulls(window, owner);
+                }
+                Choice::Profiles => {
+                    app.profiles(window, owner);
                 }
                 Choice::Snapshots => {
                     app.snapshots(window, owner);

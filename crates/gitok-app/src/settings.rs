@@ -15,7 +15,9 @@ use serde_json::{Map, Value};
 use crate::platform::programs::Kind;
 
 mod format;
+mod profiles;
 mod templates;
+pub(crate) use profiles::Profiles;
 pub(crate) use templates::{CommitFormat, CommitTemplates, TemplateId};
 
 const FILE: &str = "settings.json";
@@ -195,6 +197,7 @@ impl MessageStyle {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Content {
+    profiles: Profiles,
     branch_sets: BTreeMap<String, BTreeMap<String, BranchSet>>,
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,

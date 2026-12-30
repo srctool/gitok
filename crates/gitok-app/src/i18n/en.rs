@@ -20,6 +20,7 @@ pub(crate) mod navigation;
 pub(crate) mod operations;
 pub(crate) mod platform;
 pub(crate) mod preferences;
+pub(crate) mod profiles;
 pub(crate) mod progress;
 pub(crate) mod protection;
 pub(crate) mod remotes;

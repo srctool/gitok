@@ -58,6 +58,7 @@ mod frames;
 mod ignore;
 mod load;
 mod local_history;
+mod profiles;
 mod protection;
 mod recovery;
 mod snapshots;
@@ -270,6 +271,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_CONSOLE").is_some() {
             console::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_PROFILES").is_some() {
+            profiles::check(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_IGNORE").is_some() {

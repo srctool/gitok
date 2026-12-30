@@ -73,8 +73,18 @@ pub(super) struct Targets {
 
 impl Gitok {
     fn batch_targets(&self, batch: Batch) -> Vec<Target> {
-        let warning =
-            |path: &Path| self.identity_warning(self.project.workspace()?.find(path)?.status()?);
+        let warning = |path: &Path| {
+            self.identity_difference(
+                path,
+                self.project
+                    .workspace()?
+                    .find(path)?
+                    .status()?
+                    .identity
+                    .as_deref()
+                    .map(String::as_str),
+            )
+        };
         match batch {
             Batch::Push => self
                 .push_all_targets()

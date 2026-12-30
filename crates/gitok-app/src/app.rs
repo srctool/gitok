@@ -49,6 +49,7 @@ mod outside;
 mod page;
 mod palette;
 mod preferences;
+mod profiles;
 mod project;
 mod protection;
 mod pull_composer;

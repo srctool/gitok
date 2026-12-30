@@ -2,13 +2,11 @@
 
 ## Rilis Linux
 
-- [ ] `ISSUE-01` Perbaiki kegagalan `./scripts/package-linux.sh` di GitHub Actions (`Permission denied`, kode keluar `126`).
+- [x] `ISSUE-01` Perbaiki kegagalan `./scripts/package-linux.sh` di GitHub Actions (`Permission denied`, kode keluar `126`).
 
   Pada runner `ubuntu-24.04`, langkah [Linux → Package](.github/workflows/release.yml#L203) menjalankan [skrip pengemasan](scripts/package-linux.sh) secara langsung. Saat gagal, Git mencatat skrip dengan mode `100644` tanpa izin eksekusi. Proses berhenti sebelum pembuatan paket dimulai.
 
-  **Checkpoint 27 Desember 2026**. Mode skrip diubah menjadi `100755` tanpa mengubah isi. Pemeriksaan `sh -n` lulus. Checkout bersih dari patch di repo sementara mempertahankan izin eksekusi. Di macOS, skrip berjalan sampai pemeriksaan OS dan keluar dengan kode `1` sesuai rancangan. Verifikasi Ubuntu masih menunggu revisi yang memuat perbaikan ini.
-
-  **Verifikasi perbaikan** dengan menjalankan ulang job Linux dari checkout bersih. Pastikan langkah **Package** berhasil dan kelima paket terunggah sebagai artefak `release-linux`.
+  **Selesai 30 Desember 2026**. Pada revisi `3c1bf60`, Git mencatat mode `100755`. [Job Linux v0.2.2](https://github.com/srctool/gitok/actions/runs/52682104652/job/163060391375) di Ubuntu 24.04 berhasil mengemas dan mengunggah tar.gz, AppImage, deb, rpm dan Flatpak sebagai [artefak release-linux](https://github.com/srctool/gitok/actions/runs/52682104652/artifacts/18212721639). Publikasi rilis dilewati karena [penandatanganan macOS gagal](https://github.com/srctool/gitok/actions/runs/52682104652/job/163060389679). Tindak lanjut ada di [REL-02](NEXT.md#persiapan-rilis-stabil-v100).
 
   **Log GitHub Actions**
 

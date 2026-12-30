@@ -47,18 +47,14 @@ jobs:
   core:
     needs: changes
     if: needs.changes.outputs.docs != 'true'
-    # Only the two macOS legs share a lock. Never cancel a sibling job.
-    concurrency:
-      group: ${{ github.run_id }}-${{ matrix.os }}-${{ matrix.os == 'macos-15' && 'native' || 'core' }}
-      cancel-in-progress: false
     name: Core (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04]
+        os: [windows-2025, ubuntu-24.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,13 +93,10 @@ jobs:
   app:
     needs: changes
     if: needs.changes.outputs.docs != 'true'
-    # Only the two macOS legs share a lock. Never cancel a sibling job.
-    concurrency:
-      group: ${{ github.run_id }}-${{ matrix.os }}-${{ matrix.os == 'macos-15' && 'native' || 'app' }}
-      cancel-in-progress: false
-    name: App (${{ matrix.os }})
+    # One ARM64 allocation covers App, Core and the native window tests.
+    name: ${{ matrix.os == 'macos-15' && 'App + Core + Window' || 'App' }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 110 || 60 }}
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -125,7 +118,9 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libfreetype-dev
           pkg-config --print-errors --modversion xkbcommon xkbcommon-x11 fontconfig freetype2
       - name: Versions
-        run: rustc --version --verbose
+        run: |
+          rustc --version --verbose
+          git --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ github.job }}-${{ matrix.os }}
@@ -151,13 +146,14 @@ jobs:
         run: cargo test -p gitok-app --locked -- --ignored files_move_to_the_real_trash
       # Jendelanya tetap diuji walau ada tes yang gagal.
       - name: Build
+        id: build
         if: ${{ !cancelled() }}
         run: |
           cargo build -p gitok-app --locked
           flows=$(cargo test -p gitok-app --locked --test flows --no-run --message-format=json |
             jq --raw-output 'select(.target.name? == "flows") | .executable // empty')
           cp "$flows" "target/debug/flows${{ runner.os == 'Windows' && '.exe' || '' }}"
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gitok-${{ matrix.os }}
@@ -170,6 +166,28 @@ jobs:
           retention-days: 3
           overwrite: true
 
+      # Keep the checks independent. A failed App test must not suppress Core.
+      - name: macOS window and desktop prerequisites
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          target/debug/gitok --version
+          bash scripts/ci-window.sh desktop target/debug/gitok
+      - name: macOS recovery and the five-click workflow
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.build.outcome == 'success' }}
+        timeout-minutes: 12
+        run: bash scripts/ci-window.sh scenarios target/debug/gitok
+      - name: Lint Core on macOS
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: cargo clippy -p gitok-core --all-targets --locked -- -D warnings
+      - name: Test Core on macOS
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: cargo test -p gitok-core --locked --no-fail-fast
+      - name: Test minimum Git on macOS
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 20
+        run: bash scripts/test-minimum-git.sh
+
   window:
     name: Window (${{ matrix.name }})
     needs: [changes, app]
@@ -181,7 +199,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-15, program: gitok }
           - { name: Windows, os: windows-2025, program: gitok.exe }
           - { name: Linux X11, os: ubuntu-24.04, program: gitok, display: X11 }
           - { name: Linux Wayland, os: ubuntu-24.04, program: gitok, display: Wayland }
@@ -205,15 +222,9 @@ jobs:
           chmod +x program/*
           "program/${{ matrix.program }}" --version
           git --version
-      - name: Check Git and optional GitHub CLI from the desktop
-        if: runner.os != 'Linux'
-        run: GITOK_CHECK_PREREQUISITES=desktop program/flows run "program/${{ matrix.program }}"
-      - name: Open a window and run the flows
-        if: runner.os != 'Linux'
-        run: |
-          "program/${{ matrix.program }}" --check-window .
-          GITOK_CHECK_PREREQUISITES=1 program/flows run "program/${{ matrix.program }}"
-          program/flows run "program/${{ matrix.program }}"
+      - name: Windows window and desktop prerequisites
+        if: runner.os == 'Windows'
+        run: bash scripts/ci-window.sh desktop "program/${{ matrix.program }}"
       - name: Open a window and run the flows on X11
         if: matrix.display == 'X11'
         run: |
@@ -246,13 +257,4 @@ jobs:
       - name: Check recovery and the five-click workflow
         if: matrix.display != 'Wayland'
         timeout-minutes: 12
-        run: |
-          display=()
-          if [ "$RUNNER_OS" = Linux ]; then
-            display=(env -u WAYLAND_DISPLAY xvfb-run --auto-servernum)
-          fi
-          for scenario in CHECK_RECOVERY CHECK_SYNC_RECEIPTS CHECK_HEALTH CHECK_COMMIT_RECOVERY CHECK_UPSTREAM MEASURE_PATH CHECK_WORKSPACE_BRANCH CHECK_PROTECTION CHECK_COMBOBOX CHECK_LOCAL_HISTORY CHECK_SNAPSHOTS CHECK_WORKSPACE_SEARCH CHECK_DEPENDENCY_GRAPH CHECK_WORKSPACE_PULLS CHECK_CONSOLE CHECK_PROFILES CHECK_PATCH CHECK_RANGE_DIFF CHECK_ARCHIVE CHECK_BUNDLE CHECK_WORKFLOWS CHECK_LFS CHECK_BISECT CHECK_RELEASE CHECK_WORKSPACE_RELEASE CHECK_IGNORE; do
-            echo "::group::$scenario"
-            "${display[@]}" env "GITOK_$scenario=1" program/flows run "program/${{ matrix.program }}"
-            echo "::endgroup::"
-          done
+        run: bash scripts/ci-window.sh scenarios "program/${{ matrix.program }}"

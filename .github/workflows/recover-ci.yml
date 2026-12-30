@@ -16,7 +16,7 @@ jobs:
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.conclusion == 'failure' &&
+      contains(fromJSON('["failure","cancelled"]'), github.event.workflow_run.conclusion) &&
       github.event.workflow_run.run_attempt <= 3
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -43,26 +43,18 @@ jobs:
               failed = [j for j in jobs if j['conclusion'] not in ('success', 'skipped')]
               if not failed:
                   return False
-              lost = set()
               for job in failed:
-                  notes = api(f"/check-runs/{job['id']}/annotations")
+                  if job['steps'] or job['conclusion'] not in ('failure', 'cancelled'):
+                      return False
+                  notes = api(f"/check-runs/{job['id']}/annotations?per_page=100")
                   messages = [n['message'].lower() for n in notes if n['annotation_level'] == 'failure']
-                  if not job['steps'] and any(m.startswith((
+                  if len(notes) >= 100 or not messages or not all(m.startswith((
                       'the job was not acquired by runner of type hosted',
                       'internal server error. correlation id:',
                       'the service is temporarily unavailable',
                   )) for m in messages):
-                      lost.add(job['name'])
-              for job in failed:
-                  if job['name'] in lost:
-                      continue
-                  # A missing macOS artifact follows a confirmed lost App runner.
-                  broken = [s for s in job['steps'] if s['conclusion'] == 'failure']
-                  if (job['name'] == 'Window (macOS)' and 'App (macos-15)' in lost
-                          and len(broken) == 1 and 'actions/download-artifact@' in broken[0]['name']):
-                      continue
-                  return False
-              return bool(lost)
+                      return False
+              return True
 
           with open(os.environ['GITHUB_EVENT_PATH']) as f:
               run = json.load(f)['workflow_run']
@@ -70,13 +62,13 @@ jobs:
           path = f"/actions/runs/{run['id']}"
           if run['path'] != '.github/workflows/ci.yml' or not 1 <= attempt <= 3:
               raise SystemExit(0)
-          jobs = api(f'{path}/attempts/{attempt}/jobs?per_page=100')['jobs']
-          if not eligible(jobs):
+          result = api(f'{path}/attempts/{attempt}/jobs?per_page=100')
+          if result['total_count'] != len(result['jobs']) or not eligible(result['jobs']):
               print('No isolated runner infrastructure failure.')
               raise SystemExit(0)
           time.sleep(60 * 2 ** (attempt - 1))
           current = api(path)
-          if (current['status'] == 'completed' and current['conclusion'] == 'failure'
+          if (current['status'] == 'completed' and current['conclusion'] == run['conclusion']
                   and current['run_attempt'] == attempt
                   and api('/git/ref/heads/main')['object']['sha'] == run['head_sha']):
               api(path + '/rerun-failed-jobs', '--method', 'POST')

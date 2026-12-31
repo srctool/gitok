@@ -8,17 +8,20 @@ use crate::app::{
     chooser::Chooser, git_check::NOT_INSTALLED, navigation::Navigation, project::Project,
 };
 
+mod accessibility;
+
 pub(super) async fn run(flow: &mut Flow<'_>) {
     let record = match env::var("GITOK_VISUAL").as_deref() {
+        Ok("accessibility") => return accessibility::run(flow).await,
         Ok("changes") => return changes(flow).await,
         Ok("sidebar") => return sidebar(flow).await,
         Ok("history") => return history(flow).await,
         Ok("settings") => return settings(flow).await,
         Ok("record") => true,
         Ok("check") => false,
-        _ => {
-            check::fail("GITOK_VISUAL must be record, check, changes, history, settings or sidebar")
-        }
+        _ => check::fail(
+            "GITOK_VISUAL must be record, check, accessibility, changes, history, settings or sidebar",
+        ),
     };
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let references = manifest.join("tests/visual").join(env::consts::OS);

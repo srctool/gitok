@@ -172,6 +172,13 @@ pub(crate) fn push_label(label: &str, destination: Option<&str>) -> String {
     }
 }
 
+pub(crate) fn preview_label(title: &str, count: Option<u32>) -> String {
+    match count {
+        Some(n) => format!("{title}, {}", super::number(n as usize)),
+        None => format!("{title}, count unknown"),
+    }
+}
+
 pub(crate) fn preview_count(incoming: bool, count: Option<u32>) -> String {
     let arrow = if incoming { '↓' } else { '↑' };
     match count {
@@ -250,6 +257,14 @@ mod tests {
         assert_eq!(preview_count(true, Some(1234)), "↓1,234");
         assert_eq!(preview_count(false, None), "↑?");
         assert_eq!(preview_count(false, Some(0)), "↑0");
+        assert_eq!(
+            preview_label(PREVIEW_INCOMING, Some(1234)),
+            "Preview incoming commits, 1,234"
+        );
+        assert_eq!(
+            preview_label(PREVIEW_OUTGOING, None),
+            "Preview outgoing commits, count unknown"
+        );
     }
 
     #[test]

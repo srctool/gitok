@@ -15,7 +15,13 @@ path = "src/main.rs"
 # Identitas aplikasi yang dirilis. Tanpa fitur ini hasilnya selalu Gitok Dev.
 production = []
 # Pengambilan gambar dari scene GPUI untuk tes regresi visual.
-visual-tests = ["gpui-kit/test-support"]
+visual-tests = [
+    "gpui-kit/test-support",
+    "objc2-app-kit/NSAccessibilityProtocols",
+    "objc2-app-kit/NSApplication",
+    "objc2-app-kit/NSView",
+    "objc2-app-kit/NSWindow",
+]
 # Histogram latensi input dan interval presentasi, khusus pengukuran Gitok Dev.
 frame-metrics = ["gpui-kit/profiler"]
 

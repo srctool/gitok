@@ -230,8 +230,9 @@ impl Gitok {
                     operations_text::SHOW_DETAILS
                 };
                 let mut actions = gpui_kit::component::v_flex().flex_none().gap_1().child(
-                    outlined(button("toggle-error", toggle, true, cx), cx).on_click(cx.listener(
-                        |app, _, _, cx| {
+                    outlined(button("toggle-error", toggle, true, cx), cx)
+                        .aria_expanded(expanded)
+                        .on_click(cx.listener(|app, _, _, cx| {
                             if let Some(Notice {
                                 kind: Kind::Operation { expanded, .. },
                                 ..
@@ -240,8 +241,7 @@ impl Gitok {
                                 *expanded = !*expanded;
                                 cx.notify();
                             }
-                        },
-                    )),
+                        })),
                 );
                 if let Some(path) = review
                     && self.git_ready()
@@ -493,14 +493,14 @@ impl Gitok {
             operations_text::SHOW_DETAILS
         };
         choices = choices.child(
-            outlined(button("batch-details", toggle, true, cx), cx).on_click(cx.listener(
-                |app, _, _, cx| {
+            outlined(button("batch-details", toggle, true, cx), cx)
+                .aria_expanded(failure.expanded)
+                .on_click(cx.listener(|app, _, _, cx| {
                     if let Some(failure) = &mut app.batch_failure {
                         failure.expanded = !failure.expanded;
                         cx.notify();
                     }
-                },
-            )),
+                })),
         );
         let mut shown = if failure.expanded {
             let details = failure.text.clone();

@@ -463,8 +463,9 @@ impl Gitok {
                 };
                 let count = text::preview_count(incoming, remote.count);
                 let path = repo.path.clone();
-                let preview =
-                    button(id, count, true, cx).on_click(cx.listener(move |app, _, _, cx| {
+                let preview = button(id, count, true, cx)
+                    .aria_label(text::preview_label(title, remote.count))
+                    .on_click(cx.listener(move |app, _, _, cx| {
                         if app.navigation.repo() == Some(&path) {
                             app.show_page(Page::History, cx);
                             app.filter_graph(Some(filter.clone()), cx);
@@ -580,6 +581,9 @@ impl Gitok {
                 _ => text::waiting(&progress, waiting),
             };
             h_flex()
+                .id("operation-progress")
+                .role(gpui_kit::Role::Status)
+                .aria_label(text.clone())
                 .gap_2()
                 .child(Spinner::new().xsmall())
                 .child(div().min_w_0().truncate().child(text))

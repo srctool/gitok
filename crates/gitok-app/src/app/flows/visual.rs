@@ -11,9 +11,10 @@ use crate::app::{
 pub(super) async fn run(flow: &mut Flow<'_>) {
     let record = match env::var("GITOK_VISUAL").as_deref() {
         Ok("changes") => return changes(flow).await,
+        Ok("sidebar") => return sidebar(flow).await,
         Ok("record") => true,
         Ok("check") => false,
-        _ => check::fail("GITOK_VISUAL must be record, check or changes"),
+        _ => check::fail("GITOK_VISUAL must be record, check, changes or sidebar"),
     };
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let references = manifest.join("tests/visual").join(env::consts::OS);
@@ -111,13 +112,78 @@ fn capture(flow: &mut Flow<'_>, width: u32, height: u32, scale: u32) -> RgbaImag
     })
 }
 
-async fn changes(flow: &mut Flow<'_>) {
-    use super::{FontSize, px};
+fn results_for(section: &str) -> std::path::PathBuf {
     let results = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/visual")
         .join(env::consts::OS)
-        .join("changes");
+        .join(section);
     fs::create_dir_all(&results).unwrap();
+    results
+}
+
+async fn settled_frame(flow: &mut Flow<'_>, width: u32, height: u32) -> RgbaImage {
+    flow.pause(Duration::from_millis(350)).await;
+    // macOS dapat mengembalikan skala Retina selama resize.
+    flow.with_window(|w, _| w.set_scale_factor(1.));
+    flow.draw();
+    flow.draw();
+    capture(flow, width, height, 1)
+}
+
+async fn sidebar(flow: &mut Flow<'_>) {
+    use super::{FontSize, Panel, Settings, folders, px};
+    let results = results_for("sidebar");
+    let root = flow.with(|app, _, _| app.navigation.repo().unwrap().clone());
+    let extra =
+        root.with_file_name("long-repository-name-with-unicode-東京-and-a-very-long-suffix");
+    flow.with(|app, w, cx| app.open_folders(vec![extra.clone()], w, cx));
+    flow.idle().await;
+    assert_eq!(flow.status(&extra).unstaged.len(), 12);
+    for width in [158., 380., 210.] {
+        flow.draw();
+        flow.with(|app, w, cx| {
+            app.panes
+                .update(cx, |state, cx| state.resize_panel(0, px(width), w, cx));
+        });
+        flow.draw();
+        for (name, theme) in [("light", Scheme::Light), ("dark", Scheme::Dark)] {
+            flow.with(|app, w, cx| {
+                app.update = None;
+                app.choose_appearance(
+                    Appearance {
+                        theme,
+                        font: FontSize::Large,
+                    },
+                    w,
+                    cx,
+                );
+                let ix = app.sidebar_index(&extra, cx).expect("added repository");
+                app.repositories_place.rows.of(ix, cx).focus(w, cx);
+            });
+            flow.draw();
+            flow.press("up");
+            flow.draw();
+            assert!(flow.with(|app, _, _| app.navigation.repo() != Some(&extra)));
+            flow.press("down");
+            flow.draw();
+            assert!(flow.with(|app, _, _| app.navigation.repo() == Some(&extra)));
+            let frame = settled_frame(flow, 900, 540).await;
+            let file = format!("{name}-{width}.png");
+            frame.save(results.join(&file)).unwrap();
+            let actual = flow.with(|app, _, cx| app.panes.read(cx).sizes()[0]);
+            assert_eq!(actual, px(width));
+            assert_eq!(
+                Settings::load(folders::settings()).0.width(Panel::Sidebar),
+                width
+            );
+            println!("recorded {file}, sidebar width retained");
+        }
+    }
+}
+
+async fn changes(flow: &mut Flow<'_>) {
+    use super::{FontSize, px};
+    let results = results_for("changes");
     let repo = flow.with(|app, _, _| app.navigation.repo().unwrap().to_owned());
     assert_eq!(flow.status(&repo).unstaged.len(), 40);
     for (width, height) in [(800, 480), (1280, 800)] {
@@ -164,12 +230,7 @@ async fn changes(flow: &mut Flow<'_>) {
                             });
                         });
                     }
-                    flow.pause(Duration::from_millis(350)).await;
-                    // macOS dapat mengembalikan skala Retina selama resize.
-                    flow.with_window(|w, _| w.set_scale_factor(1.));
-                    flow.draw();
-                    flow.draw();
-                    let frame = capture(flow, width, height, 1);
+                    let frame = settled_frame(flow, width, height).await;
                     let more = flow.control_center(super::MORE_REPO);
                     assert_eq!(more.is_some(), width == 800);
                     if let Some((x, y)) = more {

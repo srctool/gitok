@@ -1136,12 +1136,55 @@ fn repo_item(
     };
     let glow =
         Glow::new(theme.muted, theme.secondary_active).selected(active.then_some(theme.border));
+    let leading = if let Some((closed, owner)) = fold {
+        let root = repo.path.clone();
+        icon_button(
+            "fold-group",
+            if closed {
+                IconName::ChevronRight
+            } else {
+                IconName::ChevronDown
+            },
+            if closed {
+                workspace_text::EXPAND_REPOSITORY_GROUP
+            } else {
+                workspace_text::COLLAPSE_REPOSITORY_GROUP
+            },
+            cx,
+        )
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            let _ = owner.update(cx, |app, cx| {
+                app.edit_sidebar(
+                    |layout| {
+                        if !layout.folded.remove(&root) {
+                            layout.folded.insert(root.clone());
+                        }
+                    },
+                    cx,
+                );
+            });
+        })
+        .into_any_element()
+    } else if let Some(label) = label {
+        label.icon(cx).into_any_element()
+    } else {
+        Icon::new(if repo.depth == 0 {
+            IconName::FolderGit2
+        } else {
+            IconName::Package
+        })
+        .size(theme::ROW_ICON)
+        .text_color(if active { theme.info } else { dim })
+        .into_any_element()
+    };
     let item = ringed(h_flex().id(ix))
         .h(theme::text(40.))
         // Bersama tempat cincin fokus, 8 px di kedua sisi.
         .pr(px(6.))
-        .pl(px(6. + 12. * repo.depth as f32))
-        .gap_2()
+        // Batasi indentasi agar submodule bertingkat tetap terbaca pada 158 px.
+        .pl(px(6. + 12. * repo.depth.min(3) as f32))
+        .gap(px(4.))
         .rounded_md()
         .text_size(theme::text(12.5))
         .text_color(if active { theme.foreground } else { dim })
@@ -1149,48 +1192,25 @@ fn repo_item(
         .pressable(labels::row_label(&name, description), cx)
         .aria_selected(active)
         .child(glow)
-        .child(if let Some((closed, owner)) = fold {
-            let root = repo.path.clone();
-            icon_button(
-                "fold-group",
-                if closed {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                },
-                if closed {
-                    workspace_text::EXPAND_REPOSITORY_GROUP
-                } else {
-                    workspace_text::COLLAPSE_REPOSITORY_GROUP
-                },
-                cx,
+        .when(active, |row| {
+            row.child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(7.))
+                    .bottom(px(7.))
+                    .w(px(3.))
+                    .rounded_full()
+                    .bg(theme.info),
             )
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                let _ = owner.update(cx, |app, cx| {
-                    app.edit_sidebar(
-                        |layout| {
-                            if !layout.folded.remove(&root) {
-                                layout.folded.insert(root.clone());
-                            }
-                        },
-                        cx,
-                    );
-                });
-            })
-            .into_any_element()
-        } else if let Some(label) = label {
-            label.icon(cx).into_any_element()
-        } else {
-            Icon::new(if repo.depth == 0 {
-                IconName::FolderGit2
-            } else {
-                IconName::Package
-            })
-            .size(theme::ROW_ICON)
-            .text_color(if active { theme.info } else { dim })
-            .into_any_element()
         })
+        .child(
+            h_flex()
+                .flex_none()
+                .w(px(20.))
+                .justify_center()
+                .child(leading),
+        )
         .children(
             label
                 .filter(|_| show_extra_icon)
@@ -1202,32 +1222,32 @@ fn repo_item(
                 .min_w_0()
                 .child(div().line_height(theme::text(17.)).truncate().child(name))
                 .child(
-                    div()
+                    h_flex()
+                        .min_w_0()
                         .text_size(theme::TINY)
+                        .font_weight(FontWeight::NORMAL)
                         .text_color(dim)
-                        .truncate()
                         .line_height(theme::text(14.))
-                        .child(if collapsed {
+                        .child(div().flex_1().min_w_0().truncate().child(if collapsed {
                             repo.group.unwrap().status_line()
                         } else {
                             repo.branch.clone()
-                        }),
+                        }))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(theme::SMALL)
+                                .child(state),
+                        ),
                 ),
         )
         .children(counts.conflict_badge(cx))
-        .child(
-            div()
-                .flex_none()
-                .text_size(theme::SMALL)
-                .font_weight(FontWeight::NORMAL)
-                .text_color(dim)
-                .child(state),
-        )
         .when(counts.changes > 0, |row| {
             row.child(
                 h_flex()
                     .flex_none()
-                    .min_w(theme::text(19.))
+                    .min_w(theme::text(23.))
                     .h(theme::text(18.))
                     .justify_center()
                     .px(px(5.))

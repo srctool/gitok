@@ -724,6 +724,22 @@ fn prepare(root: &Path, environment: &[(&str, OsString)]) {
     }
     let changed = long("edited start", "edited end");
     fs::write(project.join("long.txt"), changed).unwrap();
+    if env::var("GITOK_VISUAL").as_deref() == Ok("sidebar") {
+        let name = "long-repository-name-with-unicode-東京-and-a-very-long-suffix";
+        git(root, &["clone", "--quiet", "auth.git", name]);
+        let repo = root.join(name);
+        git(
+            &repo,
+            &[
+                "switch",
+                "-qc",
+                "feature/a-very-long-branch-name-with-unicode-東京",
+            ],
+        );
+        for i in 1..=12 {
+            fs::write(repo.join(format!("item-{i:02}.txt")), "added\n").unwrap();
+        }
+    }
     if env::var("GITOK_VISUAL").as_deref() == Ok("changes") {
         let lines: String = (1..=48).map(|i| format!("Line {i:02}\n")).collect();
         fs::write(project.join("a.txt"), lines).unwrap();

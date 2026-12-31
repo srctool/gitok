@@ -196,7 +196,7 @@ Pilih versi stabil dan format yang sama dengan instalasi saat ini.
 
 | Instalasi | Paket | Folder konfigurasi Gitok |
 | --- | --- | --- |
-| macOS Apple silicon atau Intel | macos-universal.zip atau DMG | `~/Library/Application Support/local.gitok` |
+| macOS Apple silicon atau Intel | macos-universal.zip untuk updater, DMG atau .dmg.zip untuk Finder | `~/Library/Application Support/local.gitok` |
 | Windows x64 | windows-x64.zip atau setup.exe | `%APPDATA%\Gitok` |
 | Windows portable x64 | windows-x64-portable.zip | `data` di samping Gitok.exe |
 | Linux x86_64 | tar.gz, AppImage, DEB amd64 atau RPM x86_64 | `$XDG_CONFIG_HOME/gitok` atau `~/.config/gitok` |

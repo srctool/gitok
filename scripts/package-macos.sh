@@ -36,7 +36,7 @@ out=${GITOK_DIST_DIR:-dist}
 zip="$out/Gitok-$version-macos-$arch.zip"
 dmg="$out/Gitok-$version-macos-$arch.dmg"
 mkdir -p "$out"
-rm -f "$zip" "$dmg"
+rm -f "$zip" "$dmg" "$dmg.zip"
 ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip"
 
 if [ "$distribution" = true ]; then
@@ -82,3 +82,6 @@ hdiutil detach "$mount" >/dev/null
 trap 'rm -rf "$stage"' EXIT
 echo "Packed: $zip"
 echo "Packed: $dmg"
+if [ "${1:-}" != --ad-hoc ]; then
+    sh scripts/wrap-macos-dmg.sh "$dmg" "$app/Contents/Resources/icon.icns" "${1:-}"
+fi

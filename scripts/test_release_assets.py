@@ -80,8 +80,18 @@ class Assets(unittest.TestCase):
                          ["windows=false", "linux=false", "macos=true"])
         release.publish(TAG, SHA, release.SUFFIXES, False)
         release.publish(TAG, SHA, release.SUFFIXES, False)
-        self.assertEqual(len(self.uploads), 10)
-        self.assertEqual(len(self.assets), 10)
+        self.assertEqual(len(self.uploads), 11)
+        self.assertEqual(len(self.assets), 11)
+
+    def test_finder_archive_is_extra_and_missing_only_it_preserves_the_updater_and_dmg(self):
+        prefix = f"Gitok-{TAG[1:]}-macos-universal"
+        self.assets = {prefix + ".zip", prefix + ".dmg"}
+        with patch.dict(os.environ, REPAIR_TAG=TAG):
+            release.publish_platform(TAG, SHA, "macos", False)
+            self.assertEqual(self.uploads, [])
+        release.publish_platform(TAG, SHA, "macos", False)
+        release.publish_platform(TAG, SHA, "macos", False)
+        self.assertEqual(self.uploads, ["dist/macos/" + prefix + ".dmg.zip"])
 
     def test_interrupted_upload_preserves_existing_files_and_tries_next_platform(self):
         linux = release.packages(TAG, "linux")
@@ -116,10 +126,10 @@ class Assets(unittest.TestCase):
         self.assertTrue(all("-ad-hoc." in a and "no Developer ID" in a for a in self.uploads))
         self.assertFalse(set(release.packages(TAG, "macos")) & self.assets)
         release.publish(TAG, SHA, ["macos"], False)
-        self.assertEqual(len(self.assets), 4)
+        self.assertEqual(len(self.assets), 5)
         self.assets = set(release.packages(TAG, "macos"))
         release.publish(TAG, SHA, ["macos"], True)
-        self.assertEqual(len(self.assets), 2)
+        self.assertEqual(len(self.assets), 3)
         self.assets.pop()
         with self.assertRaisesRegex(RuntimeError, "Restore signing"):
             release.publish_platform(TAG, SHA, "macos", True)

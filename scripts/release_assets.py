@@ -17,8 +17,13 @@ SUFFIXES = {
 
 def packages(tag, platform, ad_hoc=False):
     suffixes = SUFFIXES[platform]
-    if platform == "macos" and ad_hoc:
-        suffixes = [name.replace("universal.", "universal-ad-hoc.") for name in suffixes]
+    if platform == "macos":
+        if ad_hoc:
+            suffixes = [name.replace("universal.", "universal-ad-hoc.") for name in suffixes]
+        elif not os.getenv("REPAIR_TAG"):
+            # A repair checks out a historic tag whose packaging script may
+            # predate the Finder archive. Keep its original two-asset contract.
+            suffixes = (*suffixes, "macos-universal.dmg.zip")
     return [f"Gitok-{tag[1:]}-{name}" for name in suffixes]
 
 

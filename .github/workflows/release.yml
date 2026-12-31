@@ -220,6 +220,7 @@ jobs:
           path: |
             dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal${{ needs.prepare.outputs.ad_hoc == 'true' && '-ad-hoc' || '' }}.zip
             dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal${{ needs.prepare.outputs.ad_hoc == 'true' && '-ad-hoc' || '' }}.dmg
+            dist/Gitok-${{ needs.prepare.outputs.version }}-macos-universal.dmg.zip
           if-no-files-found: error
           retention-days: 3
 

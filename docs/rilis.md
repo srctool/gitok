@@ -18,8 +18,8 @@ pada arsip sumber tag bisa memuat versi sebelum sinkronisasi.
 
 ## Verifikasi paket tanpa publikasi
 
-Jalankan `gh workflow run release.yml --ref main` untuk menguji sepuluh
-paket dari commit terbaru di main dengan versi yang ada di repo. Periksa
+Jalankan `gh workflow run release.yml --ref main` untuk menguji sebelas
+berkas distribusi dari commit terbaru di main dengan versi yang ada di repo. Periksa
 langkah Package pada ketiga OS di GitHub Actions. Verifikasi biasa di main melewati
 penerapan versi tag, unggahan artefak, publikasi dan sinkronisasi versi.
 Untuk mengulang satu OS di main, tambahkan `-f platform=linux`,
@@ -224,6 +224,7 @@ Hasilnya:
 
 - `dist/Gitok-X.Y.Z-macos-universal.zip`
 - `dist/Gitok-X.Y.Z-macos-universal.dmg`
+- `dist/Gitok-X.Y.Z-macos-universal.dmg.zip`
 - `dist/Gitok-X.Y.Z-windows-x64.zip`
 - `dist/Gitok-X.Y.Z-windows-x64-portable.zip`
 - `dist/Gitok-X.Y.Z-windows-x64-setup.exe`
@@ -319,10 +320,19 @@ Finder dan isi resource `icns` pada berkas DMG lokal.
 Ikon volume berada di dalam image. Ikon berkas DMG lokal memakai resource
 fork dan atribut Finder yang dapat hilang ketika hanya isi berkas dikirim.
 Salinan byte biasa menghasilkan DMG dengan ikon volume yang benar,
-tetapi tanpa ikon berkas khusus. Uji unduhan rilis di Finder sebelum
-menyatakan kedua ikon terlihat. Bila ikon berkas harus dipertahankan
-selama transfer, uji pembungkus ZIP terpisah dengan `ditto -c -k --sequesterRsrc --keepParent`.
-ZIP aplikasi yang sudah ada tetap dipakai untuk updater.
+tetapi tanpa ikon berkas khusus. Untuk mempertahankan kedua ikon, unduh
+`macos-universal.dmg.zip` dari rilis bertanda tangan dan ekstrak dengan
+Archive Utility di macOS. Bandingkan ikon berkas DMG, volume setelah
+dipasang dan Gitok.app di Finder. ZIP aplikasi `macos-universal.zip`
+tetap dipakai untuk updater. Paket ad hoc dan perbaikan tag lama tetap
+memakai dua berkas macOS.
+
+[Skrip pembungkus](../scripts/wrap-macos-dmg.sh) memakai
+`ditto -c -k --sequesterRsrc` agar berkas DMG ada langsung di akar ZIP.
+Setelah ekstraksi, skrip membandingkan data, resource fork dan isi ikon,
+lalu memeriksa flag Finder. Untuk distribusi bertanda tangan, skrip
+mengulang pemeriksaan codesign, tiket notarization dan Gatekeeper pada DMG
+hasil ekstraksi.
 
 ## Uji rollback
 

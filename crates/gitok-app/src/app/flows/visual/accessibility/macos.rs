@@ -1,7 +1,7 @@
 //! Baca hanya jendela uji milik proses ini.
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{NSAccessibility, NSAccessibilityElement, NSApplication, NSView};
-use objc2_foundation::NSNumber;
+use objc2_foundation::{NSNumber, NSString};
 
 fn view() -> Retained<NSView> {
     let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
@@ -71,8 +71,12 @@ pub(super) fn press(title: &str) {
 }
 
 pub(super) fn check_message(title: &str, subrole: &str) {
-    assert_eq!(
-        control(title).accessibilitySubrole().unwrap().to_string(),
-        subrole
-    );
+    let node = control(title);
+    assert_eq!(node.accessibilitySubrole().unwrap().to_string(), subrole);
+    let value = node
+        .accessibilityValue()
+        .expect("AX announcement value")
+        .downcast::<NSString>()
+        .expect("AX message");
+    assert_eq!(value.to_string(), title);
 }

@@ -24,7 +24,10 @@ use super::{
     repositories::{branch_label, drift_label},
 };
 use crate::{
-    components::{Pressable as _, blank, button, counted_button, hint, primary_button, ringed},
+    components::{
+        LiveRegion as _, Pressable as _, blank, button, counted_button, hint, primary_button,
+        ringed,
+    },
     motion::Glow,
     platform::shortcuts,
     theme,
@@ -580,15 +583,16 @@ impl Gitok {
     ) -> impl IntoElement {
         let current = self.operations.shown(&repo.path);
         let progress = current.map(|(job, waiting)| {
-            let progress = job.progress();
-            let text = match waiting {
+            let with_queue = |progress: String| match waiting {
                 0 => progress,
                 _ => text::waiting(&progress, waiting),
             };
+            let text = with_queue(job.progress());
             h_flex()
                 .id("operation-progress")
-                .role(gpui_kit::Role::Status)
-                .aria_label(text.clone())
+                .when_some(job.progress_announcement(), |line, label| {
+                    line.live_message(gpui_kit::Role::Status, with_queue(label))
+                })
                 .gap_2()
                 .child(Spinner::new().xsmall())
                 .child(div().min_w_0().truncate().child(text))

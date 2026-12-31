@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use super::{Gitok, chooser::project_name};
 use crate::{
-    components::{button, hint, icon_button, message_with, outlined},
+    components::{LiveRegion as _, button, hint, icon_button, message_with, outlined},
     motion::{Appear, Since},
 };
 
@@ -572,8 +572,7 @@ impl Gitok {
         let line = operations_text::preview(text);
         let line = h_flex()
             .id("done")
-            .role(Role::Status)
-            .aria_label(text.clone())
+            .live_message(Role::Status, text.clone())
             .gap_2()
             .child(
                 Icon::new(IconName::Check)

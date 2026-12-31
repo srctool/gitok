@@ -1057,12 +1057,21 @@ impl Job {
 
     /// Misalnya "Pushing... 1:05".
     pub(super) fn progress(&self) -> String {
-        let progress = self.action.progress();
+        let elapsed = self.elapsed();
+        self.progress_text((elapsed >= SLOW).then_some(elapsed.as_secs()))
+    }
+
+    /// Hindari pengumuman ulang setiap detik. Sidebar sudah membacakan
+    /// repo dan giliran untuk operasi massal.
+    pub(super) fn progress_announcement(&self) -> Option<String> {
+        (!self.is_batch).then(|| self.progress_text(None))
+    }
+
+    fn progress_text(&self, seconds: Option<u64>) -> String {
         if self.cancel.is_requested() {
             text::CANCELLING.into()
         } else {
-            let elapsed = self.elapsed();
-            crate::i18n::progress(progress, (elapsed >= SLOW).then_some(elapsed.as_secs()))
+            crate::i18n::progress(self.action.progress(), seconds)
         }
     }
 }

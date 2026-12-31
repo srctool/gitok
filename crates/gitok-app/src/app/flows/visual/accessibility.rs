@@ -146,6 +146,13 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
     flow.with(|app, _, cx| app.close_file(cx));
 
     // Kegagalan Fetch lokal yang dapat diulang tanpa menghubungi hosting.
+    let origin = git(&root, &["remote", "get-url", "origin"]);
+    let focus = flow.with(|app, w, cx| {
+        let ix = app.sidebar_index(&root, cx).unwrap();
+        let handle = app.repositories_place.rows.of(ix, cx);
+        handle.focus(w, cx);
+        handle
+    });
     git(
         &root,
         &["remote", "set-url", "origin", "../missing-remote.git"],
@@ -153,7 +160,9 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
     flow.slow_down(&["project ", " fetch "]);
     flow.with(|app, w, cx| app.act_here(Some(Action::Fetch), w, cx));
     let progress = flow.progress(&root).await;
-    Tree::read(flow).node("Status", &progress);
+    let fetching = Tree::read(flow);
+    assert!(flow.with(|_, w, _| focus.is_focused(w)));
+    assert_eq!(fetching.node("Status", &progress)["value"], progress);
     #[cfg(target_os = "macos")]
     macos::check_message(&progress, "AXApplicationStatus");
     flow.idle().await;
@@ -161,8 +170,10 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
     let error = flow.with(|app, _, _| app.notice.as_ref().expect("failed Fetch").text.clone());
     assert!(!error.is_empty());
     let failed = Tree::read(flow);
+    assert!(flow.with(|_, w, _| focus.is_focused(w)));
     let first = error.lines().next().unwrap();
     let message = failed.alert();
+    assert_eq!(failed.node("Alert", message)["value"], message);
     #[cfg(target_os = "macos")]
     macos::check_message(message, "AXApplicationAlert");
     assert!(
@@ -177,10 +188,6 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
             .any(|a| a["role"] == "Status" && a["label"] == progress)
     );
     // Urutan relatif tetap sama meski ada tombol tambahan antar-platform.
-    flow.with(|app, w, cx| {
-        let ix = app.sidebar_index(&root, cx).unwrap();
-        app.repositories_place.rows.of(ix, cx).focus(w, cx);
-    });
     let mut order = [
         "Show failed operation in project",
         "Review fetch targets",
@@ -221,7 +228,17 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
     let collapsed = Tree::read(flow);
     assert_eq!(collapsed.focused()["label"], "Show details");
     assert_eq!(collapsed.alert(), message);
+    // Pulihkan remote sementara. Status sukses harus menggantikan peringatan.
+    git(&root, &["remote", "set-url", "origin", &origin]);
+    flow.with(|app, w, cx| app.act_here(Some(Action::Fetch), w, cx));
+    flow.idle().await;
+    let recovered = Tree::read(flow);
+    let done = "Fetched from the remote";
+    assert_eq!(recovered.node("Status", done)["value"], done);
+    assert!(!recovered.nodes().any(|a| a["role"] == "Alert"));
+    #[cfg(target_os = "macos")]
+    macos::check_message(done, "AXApplicationStatus");
     println!(
-        "Verified control names, repository focus, selection, expansion, progress and failure"
+        "Verified names, focus, selection and Fetch announcements through failure and recovery"
     );
 }

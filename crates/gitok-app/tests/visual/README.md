@@ -36,7 +36,7 @@ Tinjau gambar yang berubah, lalu jalankan `check` kembali. Fitur ini hanya dipak
 GITOK_VISUAL=accessibility cargo test --locked -p gitok-app --features visual-tests --test flows -- run
 ```
 
-Di macOS, tes meminta pohon aksesibilitas dari jendela Gitok Dev sendiri tanpa mengubah pengaturan VoiceOver. Tes memeriksa nama dan status kontrol di GPUI, berpindah repo dengan panah, membuka History melalui `AXPress`, lalu memeriksa tab dan repo yang dipilih melalui AppKit. Fetch ke remote lokal yang tidak ada memicu status dan pesan gagal. Tes menelusuri urutan Tab, membuka dan menutup detail dengan Enter, serta memastikan fokus tetap pada tombol yang sama.
+Di macOS, tes meminta pohon aksesibilitas dari jendela Gitok Dev sendiri tanpa mengubah pengaturan VoiceOver. Tes memeriksa nama dan status kontrol di GPUI, berpindah repo dengan panah, membuka History melalui `AXPress`, lalu memeriksa tab dan repo yang dipilih melalui AppKit. Fetch ke remote lokal yang tidak ada memicu status dan pesan gagal. Tes memeriksa teks pengumuman melalui nilai AccessKit dan `AXValue` AppKit sambil memastikan fokus tetap pada repo. Tes menelusuri urutan Tab, membuka dan menutup detail dengan Enter, lalu memulihkan remote dan memeriksa pesan sukses. Status operasi massal hanya diumumkan dari sidebar. Waktu yang berubah setiap detik tetap terlihat di layar tanpa mengulang pengumuman.
 
 Di Windows dan Linux, aktifkan pembaca layar sebelum menjalankan skenario. Tes memerlukan pohon aksesibilitas GPUI yang aktif. Jika pohon tidak tersedia, catat OS, sesi desktop, dan pesan kegagalan. Kedua platform masih perlu diverifikasi. Di PowerShell gunakan perintah berikut.
 

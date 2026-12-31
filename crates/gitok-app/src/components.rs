@@ -537,6 +537,27 @@ pub(crate) fn link(
         .child(label)
 }
 
+/// GPUI mengirim label untuk navigasi, sedangkan AccessKit macOS 0.26
+/// memakai nilai dan prioritas live untuk pengumuman tanpa perpindahan fokus.
+pub(crate) trait LiveRegion: StatefulInteractiveElement {
+    fn live_message(self, role: Role, text: impl Into<SharedString>) -> Self {
+        let text = text.into();
+        self.role(role)
+            .aria_label(text.clone())
+            .aria_value(text)
+            .a11y_synthetic_children(move |builder| {
+                let priority = if role == Role::Alert {
+                    accesskit::Live::Assertive
+                } else {
+                    accesskit::Live::Polite
+                };
+                builder.parent_node().set_live(priority);
+            })
+    }
+}
+
+impl<E: StatefulInteractiveElement> LiveRegion for E {}
+
 /// Kotak pesan di bawah judul halaman. Pesan git bisa panjang, jadi isinya
 /// bergulir daripada mendorong daftar keluar layar.
 pub(crate) fn message(
@@ -574,8 +595,7 @@ pub(crate) fn message_with(
         .child(
             div()
                 .id(id)
-                .role(Role::Alert)
-                .aria_label(text.clone())
+                .live_message(Role::Alert, text.clone())
                 .flex_1()
                 .min_w_0()
                 .max_h(px(140.))

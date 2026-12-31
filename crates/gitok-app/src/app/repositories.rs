@@ -39,7 +39,10 @@ use super::{
 };
 use crate::{
     channel,
-    components::{Pressable as _, ROW, button, hint, icon_button, outlined, ringed, scrollbar},
+    components::{
+        LiveRegion as _, Pressable as _, ROW, button, hint, icon_button, outlined, ringed,
+        scrollbar,
+    },
     motion::Glow,
     platform::{
         shortcuts::{self, SelectNext, SelectPrevious},
@@ -593,8 +596,14 @@ impl Gitok {
             };
             let progress = div()
                 .id("batching")
-                .role(Role::Status)
-                .aria_label(labels::batch_label(verb, &name, turn))
+                .live_message(
+                    Role::Status,
+                    if stopping {
+                        workspace_text::STOPPING.to_owned()
+                    } else {
+                        labels::batch_label(verb, &name, turn)
+                    },
+                )
                 .flex_1()
                 .min_w_0()
                 .truncate()

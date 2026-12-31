@@ -33,6 +33,7 @@ name = "flows"
 harness = false
 
 [dependencies]
+accesskit.workspace = true
 gitok-core.workspace = true
 jiff.workspace = true
 gpui-kit = { workspace = true, features = ["syntect"] }

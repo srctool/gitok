@@ -233,6 +233,22 @@ fn quick_actions_never_mention_their_progress() {
 }
 
 #[test]
+fn progress_announcements_skip_elapsed_seconds_and_duplicate_batch_updates() {
+    let project = Path::new("project");
+    let job = Job::new(project, "a".into(), Action::Fetch);
+    job.started.set(Instant::now() - SLOW).unwrap();
+    assert!(job.progress().starts_with("Fetching... 0:"));
+    assert_eq!(job.progress_announcement().as_deref(), Some("Fetching..."));
+    assert!(job.cancel.request());
+    assert_eq!(
+        job.progress_announcement().as_deref(),
+        Some("Cancelling...")
+    );
+    let batch = Job::batch(project, "a".into(), Action::Fetch);
+    assert!(batch.progress_announcement().is_none());
+}
+
+#[test]
 fn success_is_told_in_the_words_of_the_request() {
     let told =
         |action, outcome| Job::new(Path::new("project"), "a".into(), action).success(&outcome);

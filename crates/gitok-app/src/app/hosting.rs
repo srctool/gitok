@@ -1,4 +1,4 @@
-//! GitHub stays read-only. An explicit action can create a local branch.
+//! Hosting stays read-only. An explicit action can create a local branch.
 #[cfg(not(feature = "production"))]
 pub(super) mod fixture;
 mod issue_branch;
@@ -14,8 +14,8 @@ use crate::{
 use gitok_core::{
     Cancel, RemoteEntry,
     hosting::{
-        ChangeDiff, ChangeRequest, Discussion, Error, GitHubProvider, HostingProvider, Issue, Page,
-        QueueEntry,
+        ChangeDiff, ChangeRequest, Discussion, Error, GitHubProvider, GitLabProvider,
+        HostingProvider, Issue, Page, QueueEntry, Repository,
     },
 };
 use gpui_kit::{
@@ -74,7 +74,7 @@ impl Item {
             && !self
                 .number()
                 .to_string()
-                .contains(query.trim_start_matches('#'))
+                .contains(query.trim_start_matches(['#', '!']))
         {
             return false;
         }
@@ -88,7 +88,18 @@ impl Item {
             (Self::Change(p), Filter::Requested) => p.requested.iter().any(mine),
             (Self::Change(p), Filter::Changes) => p.review.as_deref() == Some("CHANGES_REQUESTED"),
             (Self::Change(p), Filter::Pending) => {
-                matches!(p.checks.as_deref(), Some("PENDING" | "EXPECTED"))
+                matches!(
+                    p.checks.as_deref(),
+                    Some(
+                        "PENDING"
+                            | "EXPECTED"
+                            | "CREATED"
+                            | "RUNNING"
+                            | "PREPARING"
+                            | "WAITING_FOR_RESOURCE"
+                            | "SCHEDULED"
+                    )
+                )
             }
             _ => false,
         }
@@ -123,7 +134,7 @@ enum Data {
 }
 enum Request {
     List(Tab, bool, String),
-    Thread(u64),
+    Thread(u64, Tab),
     Diff(u64),
 }
 
@@ -137,7 +148,7 @@ pub(super) struct Panel {
     stack: Option<Result<Arc<gitok_core::BranchStack>, String>>,
     pull: Option<Result<Arc<gitok_core::PullWorktree>, String>>,
     plan: Option<issue_branch::Plan>,
-    slug: String,
+    repository: Repository,
     provider: Arc<dyn HostingProvider>,
     cancel: Cancel,
     task: Option<Task<()>>,
@@ -166,6 +177,20 @@ impl Drop for Panel {
     }
 }
 
+fn provider_for(
+    remote: &RemoteEntry,
+    cancel: Cancel,
+    program: Option<&Path>,
+) -> Option<Arc<dyn HostingProvider>> {
+    if let Some(provider) = GitHubProvider::new(remote, cancel.clone()) {
+        Some(Arc::new(provider.with_program(program)))
+    } else {
+        Some(Arc::new(
+            GitLabProvider::new(remote, cancel)?.with_program(program),
+        ))
+    }
+}
+
 impl Gitok {
     pub(super) fn open_hosting(&self, changes: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.open_hosting_at(
@@ -187,7 +212,7 @@ impl Gitok {
         let Some(repo) = self.navigation.repo().cloned() else {
             return;
         };
-        let Some(source) = self.settings.github_source(&repo).cloned() else {
+        let Some(source) = self.settings.hosting_source(&repo).cloned() else {
             return;
         };
         let path = repo.clone();
@@ -199,7 +224,7 @@ impl Gitok {
                 .await;
             let _ = owner.update_in(cx, |app, window, cx| {
                 if app.navigation.repo() != Some(&repo)
-                    || app.settings.github_source(&repo) != Some(&source)
+                    || app.settings.hosting_source(&repo) != Some(&source)
                 {
                     return;
                 }
@@ -207,14 +232,18 @@ impl Gitok {
                     .ok()
                     .and_then(|all| all.into_iter().find(|r| matches_source(r, &source)));
                 let Some(remote) = remote else {
-                    app.notice = Some(operations_text::NO_GITHUB_SOURCE.to_string().into());
+                    app.notice = Some(operations_text::NO_HOSTING_SOURCE.to_string().into());
                     cx.notify();
                     return;
                 };
                 let cancel = Cancel::default();
-                if let Some(provider) = GitHubProvider::new(&remote, cancel.clone()) {
-                    let provider = provider.with_program(app.settings.github_cli());
-                    app.hosting_from(&remote, Arc::new(provider), cancel, start, window, cx);
+                let program = if app.settings.github_source(&repo).is_some() {
+                    app.settings.github_cli()
+                } else {
+                    app.settings.gitlab_cli()
+                };
+                if let Some(provider) = provider_for(&remote, cancel.clone(), program) {
+                    app.hosting_from(&remote, provider, cancel, start, window, cx);
                 }
             });
         })
@@ -252,8 +281,9 @@ impl Gitok {
             return None;
         }
         let repo = self.navigation.repo()?.clone();
-        let slug = remote.github_repository()?;
-        let source = (remote.name.clone(), slug.clone());
+        let repository = remote.hosting_repository()?;
+        let title = messages::title(&repository);
+        let source = (remote.name.clone(), repository.key());
         let owner = cx.entity();
         let view = cx.new(|cx: &mut Context<Panel>| {
             let search = cx.new(|cx| {
@@ -286,7 +316,7 @@ impl Gitok {
                 stack: None,
                 pull: None,
                 plan: None,
-                slug: slug.clone(),
+                repository,
                 provider,
                 cancel,
                 task: None,
@@ -317,7 +347,7 @@ impl Gitok {
         let content = view.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title(messages::github(&slug))
+                .title(title.clone())
                 .centered()
                 .width(px(710.))
                 .child(content.clone())
@@ -335,11 +365,14 @@ impl Gitok {
     }
 }
 pub(super) fn matches_source(remote: &RemoteEntry, source: &(String, String)) -> bool {
-    remote.name == source.0 && remote.github_repository().as_ref() == Some(&source.1)
+    remote.name == source.0
+        && remote
+            .hosting_repository()
+            .is_some_and(|repo| repo.key() == source.1)
 }
 pub(super) fn current(app: &Gitok, repo: &Path, source: &(String, String)) -> bool {
     app.navigation.repo().is_some_and(|path| path == repo)
-        && app.settings.github_source(repo) == Some(source)
+        && app.settings.hosting_source(repo) == Some(source)
         && match &app.navigation.tab().listing {
             Some(Ok(Listing::Remotes(rows))) => rows.iter().any(|r| matches_source(r, source)),
             _ => true,
@@ -347,6 +380,20 @@ pub(super) fn current(app: &Gitok, repo: &Path, source: &(String, String)) -> bo
 }
 
 impl Panel {
+    fn open_label(&self) -> &'static str {
+        if self.repository.is_gitlab() {
+            messages::OPEN_ON_GITLAB
+        } else {
+            crate::i18n::navigation::OPEN_ON_GITHUB
+        }
+    }
+    fn item_label(&self, n: u64, title: &str) -> String {
+        if self.repository.is_gitlab() && self.tab == Tab::Changes {
+            messages::merge_request(n, title)
+        } else {
+            messages::item(n, title)
+        }
+    }
     fn clear(&mut self) {
         self.stack = None;
         self.pull = None;
@@ -383,7 +430,7 @@ impl Panel {
         };
         let request = match &self.detail {
             Some((n, _, true)) => Request::Diff(*n),
-            Some((n, _, false)) => Request::Thread(*n),
+            Some((n, _, false)) => Request::Thread(*n, self.tab),
             None => Request::List(
                 self.tab,
                 self.closed,
@@ -406,7 +453,8 @@ impl Panel {
                 Request::List(Tab::Queue, _, branch) => provider
                     .queue((!branch.is_empty()).then_some(branch.as_str()), cursor)
                     .map(|page| Data::List(map(page, Item::Queue))),
-                Request::Thread(n) => provider.discussion(n, cursor).map(Data::Thread),
+                Request::Thread(n, Tab::Issues) => provider.discussion(n, cursor).map(Data::Thread),
+                Request::Thread(n, _) => provider.change_discussion(n, cursor).map(Data::Thread),
                 Request::Diff(n) => provider.diff(n).map(Data::Diff),
             }
         });
@@ -493,12 +541,7 @@ impl Render for Panel {
         let dim = cx.theme().muted_foreground;
         let more;
         if let Some((n, title, is_diff)) = &self.detail {
-            let kind = if self.tab == Tab::Issues {
-                "issues"
-            } else {
-                "pull"
-            };
-            let url = format!("https://github.com/{}/{kind}/{n}", self.slug);
+            let url = self.repository.item_url(self.tab != Tab::Issues, *n);
             body =
                 body.child(
                     h_flex()
@@ -522,16 +565,11 @@ impl Render for Panel {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .child(messages::item(*n, title)),
+                                .child(self.item_label(*n, title)),
                         )
                         .child(
-                            button(
-                                "open-on-github",
-                                crate::i18n::navigation::OPEN_ON_GITHUB,
-                                true,
-                                cx,
-                            )
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                            button("open-on-github", self.open_label(), true, cx)
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
                         ),
                 );
             if self.tab == Tab::Issues && self.thread.is_some() && !self.stale {
@@ -544,7 +582,7 @@ impl Render for Panel {
                     ),
                 );
             }
-            if self.tab == Tab::Changes && !self.stale {
+            if self.tab == Tab::Changes && !self.stale && !self.repository.is_gitlab() {
                 if self.stack.is_some() {
                     return body.child(self.stack_preview(cx));
                 }
@@ -691,7 +729,7 @@ impl Render for Panel {
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().truncate().child(messages::item(n, &title)))
+                                .child(div().truncate().child(self.item_label(n, &title)))
                                 .child(
                                     div()
                                         .text_size(theme::SMALL)
@@ -742,3 +780,24 @@ impl Render for Panel {
 }
 
 mod recovery;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_only_the_host_invalidates_the_selection() {
+        let remote = |host: &str| RemoteEntry {
+            name: "origin".into(),
+            fetch: format!("git@{host}:org/app.git"),
+            push: None,
+        };
+        let gitlab = ("origin".into(), "https://git.example.org/org/app".into());
+        let public = ("origin".into(), "org/app".into());
+        assert!(matches_source(&remote("git.example.org"), &gitlab));
+        assert!(!matches_source(&remote("other.example.org"), &gitlab));
+        assert!(!matches_source(&remote("github.com"), &gitlab));
+        assert!(!matches_source(&remote("git.example.org"), &public));
+        assert!(matches_source(&remote("github.com"), &public));
+    }
+}

@@ -1,6 +1,6 @@
 pub(crate) const DRAFT: &str = "Draft · ";
 pub(crate) const NO_DECISION: &str = "No decision";
-pub(crate) const NO_GITHUB_SOURCE: &str = "GitHub source unavailable. Select a source in Remotes.";
+pub(crate) const NO_HOSTING_SOURCE: &str = "Source unavailable. Select a source in Remotes.";
 pub(crate) const NO_DESCRIPTION: &str = "No description.";
 pub(crate) const ISSUES: &str = "Issues";
 pub(crate) const MERGE_QUEUE: &str = "Merge Queue";

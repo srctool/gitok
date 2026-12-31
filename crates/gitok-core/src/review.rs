@@ -136,6 +136,17 @@ pub fn review(
     scope: Scope,
     cancel: &Cancel,
 ) -> Result<Review, String> {
+    review_with_scanner(repo, agent, || Ok(program.to_owned()), scope, cancel, None)
+}
+
+pub fn review_with_scanner(
+    repo: &Path,
+    agent: Agent,
+    resolve: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    scope: Scope,
+    cancel: &Cancel,
+    scanner: Option<&Path>,
+) -> Result<Review, String> {
     let snapshot = || Proposal::new(repo).map_err(|e| e.to_string());
     let proposal = snapshot()?;
     let changed = "Changes no longer match the review. Refresh and try again.";
@@ -173,14 +184,16 @@ pub fn review(
     if snapshot()? != proposal {
         return Err(changed.into());
     }
+    let request = format!("{REQUEST}{}", input.text);
+    if let Some(approved) = scanner {
+        crate::git_tools::secrets::check_request(repo, approved, &request, cancel)?;
+    }
+    let program = resolve()?;
+    if snapshot()? != proposal {
+        return Err(changed.into());
+    }
     let answer = agent
-        .ask(
-            program,
-            ROLE,
-            &format!("{REQUEST}{}", input.text),
-            cancel,
-            Agent::TIMEOUT,
-        )
+        .ask(&program, ROLE, &request, cancel, Agent::TIMEOUT)
         .map_err(failure)?;
     if snapshot()? != proposal {
         return Err(changed.into());

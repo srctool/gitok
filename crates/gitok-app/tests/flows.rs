@@ -310,10 +310,10 @@ fn main() -> ExitCode {
     if env::var_os("GITOK_CHECK_RECOVERY").is_some() {
         return crash_and_reopen(&gitok, &root, &environment);
     }
-    let mut app = Command::new(gitok);
+    let mut app = Command::new(&gitok);
     app.arg("--check-flows")
         .arg(root.join("project"))
-        .envs(environment);
+        .envs(environment.iter().map(|(key, value)| (key, value)));
     if env::var_os("GITOK_LOAD_TEST").is_some()
         && let Some(trace) = env::var_os("GITOK_LOAD_TRACE")
     {
@@ -323,7 +323,15 @@ fn main() -> ExitCode {
         let launch = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
         app.env("GITOK_LAUNCH_US", launch.as_micros().to_string());
     }
-    let status = app.status().unwrap();
+    let mut status = app.status().unwrap();
+    if status.success() && env::var_os("GITOK_CHECK_SIDEBAR").is_some() {
+        status = Command::new(gitok)
+            .arg("--check-flows")
+            .envs(environment)
+            .env("GITOK_RESTORE_SIDEBAR", &root)
+            .status()
+            .unwrap();
+    }
     if status.success() {
         ExitCode::SUCCESS
     } else {

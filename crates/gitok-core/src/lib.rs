@@ -104,7 +104,7 @@ pub use remote::{
     set_push_choice, set_remote_url,
 };
 pub use replay::{Operation, RebaseAction, Replay};
-pub use review::{Finding, Review, review};
+pub use review::{Finding, Review, review, review_with_scanner};
 pub use revision::Revision;
 pub use search::{files, find_commits, matching_change, workspace_commits};
 pub use stash::{

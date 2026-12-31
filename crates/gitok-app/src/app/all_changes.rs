@@ -336,6 +336,34 @@ impl Gitok {
                     }))
                 }))
             });
+        let controls = controls.when(
+            listing
+                .rows
+                .iter()
+                .any(|row| matches!(row,Row::File(file) if file.area==Area::Staged)),
+            |bar| {
+                bar.child(
+                    button("scan-all-secrets", crate::i18n::git_tools::SCAN, true, cx).on_click(
+                        cx.listener(|app, _, window, cx| {
+                            if let Some(view) = app.navigation.tab().all_changes.as_ref() {
+                                let repos = app
+                                    .overview_rows(view)
+                                    .rows
+                                    .iter()
+                                    .filter_map(|row| match row {
+                                        Row::File(file) if file.area == Area::Staged => {
+                                            Some(file.origin.repo.clone())
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect();
+                                app.scan_staged(repos, window, cx);
+                            }
+                        }),
+                    ),
+                )
+            },
+        );
         let controls = controls.when(listing.unavailable > 0, |bar| {
             bar.child(
                 div()

@@ -58,7 +58,7 @@ impl Gitok {
                 .background_spawn(async move { gitok_core::outermost(&target) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.open(project, Some(path), window, cx)
+                this.show_job(&project, &path, window, cx)
             });
         });
         self.navigation.open_project_later(opening);

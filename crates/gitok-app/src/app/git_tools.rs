@@ -169,6 +169,7 @@ impl Render for Tools {
                     Tool::Cliff,
                     Tool::Difftastic,
                     Tool::Mergiraf,
+                    Tool::Betterleaks,
                 ] {
                     tabs = tabs.child(
                         choice_with_id(tool.name(), tool.name(), tool == self.tool, cx)
@@ -184,6 +185,7 @@ impl Render for Tools {
                 Tool::Cliff => text::CLIFF,
                 Tool::Difftastic => text::DIFFTASTIC,
                 Tool::Mergiraf => text::MERGIRAF,
+                Tool::Betterleaks => text::BETTERLEAKS,
             })
             .child(match enabled {
                 Some(path) => format!("{} · {}", text::ENABLED, path.display()),

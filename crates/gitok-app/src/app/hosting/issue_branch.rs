@@ -97,7 +97,7 @@ impl Panel {
             Action::IssueBranch {
                 name,
                 base: Box::new(base),
-                slug: self.slug.clone(),
+                slug: self.repository.key(),
                 number: plan.issue,
             },
         ))
@@ -191,7 +191,7 @@ impl Panel {
             .and_then(|(repo, a)| self.owner.upgrade()?.read(cx).refusal_of(repo, a));
         body.child(messages::BRANCH_NAME)
             .child(Input::new(&plan.name))
-            .child(messages::branch_link(&self.slug, plan.issue))
+            .child(messages::branch_link(&self.repository.key(), plan.issue))
             .children(refused)
             .child(
                 h_flex()

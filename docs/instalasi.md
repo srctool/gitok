@@ -8,7 +8,8 @@ sesuai fitur yang Anda pakai.
 | --- | --- |
 | Buka repo, clone, initialize, diff, stage, commit dan branch | Git CLI 2.38 atau lebih baru. |
 | Fetch, Pull, Push, Sync dan push ke fork | Git CLI dan akses ke remote terkait melalui SSH atau HTTPS. |
-| Pilih sumber Issues dan PR | Git CLI untuk membaca daftar remote. Tidak perlu login GitHub. |
+| Pilih sumber Issues, PR atau MR | Git CLI untuk membaca daftar remote. |
+| Baca Issues, MR, diff dan status pipeline GitLab | GitLab CLI (`glab`) dengan akun yang dapat membaca proyek. |
 | Baca Issues, PR, diff PR dan Merge Queue di Gitok | GitHub CLI (`gh`) dengan akun GitHub.com yang punya izin baca. |
 | Buka repo atau PR di GitHub | Browser. GitHub dapat meminta Anda masuk di browser. |
 | Auto Commit dengan AI, Code review dan Agent task | CLI Claude, OpenCode atau Hermes yang sudah Anda siapkan. Auto Commit lokal tetap tersedia tanpa agent. |
@@ -136,6 +137,30 @@ Jika Anda hanya perlu membuka repo, gunakan **Open on GitHub**.
 Gitok tidak meminta token untuk operasi Git lokal. Bila Anda sendiri
 mengonfigurasi `gh` sebagai credential helper Git, Git dapat memanggilnya
 untuk autentikasi HTTPS. Lihat [panduan panel GitHub](../README.md#issues-dan-pull-request-github).
+
+## GitLab CLI opsional
+
+[Pasang GitLab CLI](https://docs.gitlab.com/cli/) dan masuk ke host yang
+tercantum di URL fetch. Untuk GitLab.com, gunakan `gitlab.com`. Untuk
+`git@code.example.org:group/subgroup/app.git`, jalankan perintah berikut.
+
+```sh
+glab auth login --hostname code.example.org --use-keyring
+```
+
+Untuk URL seperti `https://code.example.org:8443/group/app.git`, sertakan
+port pada alamat API. Gitok memeriksa `api_host` sebelum meminta data.
+
+```sh
+glab auth login --hostname code.example.org --api-host code.example.org:8443 --api-protocol https --use-keyring
+```
+
+Port SSH hanya dipakai Git. Gitok membuka tautan browser melalui HTTPS.
+Di **Remotes**, pilih **Use as GitLab…** untuk server sendiri dan periksa
+alamat yang muncul. Di GitLab.com, pilih **Use for Issues & MRs** langsung.
+Buka **GitLab · Issues & MRs**. Jika perlu, pilih **Choose glab…** atau
+**Copy sign-in command**, lalu **Check again**. Gitok menyimpan lokasi
+`glab` terpisah dari `gh`. Kredensial tetap dikelola oleh CLI.
 
 ## Update dan rollback
 

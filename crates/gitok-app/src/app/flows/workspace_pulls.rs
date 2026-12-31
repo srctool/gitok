@@ -37,7 +37,7 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         app.settings.set_github_cli(Some(fake.clone())).unwrap();
         for path in &paths {
             let remote = gitok_core::remotes(path).unwrap().remove(0);
-            app.settings.set_github_source(path, &remote).unwrap();
+            app.settings.set_hosting_source(path, &remote).unwrap();
         }
         let saved = app
             .chooser
@@ -108,7 +108,7 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         .find(|r| r.name == "second")
         .unwrap();
     flow.with(|app, _, cx| {
-        app.settings.set_github_source(&paths[0], &next).unwrap();
+        app.settings.set_hosting_source(&paths[0], &next).unwrap();
         cx.notify();
     });
     flow.draw();

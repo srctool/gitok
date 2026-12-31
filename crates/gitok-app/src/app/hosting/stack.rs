@@ -21,7 +21,7 @@ impl Panel {
         let Some(repo) = owner.read(cx).navigation.repo().cloned() else {
             return;
         };
-        let slug = self.slug.clone();
+        let slug = self.repository.path().to_owned();
         let rows = self
             .rows
             .iter()
@@ -59,7 +59,11 @@ impl Panel {
             let Some(repo) = app.navigation.repo().cloned() else {
                 return;
             };
-            if !current(app, &repo, &(self.remote.name.clone(), self.slug.clone())) {
+            if !current(
+                app,
+                &repo,
+                &(self.remote.name.clone(), self.repository.key()),
+            ) {
                 return;
             }
             if push {
@@ -160,7 +164,7 @@ impl Panel {
         let mut lower = example.clone();
         lower.number = 1;
         lower.source = "lower".into();
-        lower.head_repository = Some(self.slug.clone());
+        lower.head_repository = Some(self.repository.path().to_owned());
         lower.head_oid = Some(first);
         let mut upper = lower.clone();
         upper.number = 2;

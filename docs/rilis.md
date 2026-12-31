@@ -330,6 +330,22 @@ digambar lalu keluar. Jalankan dari sesi grafis dengan ZIP lokal tepercaya.
 GITOK_TEST_ARCHIVE=dist/Gitok-0.2.1-macos-universal.zip cargo test --locked -p gitok-core --lib update::install::tests::updated_bundle_opens_and_draws_in_an_isolated_home -- --ignored --exact
 ```
 
+Untuk menguji rilis publik terbaru di macOS, siapkan dua ZIP dari GitHub
+Releases dan periksa digest serta asalnya lebih dahulu. Pakai jalur absolut.
+Tes membaca versi dari bundle lama, memeriksa bahwa versi terbaru tidak
+ditawarkan lagi, dan mencocokkan ZIP acuan dengan metadata GitHub sebelum
+updater mengunduh sendiri paket terbaru. Gunakan hanya paket tepercaya
+karena updater menjalankan `--version`. Tes memeriksa Gatekeeper, memaksa
+satu kegagalan restart untuk menguji rollback, lalu memasang hasil unduhan
+di folder sementara dan menunggu jendela tampil dengan pengaturan utuh.
+Ganti nama ZIP kedua jika sudah ada rilis lebih baru.
+
+```sh
+GITOK_TEST_PREVIOUS="$PWD/dist/Gitok-0.2.0-macos-universal.zip" \
+GITOK_TEST_ARCHIVE="$PWD/dist/Gitok-0.2.4-macos-universal.zip" \
+cargo test --locked -p gitok-core --lib update::install::tests::published_update_downloads_and_restarts_in_an_isolated_home -- --ignored --exact
+```
+
 Untuk menjalankan simulasi di ketiga runner, gunakan
 `gh workflow run release.yml --ref main -f rollback=true`. Setelah paket
 pertama lulus, runner menambah nomor patch hanya di checkout sementara

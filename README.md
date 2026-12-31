@@ -41,6 +41,8 @@ as they do in the terminal.
 The [**GitHub CLI**](https://cli.github.com/) is optional. Sign in with `gh` to
 read issues, pull requests, and the merge queue inside Gitok. You can select
 a remote and open links in your browser without signing in through `gh`.
+For [GitLab issues and merge requests](#gitlab-issues-and-merge-requests),
+sign in with the optional [GitLab CLI](https://docs.gitlab.com/cli/).
 
 See the [installation guide](docs/instalasi.md) if Gitok cannot find Git or
 `gh`, or if your desktop and terminal use different values for `PATH`.
@@ -68,14 +70,21 @@ from Finder.
 
 ### Opening a project
 
-If you omit the path, Gitok opens your last project or workspace according
-to **Settings → Start with**. If you have no recent projects, choose
-**Open folder**.
+Choose **Open folder** or right-click empty space in the sidebar and choose
+**Add Repository…**. Select one or more Git repositories. To add more,
+click **+** above the open repositories or drag folders into the window.
+A named workspace is optional.
 
-To switch projects in the same window, click the project name in the lower
-left or drag a folder into the window. While the window stays open, Gitok
-remembers the selected repository in each project and the commit draft in
-each repository.
+Click a repository to see its details. The badge next to each repository
+updates as files change, including in repositories you aren't viewing.
+Right-click a top-level repository and choose **Close Repository** to
+remove it and its submodules from the sidebar. Its files and Git history
+stay on disk. Closing a tab leaves the repository in the sidebar.
+
+When you launch Gitok without a path, **Settings → Start with → Last project**
+restores the open repositories and your selection, or the last named
+workspace. Closing the last repository leaves the sidebar empty. Choose
+**Project list** to start on the Projects screen instead.
 
 ### Cloning or initializing a repository
 
@@ -308,6 +317,28 @@ saved one. Check the repository rows in the **Push All**, **Fetch All**, and
 **Smart Submodule Sync** previews as well. If the identity changes while a
 commit is queued, Gitok stops the commit. Refresh and review the identity
 and staged changes.
+
+### Scan for Secrets
+
+In **Settings → Git Tools → Manage tools**, check or install
+[Betterleaks 2](https://github.com/betterleaks/betterleaks#installation)
+and enable it separately for each repository you want to scan.
+
+Choose **Scan for Secrets** beside **Staged** in **Changes**, or use
+the same action in **All Changes** for the current group. Gitok scans
+the full staged text of added or changed files. It ignores later edits
+on disk and reports skipped repositories, submodule pointers, binary
+files and non-UTF-8 files. The text limit is 4 MiB per repository.
+Review each reported path, line and type before committing. A scan
+does not change the index or prevent a manual commit.
+
+When enabled, Gitok also scans the request prepared for AI-assisted
+**Auto Commit** and **Code review** after applying file exclusions.
+A finding, a missing scanner or an incomplete report stops the request.
+The alert identifies the line in the request, which can include instructions
+and removed lines. **No AI** stays local. The scanner uses built-in rules,
+redacted reports and no online credential validation. Tested with
+Betterleaks 2.0.3.
 
 ### Auto Commit
 
@@ -702,8 +733,9 @@ move untracked files to a safe location before aborting.
 
 ## Workspaces
 
-In a named workspace, you can switch between repositories, review changes
-across projects, and save your place for later.
+Use a named workspace to save a specific set of repositories. While it is
+open, **Add Repository…** edits that workspace. **Open folder** returns to
+your regular sidebar and adds the selected folders there.
 
 1. Open **Projects → New workspace…** and name the workspace.
 2. Click **Add repositories…** and select repository folders. Gitok also
@@ -1099,6 +1131,26 @@ work without `gh`.
 After switching accounts in the GitHub CLI, click **Refresh**. Gitok clears
 old data when the next response identifies a different account. If you're
 offline or reach an API rate limit, use **Refresh** to retry later.
+
+## GitLab issues and merge requests
+
+Gitok supports GitLab.com and self-managed GitLab servers. It reads the
+host and full project path from the selected fetch URL, including nested
+subgroups. For example, `git@code.example.org:team/tools/app.git` and
+`https://code.example.org/team/tools/app.git` select the same project.
+
+1. In **Remotes**, select **Use for Issues & MRs** for GitLab.com. For a
+   custom host, select **Use as GitLab…**, verify the server and project,
+   then confirm **Use for Issues & MRs**. Your push destination stays the same.
+2. Sign in to the selected server with [GitLab CLI](https://docs.gitlab.com/cli/auth/login/).
+   For example, run `glab auth login --hostname code.example.org --use-keyring`.
+   For a custom HTTPS port, see the [installation guide](docs/instalasi.md#gitlab-cli-opsional).
+3. Open **GitLab · Issues & MRs** or right-click the repository and choose
+   **Issues** or **Merge Requests**. Search loaded entries by title or number.
+   Issue `#7` and merge request `!7` have separate discussions.
+4. Use **Details** to read comments or **Diff** to inspect a merge request.
+   Check review and pipeline status, then choose **Open on GitLab** to reply,
+   review or merge in your browser.
 
 ## Settings
 

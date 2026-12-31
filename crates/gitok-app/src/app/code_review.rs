@@ -85,15 +85,31 @@ impl CodeReview {
             self.scope,
             self.cancel.clone(),
         );
+        let owner = self.owner.clone();
         let program = self.program.clone();
         self.result = None;
         self.task = Some(cx.spawn(async move |this, cx| {
+            let Ok(scanner) = owner.update(cx, |app, _| {
+                app.settings
+                    .tool(&repo, gitok_core::git_tools::BETTERLEAKS)
+                    .map(PathBuf::from)
+            }) else {
+                return;
+            };
             let result = cx
                 .background_spawn(async move {
-                    let program = agent
-                        .check_program(program.as_deref(), &cancel)
-                        .map_err(|error| messages::unavailable(agent.name(), error))?;
-                    gitok_core::review(&repo, agent, &program, scope, &cancel)
+                    gitok_core::review_with_scanner(
+                        &repo,
+                        agent,
+                        || {
+                            agent
+                                .check_program(program.as_deref(), &cancel)
+                                .map_err(|error| messages::unavailable(agent.name(), error))
+                        },
+                        scope,
+                        &cancel,
+                        scanner.as_deref(),
+                    )
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {

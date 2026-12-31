@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-use gitok_core::{RepoNode, Workspace};
+use gitok_core::{GitError, RepoNode, Workspace, repository_root};
 use gpui_kit::{AppContext as _, Context, PathPromptOptions, ScrollStrategy, Task, Window};
 
 use super::repositories::{RepoSummary, summarize};
@@ -23,6 +23,10 @@ pub(super) struct Project {
     /// Bisa berupa subfolder dari repo.
     folder: Option<PathBuf>,
     pub(super) saved: Option<SavedWorkspace>,
+    /// Akar mandiri yang sudah dikonfirmasi Git, terpisah dari workspace bernama.
+    pub(super) roots: Vec<PathBuf>,
+    /// Tetap ada bila refresh mengganti pembacaan yang belum selesai.
+    adding: Vec<PathBuf>,
     pub(super) resuming: Option<super::sessions::Pending>,
     workspace: Option<Workspace>,
     pub(super) summaries: Arc<[RepoSummary]>,
@@ -51,6 +55,46 @@ struct Reading {
     is_quiet: bool,
     _task: Task<()>,
     _redraw: Task<()>,
+}
+
+/// Folder baru boleh berupa subfolder. Akar yang dipulihkan harus tetap
+/// menunjuk ke repo semula, jadi hanya folder baru yang dicari induknya.
+fn add_folders(
+    mut roots: Vec<PathBuf>,
+    folders: Vec<PathBuf>,
+    replaces: Option<PathBuf>,
+) -> Result<(Workspace, Vec<PathBuf>, Vec<String>), GitError> {
+    let mut opened = Vec::new();
+    let mut problems = Vec::new();
+    for path in folders {
+        let folder = if path.is_file() {
+            path.parent().unwrap_or(&path)
+        } else {
+            &path
+        };
+        match repository_root(folder) {
+            Ok(root) => {
+                if !opened.contains(&root) {
+                    opened.push(root.clone());
+                }
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+            Err(error @ (GitError::NotInstalled | GitError::Unavailable(_))) => return Err(error),
+            Err(error) => problems.push(error.to_string()),
+        }
+    }
+    if roots.is_empty() {
+        return Err(GitError::Failed(problems.join("\n")));
+    }
+    if let Some(old) = replaces
+        && !opened.is_empty()
+        && !opened.contains(&old)
+    {
+        roots.retain(|path| path != &old);
+    }
+    Ok((Workspace::open_many(&roots)?, opened, problems))
 }
 
 impl Project {
@@ -116,7 +160,136 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_target(folder, None, repo, window, cx);
+        self.open_target(folder, None, Vec::new(), repo, window, cx);
+    }
+
+    pub(super) fn open_sidebar(
+        &mut self,
+        roots: Vec<PathBuf>,
+        repo: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(first) = roots.first().cloned() {
+            self.open_target(first, None, roots, repo, window, cx);
+        }
+    }
+
+    pub(super) fn open_folders(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(first) = paths.first() else { return };
+        if self.operations.is_closing() {
+            return;
+        }
+        if self.project.saved.is_some() {
+            // Open Folder meninggalkan workspace tanpa mengubah anggotanya.
+            self.project = Project {
+                roots: self.chooser.projects.open_repositories().to_vec(),
+                replaces: self.project.replaces.take(),
+                ..Project::default()
+            };
+            self.project.folder = self.project.roots.first().cloned();
+            self.navigation = Navigation::default();
+            self.clear_names(window, cx);
+        }
+        if self.project.roots.is_empty() && self.project.adding.is_empty() {
+            if self.project.is_reading()
+                && let Some(folder) = self.project.folder.clone()
+            {
+                self.project.adding.push(folder);
+            }
+            self.project.folder = Some(first.clone());
+        }
+        self.project.adding.extend(paths);
+        self.clear_repo_filters(window, cx);
+        self.preferences = None;
+        self.chooser.is_open = false;
+        self.reload(window, cx);
+    }
+
+    pub(super) fn active_root(&self) -> Option<&Path> {
+        self.project.workspace()?.root_for(self.navigation.repo()?)
+    }
+
+    pub(super) fn remember_selection(&mut self) {
+        if self.project.saved.is_none()
+            && let (Some(root), Some(repo)) = (self.active_root(), self.navigation.repo())
+        {
+            self.chooser
+                .selections
+                .insert(root.to_owned(), repo.clone());
+        }
+    }
+
+    pub(super) fn close_repository(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.operations.is_closing() || !self.is_open_now(path) {
+            return;
+        }
+        self.remember_selection();
+        self.project.roots.retain(|root| root != path);
+        self.chooser
+            .projects
+            .remember_sidebar(&self.project.roots, &[], None);
+        self.clear_repo_filters(window, cx);
+        self.clear_news();
+        let Some(first) = self.project.roots.first().cloned() else {
+            self.project = Project::default();
+            self.navigation = Navigation::default();
+            self.clear_names(window, cx);
+            self.look_for_projects(cx);
+            cx.notify();
+            return;
+        };
+        self.project.folder = Some(first);
+        self.project.watching = None;
+        self.project.reading = None;
+        if self
+            .project
+            .discovery
+            .as_ref()
+            .is_some_and(|watch| watch.anchor == path)
+        {
+            self.project.discovery = None;
+        }
+        // Lepaskan juga semua submodule-nya sebelum tindakan berikutnya.
+        if let Some(ws) = self.project.workspace.as_mut() {
+            let mut keep = true;
+            ws.repos.retain(|repo| {
+                if repo.depth == 0 {
+                    keep = repo.path != path;
+                }
+                keep
+            });
+            self.project.summaries = summarize(ws);
+            self.navigation.tabs.retain(ws);
+            if let Some(view) = self.navigation.overview() {
+                view.invalidate();
+            }
+            if self
+                .navigation
+                .repo()
+                .is_none_or(|repo| ws.find(repo).is_none())
+            {
+                let next = ws
+                    .repos
+                    .iter()
+                    .find(|repo| repo.status().is_some())
+                    .unwrap_or_else(|| ws.root())
+                    .path
+                    .clone();
+                self.select(next, window, cx);
+            }
+        }
+        self.refresh(window, cx);
     }
 
     pub(super) fn open_workspace(
@@ -135,28 +308,24 @@ impl Gitok {
             return;
         };
         let repo = self.navigation.repo().cloned();
-        self.open_target(first, Some(saved), repo, window, cx);
+        self.open_target(first, Some(saved), Vec::new(), repo, window, cx);
     }
 
     pub(super) fn open_target(
         &mut self,
         folder: PathBuf,
         saved: Option<SavedWorkspace>,
+        roots: Vec<PathBuf>,
         repo: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.project.saved.is_none()
-            && let (Some(root), Some(repo)) = (self.project.root(), self.navigation.repo())
-        {
-            self.chooser
-                .selections
-                .insert(root.to_owned(), repo.clone());
-        }
+        self.remember_selection();
         self.clear_repo_filters(window, cx);
         self.project = Project {
             folder: Some(folder),
             saved,
+            roots,
             ..Project::default()
         };
         self.navigation = Navigation::starting_at(repo);
@@ -200,7 +369,14 @@ impl Gitok {
         let Some(folder) = self.project.folder.clone() else {
             return;
         };
-        let roots = self.project.saved.as_ref().map(|saved| saved.roots.clone());
+        let roots = self
+            .project
+            .saved
+            .as_ref()
+            .map_or_else(|| self.project.roots.clone(), |saved| saved.roots.clone());
+        let adding = self.project.adding.clone();
+        let replaces = self.project.replaces.clone();
+        let is_quiet = is_quiet && adding.is_empty();
         let started = Instant::now();
         #[cfg(not(feature = "production"))]
         super::flows::READ_STARTED.get_or_init(|| started);
@@ -211,11 +387,14 @@ impl Gitok {
         let task = cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let result = match roots {
-                        Some(roots) => Workspace::open_many(&roots),
-                        None => Workspace::open(&folder),
+                    let result = if !adding.is_empty() {
+                        add_folders(roots, adding, replaces)
+                    } else if roots.is_empty() {
+                        Workspace::open(&folder).map(|ws| (ws, vec![], vec![]))
+                    } else {
+                        Workspace::open_many(&roots).map(|ws| (ws, vec![], vec![]))
                     };
-                    result.map(|workspace| {
+                    result.map(|(workspace, opened, problems)| {
                         let summaries = summarize(&workspace);
                         let unlocked = locks
                             .into_iter()
@@ -227,7 +406,7 @@ impl Gitok {
                                     && gitok_core::index_is_unlocked(path)
                             })
                             .collect::<Vec<_>>();
-                        (workspace, summaries, unlocked)
+                        (workspace, summaries, unlocked, opened, problems)
                     })
                 })
                 .await;
@@ -238,7 +417,7 @@ impl Gitok {
                 }
                 let lost = match &result {
                     Err(error) => Some(error),
-                    Ok((ws, _, _)) => ws.repos.iter().find_map(|r| match &r.state {
+                    Ok((ws, ..)) => ws.repos.iter().find_map(|r| match &r.state {
                         gitok_core::RepoState::Failed(
                             e @ (gitok_core::GitError::Unavailable(_)
                             | gitok_core::GitError::NotInstalled),
@@ -258,7 +437,7 @@ impl Gitok {
                     return;
                 }
                 match result {
-                    Ok((workspace, summaries, unlocked)) => {
+                    Ok((workspace, summaries, unlocked, opened, problems)) => {
                         if this.project.problems.confirm_unlocked(started, &unlocked) {
                             if this.notice.as_ref().is_some_and(|notice| {
                                 super::notice_problems::unlocked(notice, &unlocked)
@@ -269,7 +448,7 @@ impl Gitok {
                         }
                         this.project.read_at = Some(started);
                         if this.project.saved.is_none() {
-                            this.remember(&workspace);
+                            this.remember(&workspace, &opened);
                         }
                         let was_outdated = this
                             .operations
@@ -285,6 +464,12 @@ impl Gitok {
                         }
                         this.project.summaries = summaries;
                         this.install(workspace, window, cx);
+                        if let Some(path) = opened.first() {
+                            this.focus_project(path, window, cx);
+                        }
+                        if !problems.is_empty() {
+                            this.notice = Some(problems.join("\n").into());
+                        }
                         #[cfg(not(feature = "production"))]
                         super::flows::INSTALLED.get_or_init(Instant::now);
                     }
@@ -293,6 +478,8 @@ impl Gitok {
                         return;
                     }
                     Err(error) => {
+                        this.project.adding.clear();
+                        this.project.replaces = None;
                         this.project.workspace = None;
                         this.project.summaries = Arc::default();
                         this.project.watching = None;
@@ -321,20 +508,62 @@ impl Gitok {
             .is_changing_files(|repo| self.project.contains(repo))
     }
 
-    /// Catat proyek yang baru dibuka, sekali saja.
-    fn remember(&mut self, workspace: &Workspace) {
-        if !std::mem::replace(&mut self.project.is_remembered, true) {
-            let replaces = self.project.replaces.take();
-            let root = &workspace.root().path;
-            self.chooser.projects.opened(root, replaces.as_deref());
-            // Tunggu sampai git menyebut akar yang sebenarnya. Folder yang
-            // dipilih bisa berupa subfolder atau symlink. Worktree yang
-            // diminta secara khusus mendahului pilihan yang diingat.
-            if self.navigation.repo().is_none()
-                && let Some(repo) = self.chooser.selections.get(root)
-            {
-                self.navigation.go_to(repo.clone());
-            }
+    fn remember(&mut self, workspace: &Workspace, opened: &[PathBuf]) {
+        let first = !std::mem::replace(&mut self.project.is_remembered, true);
+        if !first && self.project.adding.is_empty() {
+            return;
+        }
+        self.project.adding.clear();
+        let root = &workspace.root().path;
+        self.project.folder = Some(root.clone());
+        self.project.roots = workspace
+            .repos
+            .iter()
+            .filter(|r| r.depth == 0)
+            .map(|r| r.path.clone())
+            .collect();
+        let replaces = self.project.replaces.take();
+        let recent = if first && opened.is_empty() && self.project.roots.len() == 1 {
+            std::slice::from_ref(root)
+        } else {
+            opened
+        };
+        if !recent.is_empty() || self.project.resuming.is_some() {
+            self.chooser.projects.remember_sidebar(
+                &self.project.roots,
+                recent,
+                replaces.as_deref(),
+            );
+        }
+        if first
+            && self.navigation.repo().is_none()
+            && let Some(repo) = self.chooser.selections.get(root)
+        {
+            self.navigation.go_to(repo.clone());
+        }
+        if !opened.is_empty() {
+            self.project.watching = None;
+        }
+    }
+
+    pub(super) fn focus_project(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected = self
+            .chooser
+            .selections
+            .get(path)
+            .filter(|p| self.project.workspace().and_then(|ws| ws.root_for(p)) == Some(path))
+            .cloned()
+            .unwrap_or_else(|| path.to_owned());
+        self.select(selected.clone(), window, cx);
+        if let Some(ix) = self.sidebar_index(&selected, cx) {
+            self.repositories_place
+                .scroll
+                .scroll_to_item(ix, ScrollStrategy::Nearest);
         }
     }
 
@@ -348,7 +577,12 @@ impl Gitok {
         let previous = self.navigation.repo().cloned();
         // Repo yang dipilih bisa hilang, misalnya submodule-nya dihapus.
         let selected = self.navigation.repo();
-        if selected.is_none_or(|repo| workspace.find(repo).is_none()) {
+        if selected.is_none_or(|repo| workspace.find(repo).is_none())
+            || (self.project.workspace().is_none()
+                && self.project.roots.len() > 1
+                && selected
+                    .is_some_and(|repo| workspace.find(repo).and_then(|r| r.status()).is_none()))
+        {
             let first = workspace
                 .repos
                 .iter()
@@ -396,8 +630,8 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open(folder, None, window, cx);
         self.project.replaces = replaces;
+        self.open_folders(vec![folder], window, cx);
     }
 
     pub(super) fn selected_repo(&self) -> Option<&RepoNode> {
@@ -415,13 +649,14 @@ impl Gitok {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
-            multiple: false,
+            multiple: replaces.is_none(),
             prompt: Some(crate::i18n::controls::OPEN.into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             // Galat di lapisan luar berarti dialognya ditutup oleh sistem.
             let Ok(result) = paths.await else { return };
             let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(Some(paths)) if replaces.is_none() => this.open_folders(paths, window, cx),
                 Ok(Some(mut paths)) => {
                     if let Some(folder) = paths.pop() {
                         this.open_instead_of(replaces, folder, window, cx);

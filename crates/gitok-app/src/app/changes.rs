@@ -694,6 +694,7 @@ fn render_row(
             let (area, owner) = (*area, owner.clone());
             let (submodules, updater) = (outdated.clone(), owner.clone());
             let discarder = owner.clone();
+            let scan_owner = owner.clone();
             let (title, all) = match area {
                 Area::Conflicts => (text::CONFLICTS, None),
                 Area::Staged => (text::STAGED, Some(text::UNSTAGE_ALL)),
@@ -702,6 +703,20 @@ fn render_row(
             components::counted_group(title, *count, flash, cx)
                 .when(area == Area::Conflicts, |this| {
                     this.text_color(theme.danger)
+                })
+                .when(area == Area::Staged, |this| {
+                    let repo = origin.to_owned();
+                    this.child(
+                        link("scan-secrets", crate::i18n::git_tools::SCAN, cx).on_click(
+                            move |_, window, cx| {
+                                let _ = scan_owner.update(cx, |app, cx| {
+                                    if app.navigation.repo() == Some(&repo) {
+                                        app.scan_staged([repo.clone()].into(), window, cx);
+                                    }
+                                });
+                            },
+                        ),
+                    )
                 })
                 .when(!submodules.is_empty(), |this| {
                     let update = link("update", text::UPDATE_SUBMODULES, cx).on_click(

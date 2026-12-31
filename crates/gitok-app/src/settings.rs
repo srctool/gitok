@@ -203,11 +203,13 @@ struct Content {
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
     github_cli: Option<PathBuf>,
+    gitlab_cli: Option<PathBuf>,
     templates: std::collections::BTreeMap<PathBuf, CommitTemplates>,
     title_limits: std::collections::BTreeMap<PathBuf, usize>,
     issue_links:
         std::collections::BTreeMap<PathBuf, std::collections::BTreeMap<String, (String, u64)>>,
-    github_sources: std::collections::BTreeMap<PathBuf, (String, String)>,
+    #[serde(alias = "github_sources")]
+    hosting_sources: std::collections::BTreeMap<PathBuf, (String, String)>,
     appearance: Appearance,
     sidebar_width: Option<f32>,
     files_width: Option<f32>,
@@ -424,6 +426,15 @@ impl Settings {
         }
         self.save(next)
     }
+    pub(crate) fn gitlab_cli(&self) -> Option<&Path> {
+        self.content.gitlab_cli.as_deref()
+    }
+    pub(crate) fn set_gitlab_cli(&mut self, gitlab_cli: Option<PathBuf>) -> Result<(), String> {
+        self.save(Content {
+            gitlab_cli,
+            ..self.content.clone()
+        })
+    }
     pub(crate) fn github_cli(&self) -> Option<&Path> {
         self.content.github_cli.as_deref()
     }
@@ -544,7 +555,9 @@ impl Settings {
 
     pub(crate) fn linked_issue(&self, repo: &Path, branch: &str) -> Option<String> {
         let (slug, number) = self.content.issue_links.get(repo)?.get(branch)?;
-        Some(format!("{slug}#{number}"))
+        Some(gitok_core::hosting::Repository::issue_reference(
+            slug, *number,
+        ))
     }
 
     pub(crate) fn link_issue(
@@ -581,18 +594,25 @@ impl Settings {
     }
 
     pub(crate) fn github_source(&self, path: &Path) -> Option<&(String, String)> {
-        self.content.github_sources.get(path)
+        self.hosting_source(path)
+            .filter(|(_, key)| !key.starts_with("https://"))
     }
 
-    pub(crate) fn set_github_source(
+    pub(crate) fn hosting_source(&self, path: &Path) -> Option<&(String, String)> {
+        self.content.hosting_sources.get(path)
+    }
+
+    pub(crate) fn set_hosting_source(
         &mut self,
         path: &Path,
         remote: &gitok_core::RemoteEntry,
     ) -> Result<(), String> {
-        let slug = remote.github_repository().ok_or(messages::CHOOSE_GITHUB)?;
+        let source = remote
+            .hosting_repository()
+            .ok_or(messages::CHOOSE_HOSTING_SOURCE)?;
         let mut next = self.content.clone();
-        next.github_sources
-            .insert(path.to_owned(), (remote.name.clone(), slug));
+        next.hosting_sources
+            .insert(path.to_owned(), (remote.name.clone(), source.key()));
         self.save(next)
     }
 
@@ -913,7 +933,37 @@ mod tests {
     }
 
     #[test]
-    fn github_source_is_local_to_one_repo_and_does_not_store_credentials() {
+    fn linked_issues_preserve_their_server_across_restarts() {
+        let temp = tempfile::tempdir().unwrap();
+        let load = || Settings::load(Some(temp.path().into())).0;
+        let path = Path::new("work");
+        let mut settings = load();
+        settings.link_issue(path, "one", "org/app", 42).unwrap();
+        settings
+            .link_issue(path, "two", "https://git.example.org/org/app", 42)
+            .unwrap();
+        assert_eq!(
+            load().linked_issue(path, "one").as_deref(),
+            Some("org/app#42")
+        );
+        assert_eq!(
+            load().linked_issue(path, "two").as_deref(),
+            Some("https://git.example.org/org/app/-/issues/42")
+        );
+    }
+
+    #[test]
+    fn github_sources_from_previous_settings_remain_usable() {
+        let content: Content =
+            serde_json::from_str(r#"{"github_sources":{"work":["upstream","org/app"]}}"#).unwrap();
+        assert_eq!(
+            content.hosting_sources[Path::new("work")],
+            ("upstream".into(), "org/app".into())
+        );
+    }
+
+    #[test]
+    fn hosting_source_is_local_to_one_repo_and_does_not_store_credentials() {
         let temp = tempfile::tempdir().unwrap();
         let load = || Settings::load(Some(temp.path().into())).0;
         let mut settings = load();
@@ -924,7 +974,7 @@ mod tests {
             push: None,
         };
         settings
-            .set_github_source(
+            .set_hosting_source(
                 path,
                 &remote("origin", "https://secret@github.com/user/fork.git"),
             )
@@ -936,10 +986,26 @@ mod tests {
                 .contains("secret")
         );
         settings
-            .set_github_source(path, &remote("upstream", "git@github.com:org/app.git"))
+            .set_hosting_source(path, &remote("upstream", "git@github.com:org/app.git"))
             .unwrap();
         assert_eq!(load().github_source(path).unwrap().1, "org/app");
         assert!(load().github_source(Path::new("personal")).is_none());
+        settings
+            .set_hosting_source(
+                path,
+                &remote("upstream", "https://secret@git.example.org/org/app.git"),
+            )
+            .unwrap();
+        assert!(load().github_source(path).is_none());
+        assert_eq!(
+            load().hosting_source(path).unwrap().1,
+            "https://git.example.org/org/app"
+        );
+        assert!(
+            !std::fs::read_to_string(temp.path().join(FILE))
+                .unwrap()
+                .contains("secret")
+        );
     }
 
     #[test]

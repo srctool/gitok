@@ -23,9 +23,9 @@ use gpui_kit::{
     Role, StatefulInteractiveElement as _, Styled as _, Window,
     assets::IconName,
     component::{ActiveTheme as _, Icon, Sizable as _, h_flex, spinner::Spinner, v_flex},
-    div,
+    div, img,
     prelude::FluentBuilder as _,
-    px, rgb, uniform_list,
+    px, uniform_list,
 };
 use gpui_kit::{Focusable as _, component::input::Input};
 
@@ -121,11 +121,7 @@ pub(super) struct RepoSummary {
 }
 
 enum SummaryState {
-    Ready {
-        sync: Option<String>,
-        changes: usize,
-        warning: bool,
-    },
+    Ready { sync: Option<String>, warning: bool },
     Uninitialized,
     Failed,
 }
@@ -181,7 +177,6 @@ pub(super) fn summarize(workspace: &Workspace) -> Arc<[RepoSummary]> {
                     (
                         SummaryState::Ready {
                             sync: sync_label(branch),
-                            changes,
                             warning: branch.is_detached(),
                         },
                         description,
@@ -236,6 +231,15 @@ impl Gitok {
         let query = self.repo_query.read(cx).value().trim().to_lowercase();
         self.sidebar
             .rows(&self.project.summaries, &query, self.sidebar_filter)
+    }
+
+    #[cfg(not(feature = "production"))]
+    pub(super) fn sidebar_changes(&self, path: &Path) -> Option<usize> {
+        self.project
+            .summaries
+            .iter()
+            .find(|r| r.path == path)
+            .map(|r| r.counts.changes)
     }
 
     #[cfg(not(feature = "production"))]
@@ -329,6 +333,7 @@ impl Gitok {
     }
 
     pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let owner = cx.entity().downgrade();
         let marker = self
             .update
             .map(|offer| updates::marker(offer, self.update_phase, cx).into_any_element());
@@ -351,6 +356,17 @@ impl Gitok {
                     .child(brand(cx))
                     .when(self.project.workspace().is_some(), |bar| {
                         bar.child(
+                            icon_button(
+                                "add-repository",
+                                IconName::Plus,
+                                controls::ADD_REPOSITORY,
+                                cx,
+                            )
+                            .on_click(
+                                cx.listener(|app, _, window, cx| app.add_repository(window, cx)),
+                            ),
+                        )
+                        .child(
                             icon_button(
                                 "dashboard",
                                 IconName::LayoutDashboard,
@@ -409,6 +425,7 @@ impl Gitok {
             .children(self.render_batches(cx))
             .children(marker)
             .child(self.render_project(cx))
+            .context_menu(move |menu, _, _| menu.item(super::context_menu::add_repository(&owner)))
     }
 
     /// Tindakan yang tidak terlihat di daftar repo. Push All sudah punya
@@ -491,10 +508,13 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_open_now(project) && self.project.contains(repo) {
+        if self.project.contains(repo) {
             self.select(repo.to_owned(), window, cx);
         } else {
-            self.open(project.to_owned(), Some(repo.to_owned()), window, cx);
+            self.chooser
+                .selections
+                .insert(project.to_owned(), repo.to_owned());
+            self.open_folders(vec![project.to_owned()], window, cx);
         }
     }
 
@@ -904,7 +924,7 @@ impl Gitok {
 
     /// Letak proyek dan versi aplikasi. Tingginya tetap selama memuat ulang.
     fn render_project(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let path = self.project.root();
+        let path = self.active_root().or_else(|| self.project.root());
         v_flex()
             .flex_none()
             .px_2()
@@ -998,32 +1018,18 @@ pub(super) fn short_path(path: &Path) -> String {
 }
 
 fn brand(cx: &App) -> impl IntoElement {
+    static LOGO: std::sync::LazyLock<Arc<gpui_kit::RenderImage>> = std::sync::LazyLock::new(|| {
+        let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/sidebar.bgra"));
+        let image = image::RgbaImage::from_raw(48, 48, bytes.to_vec()).expect("48×48 sidebar icon");
+        Arc::new(gpui_kit::RenderImage::new([image::Frame::new(image)]))
+    });
     let theme = cx.theme();
     h_flex()
-        .flex_none()
+        .min_w_0()
         .gap_2()
         .px_2()
         .pb_3()
-        .child(
-            div()
-                .flex_none()
-                .size(px(24.))
-                .rounded(px(6.))
-                // Ungu seperti ikon Gitok Dev, supaya kedua jendela tidak tertukar.
-                .bg(if channel::PRODUCTION {
-                    theme.primary
-                } else {
-                    rgb(0x7653cc).into()
-                })
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(IconName::GitBranch)
-                        .size(theme::ROW_ICON)
-                        .text_color(theme.primary_foreground),
-                ),
-        )
+        .child(img(Arc::clone(&LOGO)).flex_none().size(px(24.)))
         .child(
             v_flex()
                 .min_w_0()
@@ -1032,6 +1038,7 @@ fn brand(cx: &App) -> impl IntoElement {
                         .text_size(theme::text(13.5))
                         .line_height(px(16.))
                         .font_weight(FontWeight::BOLD)
+                        .truncate()
                         .child(channel::NAME),
                 )
                 .child(
@@ -1102,14 +1109,15 @@ fn repo_item(
         repo.description.clone()
     };
     let description = progress.unwrap_or(&detail);
+    let counts = if collapsed {
+        repo.group.unwrap_or(repo.counts)
+    } else {
+        repo.counts
+    };
     let state = match &repo.state {
         _ if progress.is_some() => Spinner::new().xsmall().into_any_element(),
         _ if collapsed => div().into_any_element(),
-        SummaryState::Ready {
-            sync,
-            changes,
-            warning,
-        } => h_flex()
+        SummaryState::Ready { sync, warning } => h_flex()
             .gap(px(6.))
             .when(*warning, |this| {
                 this.child(
@@ -1119,9 +1127,6 @@ fn repo_item(
                 )
             })
             .children(sync.clone())
-            .when(*changes > 0, |this| {
-                this.child(crate::i18n::number(*changes))
-            })
             .into_any_element(),
         SummaryState::Uninitialized => labels::UNINITIALIZED.into_any_element(),
         SummaryState::Failed => Icon::new(IconName::CircleAlert)
@@ -1209,14 +1214,7 @@ fn repo_item(
                         }),
                 ),
         )
-        .children(
-            if collapsed {
-                repo.group.unwrap()
-            } else {
-                repo.counts
-            }
-            .conflict_badge(cx),
-        )
+        .children(counts.conflict_badge(cx))
         .child(
             div()
                 .flex_none()
@@ -1224,7 +1222,23 @@ fn repo_item(
                 .font_weight(FontWeight::NORMAL)
                 .text_color(dim)
                 .child(state),
-        );
+        )
+        .when(counts.changes > 0, |row| {
+            row.child(
+                h_flex()
+                    .flex_none()
+                    .min_w(theme::text(19.))
+                    .h(theme::text(18.))
+                    .justify_center()
+                    .px(px(5.))
+                    .rounded_full()
+                    .bg(theme.secondary_active)
+                    .text_color(theme.foreground)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(theme::SMALL)
+                    .child(crate::i18n::number(counts.changes)),
+            )
+        });
     hint(item, labels::row_hint(&repo.path, description))
 }
 

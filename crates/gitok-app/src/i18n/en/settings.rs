@@ -3,7 +3,7 @@ use std::{fmt::Display, path::Path};
 pub(crate) const UNKNOWN_FOLDER: &str = "The settings folder is unknown.";
 pub(crate) const AGENT_PATH: &str =
     "Enter the absolute path to the agent executable or leave it empty for PATH.";
-pub(crate) const CHOOSE_GITHUB: &str = "Choose a GitHub repository.";
+pub(crate) const CHOOSE_HOSTING_SOURCE: &str = "Choose a GitHub or GitLab repository.";
 pub(crate) const GIT_PATH: &str = "Choose an absolute UTF-8 path to Git.";
 pub(crate) const BACKUP_LINK: &str = "The settings backup must not be a symbolic link.";
 pub(crate) const WORKSPACE_NAME: &str = "Enter a workspace name on one line.";

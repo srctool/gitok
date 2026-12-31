@@ -1,5 +1,4 @@
-//! Ikon dan nomor versi di executable Windows. Tanpa ini, Explorer memakai
-//! ikon bawaan dan properti file kosong.
+//! Ikon sidebar setiap kanal serta ikon dan nomor versi executable Windows.
 
 use std::{
     env, fs,
@@ -10,25 +9,40 @@ use std::{
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_PRODUCTION");
+    let production = env::var_os("CARGO_FEATURE_PRODUCTION").is_some();
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let icon = assets.join(if production {
+        "icon.png"
+    } else {
+        "icon-dev.png"
+    });
+    println!("cargo:rerun-if-changed={}", icon.display());
+    // Sidebar 24 pt pada layar 2×. Siapkan BGRA untuk GPUI sebelum aplikasi dibuka.
+    let mut sidebar = image::open(&icon)
+        .unwrap_or_else(|error| panic!("Cannot open {}: {error}", icon.display()))
+        .resize_exact(48, 48, image::imageops::FilterType::Lanczos3)
+        .into_rgba8();
+    for pixel in sidebar.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    fs::write(out.join("sidebar.bgra"), sidebar.as_raw()).expect("write sidebar icon");
+
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
 
-    let production = env::var_os("CARGO_FEATURE_PRODUCTION").is_some();
     let name = if production { "Gitok" } else { "Gitok Dev" };
     let icon_name = if production {
         "icon.ico"
     } else {
         "icon-dev.ico"
     };
-    let icon = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets")
-        .join(icon_name);
+    let icon = assets.join(icon_name);
     println!("cargo:rerun-if-changed={}", icon.display());
 
     let version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
     let file_version = file_version(&version);
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     let copied_icon = out.join(icon_name);
     fs::copy(&icon, &copied_icon).unwrap_or_else(|error| {
         panic!("Could not copy {}: {error}", icon.display());

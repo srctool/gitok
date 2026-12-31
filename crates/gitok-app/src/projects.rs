@@ -37,6 +37,9 @@ struct Content {
     projects: Vec<Entry>,
     workspaces: Vec<SavedWorkspace>,
     last_workspace: Option<String>,
+    // None untuk versi lama. Daftar kosong berarti repo terakhir sengaja ditutup.
+    open_repositories: Option<Vec<PathBuf>>,
+    active_repository: Option<PathBuf>,
     #[serde(flatten)]
     others: Map<String, Value>,
 }
@@ -150,7 +153,35 @@ impl Projects {
         })
     }
 
+    pub(crate) fn open_repositories(&self) -> &[PathBuf] {
+        match &self.content.open_repositories {
+            Some(roots) => roots,
+            None => self
+                .all()
+                .first()
+                .map_or(&[], |entry| std::slice::from_ref(&entry.path)),
+        }
+    }
+
+    pub(crate) fn active_repository(&self) -> Option<PathBuf> {
+        self.content.active_repository.clone()
+    }
+
+    /// Jendela lain bisa saja sudah menyimpan daftar yang berbeda.
+    pub(crate) fn remember_active(&mut self, roots: &[PathBuf], repo: &Path) {
+        let _ = self.change(|content| {
+            if content.open_repositories.as_deref() != Some(roots)
+                || content.last_workspace.is_some()
+            {
+                return Err(messages::REOPEN_PROJECTS.into());
+            }
+            content.active_repository = Some(repo.to_owned());
+            Ok(())
+        });
+    }
+
     /// Yang terakhir dibuka.
+    #[cfg(test)]
     pub(crate) fn last(&self) -> Option<&Path> {
         self.all().first().map(|entry| entry.path.as_path())
     }
@@ -158,19 +189,38 @@ impl Projects {
     /// `path` baru saja dibuka, mungkin sebagai pengganti letak lamanya.
     /// Pengguna tidak memintanya, jadi kegagalan menyimpannya tidak disebut:
     /// daftarnya tetap berlaku sampai Gitok ditutup.
-    pub(crate) fn opened(&mut self, path: &Path, replaces: Option<&Path>) {
-        let change = |projects: &mut Vec<Entry>| {
-            let is_same = |entry: &Entry| entry.path == path || Some(&*entry.path) == replaces;
-            let known = projects.iter().filter(|entry| is_same(entry));
-            let is_favorite = known.clone().any(|entry| entry.is_favorite);
-            let others = known.map(|entry| entry.others.clone()).next();
-            projects.retain(|entry| !is_same(entry));
-            let entry = Entry {
-                path: path.to_owned(),
-                is_favorite,
-                others: others.unwrap_or_default(),
-            };
-            projects.insert(0, entry);
+    #[cfg(test)]
+    fn opened(&mut self, path: &Path, replaces: Option<&Path>) {
+        let roots = [path.to_owned()];
+        self.remember_sidebar(&roots, &roots, replaces);
+    }
+
+    pub(crate) fn remember_sidebar(
+        &mut self,
+        roots: &[PathBuf],
+        opened: &[PathBuf],
+        replaces: Option<&Path>,
+    ) {
+        let change = |content: &mut Content| {
+            if std::env::var_os("GITOK_SECONDARY_WINDOW").is_none() {
+                content.last_workspace = None;
+                content.open_repositories = Some(roots.to_vec());
+                content.active_repository = opened.first().cloned();
+            }
+            let projects = &mut content.projects;
+            for path in opened.iter().rev() {
+                let is_same = |entry: &Entry| entry.path == *path || Some(&*entry.path) == replaces;
+                let known = projects.iter().filter(|entry| is_same(entry));
+                let is_favorite = known.clone().any(|entry| entry.is_favorite);
+                let others = known.map(|entry| entry.others.clone()).next();
+                projects.retain(|entry| !is_same(entry));
+                let entry = Entry {
+                    path: path.to_owned(),
+                    is_favorite,
+                    others: others.unwrap_or_default(),
+                };
+                projects.insert(0, entry);
+            }
             let mut others = 0;
             projects.retain(|entry| {
                 others += usize::from(!entry.is_favorite);
@@ -179,14 +229,12 @@ impl Projects {
         };
         if self
             .change(|content| {
-                content.last_workspace = None;
-                change(&mut content.projects);
+                change(content);
                 Ok(())
             })
             .is_err()
         {
-            self.content.last_workspace = None;
-            change(&mut self.content.projects);
+            change(&mut self.content);
         }
     }
 
@@ -268,6 +316,29 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_membership_is_independent_of_recents_and_named_workspaces() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path();
+        let mut projects = load(folder);
+        let roots = (0..REMEMBERED + 2)
+            .map(|i| folder.join(i.to_string()))
+            .collect::<Vec<_>>();
+        projects.remember_sidebar(&roots, &roots, None);
+        assert_eq!(load(folder).open_repositories(), roots);
+        assert_eq!(projects.all().len(), REMEMBERED);
+        let named = projects.save_workspace(None, "team", &roots[..1]).unwrap();
+        assert_eq!(load(folder).open_repositories(), roots);
+        projects.remember_sidebar(&roots[1..], &[], None);
+        let mut again = load(folder);
+        assert_eq!(again.open_repositories(), &roots[1..]);
+        assert!(again.last_workspace().is_none());
+        assert_eq!(again.workspaces(), &[named]);
+        again.remember_sidebar(&[], &[], None);
+        assert!(load(folder).open_repositories().is_empty());
+        assert_eq!(load(folder).last(), Some(roots[0].as_path()));
+    }
+
+    #[test]
     fn favorites_are_never_pushed_out() {
         let temp = tempfile::TempDir::new().unwrap();
         let mut projects = load(temp.path());
@@ -323,6 +394,7 @@ mod tests {
         let file = temp.path().join(FILE);
         let text = r#"{"groups": 2, "projects": [{"path": "a", "color": "blue"}]}"#;
         fs::write(&file, text).unwrap();
+        assert_eq!(load(temp.path()).open_repositories(), &[PathBuf::from("a")]);
         load(temp.path()).opened("a".as_ref(), None);
         let saved: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(saved["groups"], 2);

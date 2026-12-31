@@ -201,9 +201,113 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         );
     }
     flow.open_project(&repos.root).await;
+    if let Some(program) = gitok_core::find_program("betterleaks") {
+        scan_secrets(flow, repos, &program).await;
+        flow.open_project(&repos.root).await;
+    }
     if let Some(program) = gitok_core::find_program("difft") {
         structural_diff(flow, repos, &program).await;
     }
+}
+
+async fn scan_secrets(flow: &mut Flow<'_>, repos: &Repos, program: &Path) {
+    use gitok_core::git_tools::BETTERLEAKS;
+    let repo = repos.beside("scan local only");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "note", "initial\n");
+    let value = format!("password = \"{}{}\"\n", "X1qR4cXC", "vAO1V5M8qZ23");
+    fs::write(repo.join("note"), &value).unwrap();
+    git(&repo, &["add", "note"]);
+    fs::write(repo.join("note"), "working copy\n").unwrap();
+    let tree = git(&repo, &["write-tree"]);
+    flow.open_project(&repo).await;
+    let old = flow.with(|app, _, _| app.settings.agent());
+    flow.with(|app, _, _| {
+        app.settings
+            .set_tool(&repo, BETTERLEAKS, Some(program))
+            .unwrap();
+        app.settings.set_agent(Some(Agent::Claude)).unwrap();
+    });
+    let dialog = flow.with(|app, window, cx| {
+        app.scan_staged([repo.clone(), repos.root.clone()].into(), window, cx)
+            .unwrap()
+    });
+    let start = Instant::now();
+    while flow.with_window(|_, cx| dialog.read(cx).reports.len() + dialog.read(cx).disabled < 2)
+        && start.elapsed() < PATIENCE
+    {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let shown = flow.with_window(|w, cx| {
+        let v = dialog.read(cx);
+        let ok = v.disabled == 1
+            && v.reports.len() == 1
+            && v.reports[0].1.as_ref().is_ok_and(|r| {
+                r.findings.len() == 1
+                    && r.findings[0].kind == "Password"
+                    && r.findings[0].path == Path::new("note")
+            });
+        w.close_dialog(cx);
+        ok
+    });
+    flow.check(
+        "a staged scan respects per-repository consent and ignores working edits",
+        shown,
+        shown,
+    );
+    drop(dialog);
+    flow.pause(Duration::from_millis(350)).await;
+    flow.write(&repo, "preserve this draft");
+    flow.agent_answers(Duration::ZERO, 0, "OK");
+    flow.with(|app, w, cx| app.auto_commit(repo.clone(), Some(Agent::Claude), w, cx));
+    flow.idle().await;
+    let error = flow.error();
+    let draft = flow.message(&repo);
+    let blocked = error.contains("Nothing sent")
+        && !error.contains("X1qR4")
+        && !flow.agent_has_started()
+        && draft == "preserve this draft";
+    flow.check(
+        "AI Auto Commit blocks a staged secret without disclosing it",
+        blocked,
+        blocked,
+    );
+    let review = flow.with(|app, w, cx| {
+        app.code_review(w, cx);
+        let dialog = app
+            .code_review_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap();
+        dialog.update(cx, |v, cx| v.start(cx));
+        dialog
+    });
+    let start = Instant::now();
+    while flow.with_window(|_, cx| review.read(cx).result.is_none()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let stopped = flow.with_window(|w, cx| {
+        review.update(cx, |v, cx| {
+            v.close(w, cx);
+            matches!(v.result.as_ref(), Some(Err(e)) if e.contains("Nothing sent") && !e.contains("X1qR4"))
+        })
+    });
+    let safe = stopped
+        && !flow.agent_has_started()
+        && git(&repo, &["write-tree"]) == tree
+        && fs::read_to_string(repo.join("note")).unwrap() == "working copy\n";
+    flow.check(
+        "review blocks a secret before sending any changes",
+        safe,
+        safe,
+    );
+    flow.with(|app, _, _| {
+        app.settings.set_agent(old).unwrap();
+        app.settings.set_tool(&repo, BETTERLEAKS, None).unwrap();
+    });
 }
 
 async fn structural_diff(flow: &mut Flow<'_>, repos: &Repos, program: &Path) {

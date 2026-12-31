@@ -96,7 +96,9 @@ impl Gitok {
         // Supaya tombol panah langsung berpindah di daftarnya.
         let rows = self.chooser.rows();
         let current = rows.iter().position(|row| match row {
-            Row::Project(entry) => self.is_open_now(&entry.path),
+            Row::Project(entry) => {
+                self.project.saved.is_none() && self.active_root() == Some(&entry.path)
+            }
             Row::Workspace(saved) => self.project.saved.as_ref() == Some(saved),
             Row::Group(..) => false,
         });
@@ -148,14 +150,15 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) {
         if self.is_open_now(&path) {
-            self.close_chooser(cx);
+            self.clear_repo_filters(window, cx);
+            self.focus_project(&path, window, cx);
         } else {
-            self.open(path, None, window, cx);
+            self.open_folders(vec![path], window, cx);
         }
     }
 
     pub(super) fn is_open_now(&self, path: &Path) -> bool {
-        self.project.saved.is_none() && self.project.root() == Some(path)
+        self.project.saved.is_none() && self.project.roots.iter().any(|root| root == path)
     }
 
     pub(super) fn set_favorite(&mut self, path: &Path, is_favorite: bool, cx: &mut Context<Self>) {
@@ -260,11 +263,7 @@ impl Gitok {
         }
         let heading = heading(title).child(div().flex_1()).children(close);
         let active = self.project.saved.clone();
-        let current = self
-            .project
-            .root()
-            .filter(|_| active.is_none())
-            .map(Path::to_owned);
+        let current = self.project.roots.clone();
         let missing = self.chooser.missing.clone();
         let place = self.chooser.place.clone();
         let owner = cx.entity().downgrade();
@@ -290,7 +289,7 @@ impl Gitok {
                         missing_row(ix, entry, &owner, cx)
                     }
                     Row::Project(entry) => {
-                        let is_current = current.as_ref() == Some(&entry.path);
+                        let is_current = current.contains(&entry.path);
                         project_row(ix, entry, is_current, &place, &owner, cx)
                     }
                 },

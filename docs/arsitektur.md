@@ -356,6 +356,20 @@ proses yang masih berjalan. Hanya nama remote dan owner/repo disimpan
 di pengaturan. Token tetap dikelola oleh GitHub CLI. Pesan kesalahan
 berasal dari kategori tetap agar keluaran mentah tidak tampil.
 
+## GitLab
+
+[GitLabProvider](../crates/gitok-core/src/hosting/gitlab.rs) memakai
+`glab api` pada host yang dipilih di Remotes. Gitok menyimpan nama remote
+dan URL HTTPS proyek tanpa kredensial. Sumber GitHub lama tetap memakai
+`owner/repo`. Perubahan host, subgroup, atau proyek membatalkan kecocokan
+sumber. Pemilihan ini tidak menulis konfigurasi Git.
+
+GraphQL membaca akun dan satu halaman data per permintaan. Issue dan MR
+memiliki penomoran terpisah sehingga panel memilih diskusi sesuai tab.
+Diff MR memakai REST `raw_diffs` dengan path proyek yang dikodekan.
+Gitok memeriksa akun sebelum dan sesudah mengambil diff. Hanya GitHub
+yang menawarkan Merge Queue, Actions dan peninjauan PR lewat worktree.
+
 ## Remote dan pilihan Git
 
 [Remotes](../crates/gitok-app/src/app/remotes.rs) menyamarkan URL yang berisi

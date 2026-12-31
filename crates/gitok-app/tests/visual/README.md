@@ -1,6 +1,6 @@
 # Regresi visual Gitok Dev
 
-Jalankan dari root proyek pada sesi desktop aktif. [Referensi macOS](macos/) dibuat di macOS 27.2.1 dengan Gitok Dev 0.2.1 dan jendela 900 × 540 piksel logis pada layar Retina 2×. GPUI perlu menyediakan permukaan render minimal 1.800 × 1.080 piksel fisik. Gunakan lingkungan dan font yang sama agar rasterisasi teks konsisten.
+Jalankan dari root proyek pada sesi desktop aktif. [Referensi macOS](macos/) dibuat di macOS 27.2.1 dengan Gitok Dev 0.2.4 dan jendela 900 × 540 piksel logis pada layar Retina 2×. GPUI perlu menyediakan permukaan render minimal 1.800 × 1.080 piksel fisik. Gunakan lingkungan dan font yang sama agar rasterisasi teks konsisten.
 
 ```sh
 GITOK_VISUAL=check cargo test --locked -p gitok-app --features visual-tests --test flows -- run

@@ -21,6 +21,14 @@ pub(super) fn copy(label: &'static str, text: String) -> PopupMenuItem {
         .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
 }
 
+// Tersedia juga saat belum ada repo yang bisa dipilih.
+pub(super) fn add_repository(owner: &WeakEntity<Gitok>) -> PopupMenuItem {
+    let owner = owner.clone();
+    PopupMenuItem::new(crate::i18n::controls::ADD_REPOSITORY).on_click(move |_, window, cx| {
+        let _ = owner.update(cx, |app, cx| app.add_repository(window, cx));
+    })
+}
+
 pub(super) fn item(
     owner: &WeakEntity<Gitok>,
     cx: &App,
@@ -78,6 +86,18 @@ impl Target {
                         }
                     },
                 ));
+                if owner
+                    .read_with(cx, |app, _| app.is_open_now(path))
+                    .unwrap_or(false)
+                {
+                    let target = path.clone();
+                    menu = menu.item(item(
+                        &owner,
+                        cx,
+                        crate::i18n::controls::CLOSE_REPOSITORY,
+                        move |app, window, cx| app.close_repository(&target, window, cx),
+                    ));
+                }
                 for page in [Page::Changes, Page::History, Page::Branches] {
                     let path = path.clone();
                     menu = menu.item(item(&owner, cx, page.title(), move |app, window, cx| {
@@ -92,14 +112,15 @@ impl Target {
                         }
                     }));
                 }
-                if owner
-                    .read_with(cx, |app, _| app.settings.github_source(path).is_some())
-                    .unwrap_or(false)
-                {
-                    for (label, changes) in [
-                        (review_text::ISSUES, false),
-                        (review_text::PULL_REQUESTS, true),
-                    ] {
+                if let Ok(Some(changes_label)) = owner.read_with(cx, |app, _| {
+                    app.settings.hosting_source(path)?;
+                    Some(if app.settings.github_source(path).is_some() {
+                        review_text::PULL_REQUESTS
+                    } else {
+                        crate::i18n::hosting::MERGE_REQUESTS
+                    })
+                }) {
+                    for (label, changes) in [(review_text::ISSUES, false), (changes_label, true)] {
                         let repo = path.clone();
                         menu = menu.item(item(&owner, cx, label, move |app, window, cx| {
                             if app.project.contains(&repo) {
@@ -144,12 +165,7 @@ impl Target {
                     crate::i18n::controls::NEW_GROUP_MENU,
                     move |app, window, cx| app.new_group(&target, window, cx),
                 ))
-                .item(item(
-                    &owner,
-                    cx,
-                    crate::i18n::controls::ADD_REPOSITORY,
-                    |app, window, cx| app.add_repository(window, cx),
-                ))
+                .item(add_repository(&owner))
                 .item(copy(
                     review_text::COPY_REPOSITORY_PATH,
                     path.display().to_string(),

@@ -5,12 +5,12 @@ mod workspace;
 pub use actions::{ActionJob, ActionRun, FailedStep};
 pub use workspace::{PullGroup, WorkspacePull};
 mod composer;
+use super::cli::failure;
 use super::*;
-use crate::{Cancel, RemoteEntry, environment, process};
+use crate::{Cancel, RemoteEntry};
 pub use composer::{PublishedPull, PullDraft, PullPreview};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{process::Stdio, time::Duration};
 
 #[cfg(test)]
 type Fixture = fn(&str, Option<Value>) -> Result<Vec<u8>, Error>;
@@ -25,53 +25,6 @@ pub struct GitHubProvider {
 }
 
 const VERSION: &str = "X-GitHub-Api-Version: 2026-03-10";
-
-fn failure(message: &str) -> Error {
-    let text = message.to_ascii_lowercase();
-    if ["rate limit", "rate_limit", "429"]
-        .iter()
-        .any(|v| text.contains(v))
-    {
-        Error::RateLimit
-    } else if [
-        "auth login",
-        "authentication",
-        "401",
-        "bad credentials",
-        "gh_token",
-    ]
-    .iter()
-    .any(|v| text.contains(v))
-    {
-        Error::Authentication
-    } else if [
-        "403",
-        "404",
-        "forbidden",
-        "not_found",
-        "could not resolve to a repository",
-        "not accessible",
-    ]
-    .iter()
-    .any(|v| text.contains(v))
-    {
-        Error::Access
-    } else if [
-        "timeout",
-        "error connecting",
-        "no such host",
-        "connection refused",
-        "network is unreachable",
-        "dial tcp",
-    ]
-    .iter()
-    .any(|v| text.contains(v))
-    {
-        Error::Offline
-    } else {
-        Error::Unavailable
-    }
-}
 
 impl GitHubProvider {
     pub fn new(remote: &RemoteEntry, cancel: Cancel) -> Option<Self> {
@@ -113,19 +66,12 @@ impl GitHubProvider {
         if let Some(reply) = self.fixture {
             return reply(path, body);
         }
-        let program = match &self.program {
-            Some(path) if path.is_absolute() => path.clone(),
-            Some(_) => return Err(Error::LaunchFailed),
-            None => environment::find_program("gh").ok_or(Error::MissingCli)?,
-        };
-        let mut cmd = environment::program_command(program);
+        let mut cmd = cli::command("gh", self.program.as_deref())?;
         cmd.args(["api", "--hostname", "github.com", path])
             .env("GH_PROMPT_DISABLED", "1")
             .env("GH_PAGER", "cat")
             .env_remove("GH_DEBUG")
-            .env_remove("GH_FORCE_TTY")
-            .env("NO_COLOR", "1")
-            .stdin(Stdio::null());
+            .env_remove("GH_FORCE_TTY");
         let input = if let Some(body) = body {
             cmd.args(["--input", "-", "--method", "POST"]);
             body.to_string().into_bytes()
@@ -133,28 +79,7 @@ impl GitHubProvider {
             cmd.args(["--method", "GET", "-H", VERSION, "-H", accept]);
             vec![]
         };
-        environment::own_group(&mut cmd);
-        let result = process::run(
-            cmd,
-            &input,
-            Some(&self.cancel),
-            Some(Duration::from_secs(30)),
-        )
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => Error::MissingCli,
-            std::io::ErrorKind::PermissionDenied => Error::PermissionDenied,
-            _ => Error::LaunchFailed,
-        })?;
-        if self.cancel.is_requested() {
-            return Err(Error::Cancelled);
-        }
-        if result.timed_out {
-            return Err(Error::Offline);
-        }
-        if !result.output.status.success() {
-            return Err(failure(&String::from_utf8_lossy(&result.output.stderr)));
-        }
-        Ok(result.output.stdout)
+        cli::run(cmd, &input, &self.cancel)
     }
 
     /// Look up a single public login. Prefer the GitHub no-reply address
@@ -363,32 +288,7 @@ impl Response {
         connection: &Value,
         parse: impl Fn(&Value) -> Result<T, Error>,
     ) -> Result<Page<T>, Error> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Info {
-            has_next_page: bool,
-            end_cursor: Option<String>,
-        }
-        let info: Info = serde_json::from_value(connection["pageInfo"].clone())
-            .map_err(|_| Error::InvalidResponse)?;
-        let next = if info.has_next_page {
-            Some(
-                info.end_cursor
-                    .filter(|s| !s.is_empty())
-                    .ok_or(Error::InvalidResponse)?,
-            )
-        } else {
-            None
-        };
-        let nodes = connection["nodes"]
-            .as_array()
-            .ok_or(Error::InvalidResponse)?;
-        let items = nodes.iter().map(parse).collect::<Result<_, _>>()?;
-        Ok(Page {
-            items,
-            next,
-            account: self.account.clone(),
-        })
+        Page::from_connection(connection, self.account.clone(), parse)
     }
 }
 

@@ -1,10 +1,15 @@
 //! Pembacaan layanan hosting. Satu provider terikat pada satu repo.
 //! Panggil dari thread latar, satu halaman per permintaan.
+mod cli;
 mod github;
+mod gitlab;
+mod repository;
 pub use github::{
     ActionJob, ActionRun, FailedStep, GitHubProvider, PublishedPull, PullDraft, PullGroup,
     PullPreview, WorkspacePull,
 };
+pub use gitlab::GitLabProvider;
+pub use repository::Repository;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -53,6 +58,43 @@ pub struct Page<T> {
     pub items: Vec<T>,
     pub next: Option<String>,
     pub account: String,
+}
+
+impl<T> Page<T> {
+    fn from_connection(
+        v: &serde_json::Value,
+        account: String,
+        parse: impl Fn(&serde_json::Value) -> Result<T, Error>,
+    ) -> Result<Self, Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Info {
+            has_next_page: bool,
+            end_cursor: Option<String>,
+        }
+        let info: Info =
+            serde_json::from_value(v["pageInfo"].clone()).map_err(|_| Error::InvalidResponse)?;
+        let next = if info.has_next_page {
+            Some(
+                info.end_cursor
+                    .filter(|s| !s.is_empty())
+                    .ok_or(Error::InvalidResponse)?,
+            )
+        } else {
+            None
+        };
+        let items = v["nodes"]
+            .as_array()
+            .ok_or(Error::InvalidResponse)?
+            .iter()
+            .map(parse)
+            .collect::<Result<_, _>>()?;
+        Ok(Page {
+            items,
+            account,
+            next,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -120,6 +162,10 @@ pub trait HostingProvider: Send + Sync {
     fn capabilities(&self) -> Capabilities;
     fn issues(&self, closed: bool, after: Option<&str>) -> Result<Page<Issue>, Error>;
     fn discussion(&self, number: u64, after: Option<&str>) -> Result<Discussion, Error>;
+    /// GitLab assigns issue and merge request numbers independently.
+    fn change_discussion(&self, number: u64, after: Option<&str>) -> Result<Discussion, Error> {
+        self.discussion(number, after)
+    }
     fn changes(&self, after: Option<&str>) -> Result<Page<ChangeRequest>, Error>;
     fn diff(&self, number: u64) -> Result<ChangeDiff, Error>;
     fn queue(&self, branch: Option<&str>, after: Option<&str>) -> Result<Page<QueueEntry>, Error>;

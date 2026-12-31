@@ -1,3 +1,17 @@
+pub const SCAN: &str = "Scan for Secrets";
+pub const SCAN_SCOPE: &str = "Betterleaks scans the full staged text locally. No online validation. Check skipped files separately.";
+pub const LIMITED: &str = "Showing the first 100 findings.";
+pub fn scan_summary(files: usize, skipped: usize, findings: usize) -> String {
+    format!("Text files scanned {files} · Skipped {skipped} · Potential secrets {findings}")
+}
+pub fn disabled_scans(count: usize) -> String {
+    format!(
+        "Repositories skipped {count}. Enable Betterleaks for each repository in Settings → Git Tools."
+    )
+}
+pub fn scanning(done: usize, total: usize) -> String {
+    format!("Scanning repositories… {done} of {total}")
+}
 pub const TITLE: &str = "Git Tools";
 pub const MANAGE: &str = "Manage tools";
 pub const SCOPE: &str =
@@ -13,6 +27,7 @@ pub const CONFIRM: &str = "Confirm install";
 pub const MANUAL: &str = "Manual installation";
 pub const CANCEL: &str = "Cancel";
 pub const INSTALL_HELP: &str = "Run this command on this computer? After installation, enable the tool separately for this repository.";
+pub const BETTERLEAKS: &str = "Betterleaks 2 · Scan staged text locally and block potential secrets before AI Auto Commit or Code Review. No online validation.";
 pub const MERGIRAF: &str = "Mergiraf · Suggest a resolution in the conflict editor on request";
 pub const DIFFTASTIC: &str =
     "Difftastic (difft) · Preview structural changes in a full-screen diff";

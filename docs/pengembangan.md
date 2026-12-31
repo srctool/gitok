@@ -391,6 +391,21 @@ diizinkan: `git config --global core.longpaths true`.
 **Linux: galat `xkbcommon` atau `fontconfig` saat menautkan.** Paket `-dev` di
 bagian [persiapan](#persiapan) belum terpasang.
 
+### Uji integrasi GitLab
+
+Tes adapter memakai `glab` tiruan di Unix. Tes jendela memakai repo
+sementara dan provider simulasi. Keduanya berjalan tanpa akun GitLab.
+
+```sh
+cargo test --locked -p gitok-core --test gitlab
+GITOK_CHECK_GITLAB=1 cargo test --locked -p gitok-app --test flows -- run
+```
+
+Untuk pemeriksaan langsung, pilih proyek yang diizinkan pada GitLab.com
+atau server sendiri sesuai [panduan instalasi](instalasi.md#gitlab-cli-opsional).
+Bandingkan judul, komentar, diff, reviewer dan pipeline dengan halaman
+proyek. Periksa juga issue dan MR bernomor sama serta perpindahan akun.
+
 ### Uji baca GitHub langsung
 
 Gunakan akun `gh` yang sudah masuk dan pilih repo yang diizinkan. Tes ini dilewati dalam pengujian rutin. Untuk menguji paginasi, gunakan repo dengan lebih dari 25 issue terbuka dan setidaknya satu PR terbuka.

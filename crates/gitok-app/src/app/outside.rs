@@ -159,28 +159,14 @@ impl Gitok {
             .children(programs)
     }
 
-    /// Buka folder yang dijatuhkan ke jendela. Untuk file, folder tempatnya. Bila
-    /// lebih dari satu, yang pertama.
+    /// Buka folder yang dijatuhkan ke jendela. Untuk file, folder tempatnya.
     pub(super) fn open_dropped(
         &mut self,
         dropped: &ExternalPaths,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = dropped.paths().first().cloned() else {
-            return;
-        };
-        let opening = cx.spawn_in(window, async move |this, cx| {
-            let folder = cx.background_spawn(async move {
-                match path.parent() {
-                    Some(parent) if path.is_file() => parent.to_owned(),
-                    _ => path,
-                }
-            });
-            let folder = folder.await;
-            let _ = this.update_in(cx, |this, window, cx| this.open(folder, None, window, cx));
-        });
-        self.navigation.open_project_later(opening);
+        self.open_folders(dropped.paths().to_vec(), window, cx);
     }
 
     /// Hanya terlihat selama file atau folder diseret di atas jendela.

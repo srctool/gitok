@@ -13,6 +13,18 @@ use super::Gitok;
 use crate::components::{button, message_with};
 
 impl Gitok {
+    fn remember_active_repository(&mut self) {
+        if self.project.saved.is_none()
+            && self.project.roots.len() > 1
+            && let Some(repo) = self.navigation.repo()
+            && self.project.contains(repo)
+        {
+            self.chooser
+                .projects
+                .remember_active(&self.project.roots, repo);
+        }
+    }
+
     /// Dipanggil saat pengguna menutup jendela atau memilih Quit. `true` bila
     /// boleh langsung keluar. Bila tidak, yang sudah diterima diselesaikan
     /// dulu, yang baru ditolak, dan aplikasi keluar sendiri sesudahnya.
@@ -21,6 +33,7 @@ impl Gitok {
             return false;
         }
         if self.operations.is_idle() {
+            self.remember_active_repository();
             return true;
         }
         self.operations.close();
@@ -97,6 +110,7 @@ impl Gitok {
                 window.close_dialog_by_id(dialog, cx);
             }
         } else if self.operations.is_idle() {
+            self.remember_active_repository();
             cx.quit();
         }
     }

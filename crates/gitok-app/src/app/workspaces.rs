@@ -88,6 +88,17 @@ impl Gitok {
     }
 
     pub(super) fn add_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.operations.is_closing() || window.has_active_dialog(cx) {
+            return;
+        }
+        if self.project.saved.is_some() {
+            self.review_repositories(window, cx);
+        } else {
+            self.choose_folder(None, window, cx);
+        }
+    }
+
+    pub(super) fn review_repositories(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace_dialog(self.project.saved.clone(), true, window, cx);
     }
 
@@ -102,7 +113,7 @@ impl Gitok {
             return;
         }
         let owner = cx.entity().downgrade();
-        let current = self.project.root().map(ToOwned::to_owned);
+        let current = self.project.roots.clone();
         let title = if adding {
             workspace_text::ADD_REPOSITORY
         } else if previous.is_some() {
@@ -119,11 +130,8 @@ impl Gitok {
                     input.set_value(saved.name.clone(), window, cx)
                 });
                 choices.clone_from(&saved.roots);
-            } else if adding && let Some(root) = current {
-                name.update(cx, |input, cx| {
-                    input.set_value(project_name(&root), window, cx)
-                });
-                choices.push(root);
+            } else if adding {
+                choices = current;
             }
             cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
                 InputEvent::PressEnter { .. } => this.submit(window, cx),
@@ -161,7 +169,9 @@ impl Gitok {
         });
         view.update(cx, |view, cx| {
             view.dialog = Some(id);
-            window.focus(&view.name.focus_handle(cx), cx);
+            if !(view.adding && view.previous.is_none()) {
+                window.focus(&view.name.focus_handle(cx), cx);
+            }
         });
     }
 }
@@ -306,20 +316,34 @@ impl WorkspaceEditor {
             {
                 return Err(workspace_text::KEEP_EXISTING.into());
             }
-            let saved =
-                app.chooser
-                    .projects
-                    .save_workspace(self.previous.as_ref(), &name, &roots)?;
+            let standalone = self.adding && self.previous.is_none();
+            let saved = if standalone {
+                None
+            } else {
+                Some(
+                    app.chooser
+                        .projects
+                        .save_workspace(self.previous.as_ref(), &name, &roots)?,
+                )
+            };
             if self.adding {
                 if let Some((found, group)) = &self.suggested {
                     for path in found.iter().filter(|p| roots.contains(p)) {
                         app.group_repo(path, group, cx);
                     }
                 }
-                app.project.saved = Some(saved);
-                app.clear_repo_filters(window, cx);
-                app.reload(window, cx);
-            } else {
+                if let Some(saved) = saved {
+                    app.project.saved = Some(saved);
+                    app.clear_repo_filters(window, cx);
+                    app.reload(window, cx);
+                } else {
+                    let added = roots
+                        .into_iter()
+                        .filter(|p| !app.project.contains(p))
+                        .collect();
+                    app.open_folders(added, window, cx);
+                }
+            } else if let Some(saved) = saved {
                 app.open_workspace(saved, window, cx);
             }
             Ok::<_, String>(())
@@ -340,7 +364,9 @@ impl WorkspaceEditor {
 impl Render for WorkspaceEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.is_reading();
-        let enabled = !busy && !self.selected.is_empty() && !typed(&self.name, cx).is_empty();
+        let standalone = self.adding && self.previous.is_none();
+        let enabled =
+            !busy && !self.selected.is_empty() && (standalone || !typed(&self.name, cx).is_empty());
         let actions = [
             ("add-repos", workspace_text::ADD_REPOSITORIES, false),
             ("scan-repos", workspace_text::SCAN_FOLDER, true),
@@ -366,11 +392,13 @@ impl Render for WorkspaceEditor {
         v_flex()
             .gap_3()
             .text_sm()
-            .child(
-                Input::new(&self.name)
-                    .text_sm()
-                    .aria_label(controls::WORKSPACE_NAME),
-            )
+            .when(!standalone, |form| {
+                form.child(
+                    Input::new(&self.name)
+                        .text_sm()
+                        .aria_label(controls::WORKSPACE_NAME),
+                )
+            })
             .child(h_flex().gap_2().flex_wrap().children(actions))
             .child(div().text_size(theme::SMALL).text_color(dim).child(message))
             .when(count > 0, |form| {
@@ -446,12 +474,21 @@ impl Render for WorkspaceEditor {
                         })),
                     )
                     .child(
-                        primary_button("save-workspace", controls::SAVE_AND_OPEN, enabled, cx)
-                            .when(enabled, |item| {
-                                item.on_click(
-                                    cx.listener(|this, _, window, cx| this.submit(window, cx)),
-                                )
-                            }),
+                        primary_button(
+                            "save-workspace",
+                            if standalone {
+                                crate::i18n::review::ADD
+                            } else {
+                                controls::SAVE_AND_OPEN
+                            },
+                            enabled,
+                            cx,
+                        )
+                        .when(enabled, |item| {
+                            item.on_click(
+                                cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                            )
+                        }),
                     ),
             )
     }

@@ -17,7 +17,7 @@ use std::{
 
 pub(super) struct Discovery {
     folder: PathBuf,
-    anchor: PathBuf,
+    pub(super) anchor: PathBuf,
     pub(super) found: Vec<PathBuf>,
     problem: Option<String>,
     cancel: Cancel,
@@ -145,7 +145,7 @@ impl Gitok {
         if found.is_empty() {
             return;
         }
-        self.add_repository(window, cx);
+        self.review_repositories(window, cx);
         if let Some(view) = self.workspace_editor.as_ref().and_then(|v| v.upgrade()) {
             view.update(cx, |editor, cx| editor.suggest(found, group, cx));
         }

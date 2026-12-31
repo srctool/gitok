@@ -8,6 +8,11 @@ judulnya menjadi nomor versi dan tanggal, lalu buat bagian kosong yang baru.
 
 ## Belum dirilis
 
+### Ditambahkan
+
+- Di **Remotes**, pilih GitLab.com atau GitLab yang dihosting sendiri untuk
+  membaca issue, merge request, komentar, diff, dan status pipeline.
+
 ## [0.2.4] - 2026-12-30
 
 ### Ditambahkan

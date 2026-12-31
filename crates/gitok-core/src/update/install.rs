@@ -856,11 +856,87 @@ mod tests {
     #[ignore = "opens a window using a trusted local universal ZIP"]
     fn updated_bundle_opens_and_draws_in_an_isolated_home() {
         let (root, valid) = trusted_local_package();
+        verify_updated_window(&root, valid);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "downloads the latest public release and opens a signed macOS window"]
+    fn published_update_downloads_and_restarts_in_an_isolated_home() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Temporary Applications");
+        let install = Installation {
+            target: Target::Mac,
+            program: folder.join("Gitok.app"),
+            folder,
+        };
+        let previous = env::var_os("GITOK_TEST_PREVIOUS").expect("trusted older ZIP");
+        let mut extract = Command::new("/usr/bin/ditto");
+        extract
+            .args(["-x", "-k"])
+            .arg(previous)
+            .arg(&install.folder);
+        check_command(extract).unwrap();
+        let info = Command::new("/usr/bin/plutil")
+            .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
+            .arg(install.program.join("Contents/Info.plist"))
+            .output()
+            .unwrap();
+        assert!(info.status.success());
+        let current = std::str::from_utf8(&info.stdout)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let package = download::latest_package(current, Target::Mac)
+            .unwrap()
+            .expect("a newer public macOS release");
+        // Sebelum updater menjalankan --version, cocokkan digest dengan ZIP
+        // yang sudah diperiksa terpisah oleh penguji rilis.
+        let trusted = PathBuf::from(env::var_os("GITOK_TEST_ARCHIVE").expect("trusted latest ZIP"));
+        assert_eq!(
+            trusted.file_name().unwrap(),
+            Target::Mac.name(package.version()).as_str()
+        );
+        package.verify(fs::File::open(&trusted).unwrap()).unwrap();
+        assert_eq!(
+            download::latest_package(package.version(), Target::Mac).unwrap(),
+            None
+        );
+        let prepared = install.prepare_confirmed(package, current).unwrap();
+        let mut gatekeeper = Command::new("/usr/sbin/spctl");
+        gatekeeper
+            .args(["--assess", "--type", "execute"])
+            .arg(prepared.source.join("Gitok.app"));
+        check_command(gatekeeper).unwrap();
+        let expected =
+            fingerprint(&prepared.source.join("Gitok.app/Contents/MacOS/gitok")).unwrap();
+        assert_ne!(expected, prepared.prior);
+        // Uji pemulihan di folder instalasi yang sama sebelum restart nyata.
+        let stage = tempfile::tempdir_in(&install.folder).unwrap();
+        let rollback = install.unpack(stage, &trusted, package.version()).unwrap();
+        assert_eq!(
+            rollback.replace(|new| {
+                assert_eq!(fingerprint(&new.executable())?, expected);
+                Err(START_FAILED)
+            }),
+            Err(START_FAILED)
+        );
+        assert_eq!(fingerprint(&install.executable()).unwrap(), prepared.prior);
+        verify_updated_window(&root, prepared);
+        assert_eq!(fingerprint(&install.executable()).unwrap(), expected);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn verify_updated_window(root: &TempDir, valid: Prepared) {
         assert_eq!(valid.install.target, Target::Mac);
         let signal = root.path().join("window.log");
         let home = root.path().join("home");
         let repo = root.path().join("test project");
-        fs::create_dir(&home).unwrap();
+        let settings = home.join("Library/Application Support/local.gitok/settings.json");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        let prefs = r#"{"schema_version":1,"diff_theme":"dark"}"#;
+        fs::write(&settings, prefs).unwrap();
         assert!(
             Command::new("/usr/bin/git")
                 .args(["init", "-q"])
@@ -893,6 +969,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+        assert_eq!(fs::read_to_string(settings).unwrap(), prefs);
     }
 
     /// Jalankan hanya paket yang dibangun sendiri. Dua peluncuran pada instalasi

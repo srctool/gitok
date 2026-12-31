@@ -46,6 +46,8 @@ pub(super) struct Session {
     name: String,
     root: PathBuf,
     workspace: Option<SavedWorkspace>,
+    #[serde(default)]
+    roots: Vec<PathBuf>,
     active: PathBuf,
     tabs: Vec<PathBuf>,
     layouts: HashMap<PathBuf, Layout>,
@@ -118,6 +120,7 @@ impl Gitok {
             name,
             root: ws.root().path.clone(),
             workspace: self.project.saved.clone(),
+            roots: self.project.roots.clone(),
             active,
             tabs: self.navigation.tabs.0.clone(),
             layouts: self.navigation.snapshots(cx),
@@ -303,6 +306,7 @@ impl Manager {
             app.open_target(
                 s.root.clone(),
                 s.workspace.clone(),
+                s.roots.clone(),
                 Some(s.active.clone()),
                 window,
                 cx,
@@ -438,6 +442,7 @@ mod tests {
             name: name.into(),
             root: root.into(),
             workspace: None,
+            roots: vec![],
             active: root.into(),
             tabs: vec![],
             layouts: HashMap::new(),

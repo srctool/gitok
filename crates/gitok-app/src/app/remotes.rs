@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, App, Context, Focusable as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     assets::IconName,
-    component::{ActiveTheme as _, h_flex, input::Input, v_flex},
+    component::{ActiveTheme as _, WindowExt as _, h_flex, input::Input, v_flex},
     div,
     prelude::FluentBuilder as _,
 };
@@ -132,6 +132,55 @@ impl Gitok {
         );
     }
 
+    pub(super) fn choose_hosting_source(
+        &mut self,
+        path: &std::path::Path,
+        target: &RemoteEntry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(source) = target.hosting_repository() else {
+            return;
+        };
+        if !source.is_gitlab() || source.host() == "gitlab.com" {
+            self.select_hosting_source(path, target, cx);
+            return;
+        }
+        let owner = cx.entity().downgrade();
+        let (path, target) = (path.to_owned(), target.clone());
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (owner, path, target) = (owner.clone(), path.clone(), target.clone());
+            alert
+                .title(messages::GITLAB_TITLE)
+                .description(messages::gitlab_description(&source.url()))
+                .confirm()
+                .ok_text(messages::USE_MRS)
+                .centered()
+                .on_ok(move |_, _, cx| {
+                    let _ =
+                        owner.update(cx, |app, cx| app.select_hosting_source(&path, &target, cx));
+                    true
+                })
+        });
+    }
+
+    fn select_hosting_source(
+        &mut self,
+        repo: &std::path::Path,
+        remote: &RemoteEntry,
+        cx: &mut Context<Self>,
+    ) {
+        if self.navigation.repo().map(|p| p.as_path()) != Some(repo)
+            || !matches!(&self.navigation.tab().listing, Some(Ok(Listing::Remotes(rows))) if rows.contains(remote))
+        {
+            return;
+        }
+        if let Err(error) = self.settings.set_hosting_source(repo, remote) {
+            self.notice = Some(error.into());
+        }
+        cx.notify();
+    }
+
     pub(super) fn render_remotes(&self, repo: &RepoNode, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.navigation.tab();
         let all = match &tab.listing {
@@ -180,11 +229,12 @@ impl Gitok {
         };
         let owner = cx.entity().downgrade();
         let path = repo.path.clone();
-        let selected = self.settings.github_source(&path).cloned();
-        let has_source = selected.as_ref().is_some_and(|(name, slug)| {
+        let selected = self.settings.hosting_source(&path).cloned();
+        let has_source = selected.as_ref().is_some_and(|source| {
             all.iter()
-                .any(|r| r.name == *name && r.github_repository().as_ref() == Some(slug))
+                .any(|r| super::hosting::matches_source(r, source))
         });
+        let gitlab = has_source && self.settings.github_source(&path).is_none();
         let list = if all.is_empty() {
             blank(controls::EMPTY_REMOTES, cx).into_any_element()
         } else {
@@ -239,15 +289,26 @@ impl Gitok {
                         .px_6()
                         .pb_1()
                         .gap_2()
+                        .when(!gitlab, |row| {
+                            row.child(
+                                button("actions", crate::i18n::dashboard::TITLE, true, cx)
+                                    .on_click(cx.listener(|app, _, window, cx| {
+                                        app.actions_dashboard(window, cx);
+                                    })),
+                            )
+                        })
                         .child(
-                            button("actions", crate::i18n::dashboard::TITLE, true, cx).on_click(
-                                cx.listener(|app, _, window, cx| {
-                                    app.actions_dashboard(window, cx);
-                                }),
-                            ),
-                        )
-                        .child(
-                            button("open-hosting", controls::GITHUB_ISSUES_PRS, true, cx).on_click(
+                            button(
+                                "open-hosting",
+                                if gitlab {
+                                    messages::GITLAB
+                                } else {
+                                    controls::GITHUB_ISSUES_PRS
+                                },
+                                true,
+                                cx,
+                            )
+                            .on_click(
                                 cx.listener(|app, _, window, cx| {
                                     app.open_hosting(false, window, cx)
                                 }),
@@ -329,24 +390,28 @@ fn render_row(
     if busy {
         return row.into_any_element();
     }
-    if let Some(slug) = remote.github_repository() {
-        let active = selected.is_some_and(|(name, path)| name == &remote.name && path == &slug);
+    if let Some(source_repo) = remote.hosting_repository() {
+        let active = selected.is_some_and(|source| super::hosting::matches_source(remote, source));
         let owner = owner.clone();
         let target = remote.clone();
         let path = repo.to_owned();
-        let label = if active {
-            messages::ACTIVE_SOURCE
-        } else {
-            operations_text::USE_FOR_ISSUES_PRS
+        let label = match (source_repo.is_gitlab(), active) {
+            (false, true) => messages::ACTIVE_SOURCE,
+            (false, false) => operations_text::USE_FOR_ISSUES_PRS,
+            (true, true) => messages::ACTIVE_GITLAB,
+            (true, false) if source_repo.host() == "gitlab.com" => messages::USE_MRS,
+            (true, false) => messages::USE_GITLAB,
         };
-        let source=components::choice(label,active,cx).on_click(move|_,_,cx|{
-            let _=owner.update(cx,|app,cx|{
-                if app.navigation.repo()!=Some(&path) || !matches!(&app.navigation.tab().listing,Some(Ok(Listing::Remotes(rows))) if rows.contains(&target)){return}
-                if let Err(error)=app.settings.set_github_source(&path,&target){app.notice=Some(error.into());}
-                cx.notify();
+        let hint = messages::hosting_source(&source_repo);
+        let source = components::choice(label, active, cx).on_click(move |_, window, cx| {
+            if active {
+                return;
+            }
+            let _ = owner.update(cx, |app, cx| {
+                app.choose_hosting_source(&path, &target, window, cx)
             });
         });
-        row = row.child(components::hint(source, messages::github_source(&slug)));
+        row = row.child(components::hint(source, hint));
     }
     let sender = owner.clone();
     let destination = remote.clone();

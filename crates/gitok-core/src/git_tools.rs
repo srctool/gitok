@@ -128,6 +128,8 @@ pub const CLIFF: &str = "git-cliff";
 pub(crate) mod preview;
 pub mod structural;
 pub use preview::temporary_directory;
+pub mod secrets;
+pub const BETTERLEAKS: &str = "betterleaks";
 pub const MERGIRAF: &str = "mergiraf";
 pub const DIFFTASTIC: &str = "difftastic";
 pub mod sizer;
@@ -142,6 +144,7 @@ pub enum Tool {
     Cliff,
     Difftastic,
     Mergiraf,
+    Betterleaks,
 }
 
 impl Tool {
@@ -153,12 +156,14 @@ impl Tool {
             Self::Cliff => CLIFF,
             Self::Difftastic => DIFFTASTIC,
             Self::Mergiraf => MERGIRAF,
+            Self::Betterleaks => BETTERLEAKS,
         }
     }
     pub fn manual(self) -> &'static str {
         match self {
             Self::Actionlint => MANUAL,
             Self::Lfs => "https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md",
+            Self::Betterleaks => "https://github.com/betterleaks/betterleaks#installation",
             Self::Mergiraf => "https://mergiraf.org/installation.html",
             Self::Difftastic => "https://difftastic.wilfred.me.uk/installation.html",
             Self::Cliff => "https://git-cliff.org/docs/installation/",
@@ -177,7 +182,9 @@ impl Tool {
         let flag = match self {
             Self::Actionlint => "-version",
             Self::Lfs => "version",
-            Self::Sizer | Self::Cliff | Self::Difftastic | Self::Mergiraf => "--version",
+            Self::Sizer | Self::Cliff | Self::Difftastic | Self::Mergiraf | Self::Betterleaks => {
+                "--version"
+            }
         };
         let result = run(&path, &[flag], &[], 8)?;
         let version = String::from_utf8_lossy(&result.stdout)
@@ -247,6 +254,14 @@ impl Tool {
     fn command(self) -> &'static [&'static str] {
         match self {
             Self::Actionlint => INSTALL,
+            #[cfg(target_os = "macos")]
+            Self::Betterleaks => &["brew", "install", "betterleaks"],
+            #[cfg(not(target_os = "macos"))]
+            Self::Betterleaks => &[
+                "go",
+                "install",
+                "github.com/betterleaks/betterleaks/v2@v2.0.3",
+            ],
             Self::Lfs => LFS_INSTALL,
             Self::Sizer => SIZER_INSTALL,
             #[cfg(target_os = "macos")]

@@ -137,7 +137,7 @@ impl Gitok {
             self.notice = Some(error.to_string().into());
         }
         if error.is_none() {
-            self.open(repo.to_owned(), None, window, cx);
+            self.open_folders(vec![repo.to_owned()], window, cx);
         }
     }
 }

@@ -73,7 +73,11 @@ impl Panel {
             let Some(repo) = app.navigation.repo().cloned() else {
                 return;
             };
-            if !current(app, &repo, &(self.remote.name.clone(), self.slug.clone())) {
+            if !current(
+                app,
+                &repo,
+                &(self.remote.name.clone(), self.repository.key()),
+            ) {
                 return;
             }
             if let Some(reason) = app.refusal_of(&repo, &action) {

@@ -675,6 +675,7 @@ impl Gitok {
             }
             // Tanpa ini, folder yang sengaja dihapus tampil sebagai hilang.
             Action::RemoveWorktree(path) => {
+                self.close_repository(path, window, cx);
                 let _ = self.chooser.projects.forget(path);
             }
             // Kotak nama dan daftar stash hanya milik repo yang terlihat.

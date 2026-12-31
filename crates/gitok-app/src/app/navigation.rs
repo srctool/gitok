@@ -460,6 +460,7 @@ impl Gitok {
             .file
             .as_ref()
             .and_then(|file| file.reading_position(cx));
+        self.remember_selection();
         if self.navigation.go_to_at(repo, line) {
             self.restore_layout(cx);
             self.clear_news();

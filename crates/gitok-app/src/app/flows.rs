@@ -107,6 +107,21 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         // pada urutan. Itu diuji di `from_outside`.
         flow.with(|this, _, _| this.keeps_up = false);
         flow.idle().await;
+        if let Some(base) = env::var_os("GITOK_RESTORE_SIDEBAR") {
+            let base = PathBuf::from(base);
+            let restored = flow.with(|app, _, _| {
+                app.project.saved.is_none()
+                    && app.project.roots == [base.join("friend"), base.join("project")]
+                    && app.navigation.repo() == Some(&base.join("friend"))
+                    && app.project.contains(&base.join("project/libs/auth"))
+            });
+            flow.check(
+                "a fresh process restores open roots and the active repository",
+                restored,
+                "restart",
+            );
+            process::exit(i32::from(flow.failures > 0));
+        }
         if env::var_os("GITOK_CHECK_PREREQUISITES").is_some() {
             prerequisites(&mut flow).await;
             println!("Prerequisites verified");
@@ -162,6 +177,15 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_COMPARE_FILES").is_some() {
             compare_files(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_SIDEBAR").is_some() {
+            projects(&mut flow, &repos).await;
+            sidebar_projects(&mut flow, &repos).await;
+            dropping(&mut flow, &repos).await;
+            switching_projects(&mut flow, &repos).await;
+            flow.select(&repos.beside("friend"));
+            flow.with(|app, w, cx| assert!(app.may_close(w, cx)));
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_SESSIONS").is_some() {
@@ -272,6 +296,10 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         }
         if env::var_os("GITOK_CHECK_DEPENDENCY_GRAPH").is_some() {
             dependency_graph::check(&mut flow, &repos).await;
+            process::exit(i32::from(flow.failures > 0));
+        }
+        if env::var_os("GITOK_CHECK_GITLAB").is_some() {
+            remotes(&mut flow, &repos).await;
             process::exit(i32::from(flow.failures > 0));
         }
         if env::var_os("GITOK_CHECK_WORKSPACE_PULLS").is_some() {
@@ -421,6 +449,7 @@ pub(crate) fn start(window: &mut Window, cx: &mut Context<Gitok>) {
         manual_push(&mut flow, &repos).await;
         remotes(&mut flow, &repos).await;
         projects(&mut flow, &repos).await;
+        sidebar_projects(&mut flow, &repos).await;
         dropping(&mut flow, &repos).await;
         switching_projects(&mut flow, &repos).await;
         rewrite(&mut flow, &repos).await;
@@ -3219,7 +3248,7 @@ async fn issue_branches(flow: &mut Flow<'_>, repos: &Repos) {
         let remote = gitok_core::remotes(&repo).unwrap().remove(0);
         flow.open_project(&repo).await;
         let panel = flow.with(|app, window, cx| {
-            app.settings.set_github_source(&repo, &remote).unwrap();
+            app.settings.set_hosting_source(&repo, &remote).unwrap();
             app.hosting_panel(
                 &remote,
                 std::sync::Arc::new(super::hosting::fixture::Fixture),
@@ -3407,7 +3436,7 @@ async fn guided_message(flow: &mut Flow<'_>, repos: &Repos) {
     let previous = flow.with(|app, _, _| {
         let old = app.settings.github_cli().map(Path::to_owned);
         app.settings.set_github_cli(Some(fake)).unwrap();
-        app.settings.set_github_source(&repo, &remote).unwrap();
+        app.settings.set_hosting_source(&repo, &remote).unwrap();
         old
     });
     let view = flow.with(|app, window, cx| app.guide(&repo, window, cx).unwrap());
@@ -4458,6 +4487,10 @@ async fn push_all(flow: &mut Flow<'_>, repos: &Repos) {
     );
 
     fs::remove_file(refuse).expect("test hook");
+    // Kembali ke proyek yang gagal juga mempertahankan repo lain di sidebar.
+    // Keluarkan repo itu agar percobaan ulang hanya menyasar tiga repo awal.
+    flow.with(|this, window, cx| this.close_repository(&other, window, cx));
+    flow.idle().await;
     flow.with(|this, window, cx| this.run_all(&repos.root, super::notice::Batch::Push, window, cx));
     flow.idle().await;
     let (error, done) = (flow.error(), flow.done());
@@ -6025,6 +6058,7 @@ async fn manual_push(flow: &mut Flow<'_>, repos: &Repos) {
 
 /// Remote bisa ditambah, diubah alamatnya, lalu dihapus dari tab Remotes.
 async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
+    let gitlab = env::var_os("GITOK_CHECK_GITLAB").is_some();
     let repo = &repos.auth;
     flow.select(repo);
     flow.with(|this, _, cx| this.show_page(Page::Remotes, cx));
@@ -6035,7 +6069,12 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
             input.set_value("backup", window, cx);
         });
         this.remote_url.update(cx, |input, cx| {
-            input.set_value("https://github.com/example/backup.git", window, cx);
+            let url = if gitlab {
+                "git@lab.example.org:team/sub/backup.git"
+            } else {
+                "https://github.com/example/backup.git"
+            };
+            input.set_value(url, window, cx);
         });
         this.save_remote(window, cx);
     });
@@ -6054,8 +6093,34 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
     });
     let target = target.expect("new remote");
     let before_config = git(repo, &["config", "--local", "--list"]);
+    if gitlab {
+        flow.with(|app, w, cx| app.choose_hosting_source(repo, &target, w, cx));
+        flow.press("escape");
+        let cancelled = flow.with(|app, _, _| app.settings.hosting_source(repo).is_none());
+        flow.check(
+            "an unconfirmed GitLab host is not saved",
+            cancelled,
+            "saved on cancel",
+        );
+    }
+    flow.with(|app, w, cx| app.choose_hosting_source(repo, &target, w, cx));
+    if gitlab {
+        flow.press("tab");
+        flow.press("enter");
+        let selected = flow.with(|app, _, _| {
+            app.settings.github_source(repo).is_none()
+                && app
+                    .settings
+                    .hosting_source(repo)
+                    .is_some_and(|(_, key)| key == "https://lab.example.org/team/sub/backup")
+        });
+        flow.check(
+            "custom GitLab host and subgroups are saved separately from GitHub",
+            selected,
+            "wrong source",
+        );
+    }
     let panel = flow.with(|app, window, cx| {
-        app.settings.set_github_source(repo, &target).unwrap();
         app.hosting_panel(
             &target,
             std::sync::Arc::new(super::hosting::fixture::Fixture),
@@ -6084,7 +6149,7 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
     flow.draw();
     let stale = flow.with_window(|_, cx| panel.read(cx).invalidated());
     flow.check(
-        "switching repositories discards the GitHub result and cancels the provider",
+        "switching repositories discards the hosting result and cancels the provider",
         stale,
         format_args!("invalidated {stale}"),
     );
@@ -6095,7 +6160,7 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
     flow.with(|app, _, cx| app.show_page(Page::Remotes, cx));
     flow.listed().await;
     flow.check(
-        "GitHub source, issue comments, PR checks, diff and account switch stay local",
+        "issue comments, checks, diff and account switch stay local",
         failed.is_empty() && git(repo, &["config", "--local", "--list"]) == before_config,
         format_args!("failed steps {failed:?}"),
     );
@@ -6112,7 +6177,7 @@ async fn remotes(flow: &mut Flow<'_>, repos: &Repos) {
             })
     });
     flow.check(
-        "choosing a GitHub source keeps the original push remote",
+        "choosing a hosting source keeps the original push remote",
         push.as_deref()
             == Some(&format!(
                 "origin/{}",
@@ -6233,6 +6298,134 @@ async fn projects(flow: &mut Flow<'_>, repos: &Repos) {
     flow.open_project(root).await;
 }
 
+async fn sidebar_projects(flow: &mut Flow<'_>, repos: &Repos) {
+    let friend = repos.beside("friend");
+    let other = repos.beside("sidebar-project");
+    fs::create_dir(&other).unwrap();
+    git(&other, &["init", "--quiet"]);
+    let expected = vec![repos.root.clone(), friend.clone(), other.clone()];
+    flow.with(|app, w, cx| {
+        app.open_folders(
+            vec![
+                friend.clone(),
+                other.clone(),
+                repos.root.join("libs"),
+                friend.clone(),
+            ],
+            w,
+            cx,
+        );
+    });
+    flow.idle().await;
+    flow.draw();
+    let stored = Projects::load(folders::settings()).0;
+    let added = flow.with(|app, _, _| {
+        app.project.saved.is_none()
+            && app.project.roots == expected
+            && app.navigation.repo() == Some(&friend)
+            && app.project.contains(&repos.auth)
+    });
+    flow.check(
+        "opening multiple folders keeps the original project and skips duplicates",
+        added && stored.open_repositories() == expected && stored.last_workspace().is_none(),
+        format_args!("{:?}", stored.open_repositories()),
+    );
+    let start = Instant::now();
+    flow.with(|app, w, cx| {
+        app.keeps_up = true;
+        app.watch(w, cx);
+    });
+    flow.read_since(start).await;
+    fs::write(other.join("new.txt"), "one").unwrap();
+    flow.until("the inactive repository badge", |app| {
+        app.sidebar_changes(&other) == Some(1)
+    })
+    .await;
+    git(&other, &["add", "new.txt"]);
+    fs::write(other.join("new.txt"), "two").unwrap();
+    fs::write(other.join("another.txt"), "three").unwrap();
+    flow.until("the second change", |app| {
+        app.sidebar_changes(&other) == Some(2)
+    })
+    .await;
+    flow.draw();
+    let watched = flow.with(|app, _, _| {
+        app.keeps_up = false;
+        app.project.watching = None;
+        app.navigation.repo() == Some(&friend)
+            && app
+                .project
+                .workspace()
+                .unwrap()
+                .find(&other)
+                .unwrap()
+                .status()
+                .unwrap()
+                .staged
+                .len()
+                == 1
+    });
+    flow.check(
+        "inactive badges refresh and count a partially staged path once",
+        watched,
+        "sidebar",
+    );
+    flow.with(|app, w, cx| app.open_sidebar(stored.open_repositories().to_vec(), None, w, cx));
+    flow.idle().await;
+    let restored = flow
+        .with(|app, _, _| app.project.roots == expected && app.sidebar_changes(&other) == Some(2));
+    flow.with(|app, w, cx| app.close_repository(&repos.root, w, cx));
+    flow.idle().await;
+    let closed = flow.with(|app, _, _| {
+        !app.project.contains(&repos.auth)
+            && app.project.contains(&friend)
+            && app.project.contains(&other)
+    });
+    flow.with(|app, w, cx| app.close_repository(&other, w, cx));
+    flow.idle().await;
+    let saved = Projects::load(folders::settings()).0;
+    // Klik kanan pada baris aktif: New Window, lalu Close Repository.
+    flow.select(&friend);
+    flow.draw();
+    let (x, y) = flow.control_center(0).unwrap();
+    flow.right_click(x, y);
+    flow.pause(PAUSE).await;
+    flow.press("down");
+    flow.press("down");
+    flow.press("enter");
+    flow.pause(PAUSE).await;
+    flow.idle().await;
+    let empty = flow.with(|app, _, _| app.shows_chooser() && app.project.workspace().is_none());
+    flow.check(
+        "restore, close with submodules, and close the last repository without deleting files",
+        restored
+            && closed
+            && saved.open_repositories() == std::slice::from_ref(&friend)
+            && empty
+            && Projects::load(folders::settings())
+                .0
+                .open_repositories()
+                .is_empty()
+            && other.join("new.txt").exists()
+            && repos.root.join(".git").exists(),
+        format_args!("restored {restored}, closed {closed}, empty {empty}"),
+    );
+    flow.with(|app, window, cx| app.focus.focus(window, cx));
+    flow.draw();
+    flow.right_click(80., 180.);
+    flow.pause(PAUSE).await;
+    let menu =
+        flow.with(|app, window, cx| window.focused(cx).is_some() && !app.focus.is_focused(window));
+    flow.press("escape");
+    flow.pause(PAUSE).await;
+    flow.check(
+        "right-click opens Add Repository even with an empty sidebar",
+        menu,
+        "empty sidebar",
+    );
+    flow.open_project(&repos.root).await;
+}
+
 /// Folder atau file yang diseret dari pengelola file.
 async fn dropping(flow: &mut Flow<'_>, repos: &Repos) {
     let friend = repos.beside("friend");
@@ -6253,8 +6446,10 @@ async fn dropping(flow: &mut Flow<'_>, repos: &Repos) {
     );
     flow.write(&friend, "friend's message");
     flow.drop_on_window(&repos.root.join("libs"));
-    flow.until("the first project", |this| this.is_open_now(&repos.root))
-        .await;
+    flow.until("the first project", |this| {
+        this.active_root() == Some(&repos.root)
+    })
+    .await;
     flow.idle().await;
     let selected = flow.with(|this, _, _| this.navigation.repo().cloned());
     let draft = flow.message(&repos.core_repo);
@@ -6280,8 +6475,16 @@ async fn switching_projects(flow: &mut Flow<'_>, repos: &Repos) {
     flow.with(|this, window, cx| this.open_chooser(window, cx));
     flow.draw();
     flow.with(|this, window, cx| this.choose_project(friend.clone(), window, cx));
-    flow.until("the other project", |this| this.is_open_now(&friend))
-        .await;
+    flow.until("the other project", |this| {
+        this.active_root() == Some(&friend)
+    })
+    .await;
+    let continuing = flow.with(|app, window, cx| {
+        let shown =
+            app.project.contains(auth) && app.operations.active().any(|job| job.repo == *auth);
+        app.close_repository(&repos.root, window, cx);
+        shown
+    });
     let previous = flow.message(&friend);
     flow.write(&friend, "Only in auth");
     flow.progress(auth).await;
@@ -6299,7 +6502,8 @@ async fn switching_projects(flow: &mut Flow<'_>, repos: &Repos) {
     let done = flow.done();
     flow.check(
         "a background commit stays visible and only changes its own repository",
-        visible
+        continuing
+            && visible
             && previous == "friend's message"
             && other == "Only in auth"
             && subject == other
@@ -8338,10 +8542,21 @@ impl Flow<'_> {
     async fn click_overview(&mut self, repo: &Path, index: usize) {
         let started = Instant::now();
         let mut previous = None;
+        let mut debug = 0;
         loop {
             OVERVIEW_REPO.with(|target| target.replace(Some(repo.to_owned())));
             let center = self.control_center(index);
+            let file = self.control_center(OVERVIEW_FILE);
             OVERVIEW_REPO.with(|target| target.take());
+            if debug < 5 || debug % 100 == 0 {
+                let size = self.with_window(|window, _| window.viewport_size());
+                eprintln!(
+                    "[debug #{debug}] toggle={center:?} file={file:?} viewport={:?} for {}",
+                    (f32::from(size.width), f32::from(size.height)),
+                    repo.display()
+                );
+            }
+            debug += 1;
             if let Some((x, y)) = center
                 && center == previous
             {
@@ -8369,6 +8584,14 @@ impl Flow<'_> {
     }
 
     fn left_click(&mut self, x: f32, y: f32) {
+        self.mouse_click(x, y, MouseButton::Left);
+    }
+
+    fn right_click(&mut self, x: f32, y: f32) {
+        self.mouse_click(x, y, MouseButton::Right);
+    }
+
+    fn mouse_click(&mut self, x: f32, y: f32, button: MouseButton) {
         let position = point(px(x), px(y));
         self.send(PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
             position,
@@ -8377,13 +8600,13 @@ impl Flow<'_> {
         self.draw();
         self.send(PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
             position,
-            button: MouseButton::Left,
+            button,
             click_count: 1,
             ..Default::default()
         }));
         self.send(PlatformInput::MouseUp(MouseUpEvent {
             position,
-            button: MouseButton::Left,
+            button,
             click_count: 1,
             ..Default::default()
         }));
@@ -8912,7 +9135,7 @@ async fn pull_worktree(flow: &mut Flow<'_>, repos: &Repos) {
     let remote = gitok_core::remotes(&repo).unwrap().remove(0);
     flow.open_project(&repo).await;
     let panel = flow.with(|app, w, cx| {
-        app.settings.set_github_source(&repo, &remote).unwrap();
+        app.settings.set_hosting_source(&repo, &remote).unwrap();
         app.hosting_panel(
             &remote,
             std::sync::Arc::new(super::hosting::fixture::Fixture),
@@ -9047,7 +9270,7 @@ async fn action_history(flow: &mut Flow<'_>, repos: &Repos) {
     let (view, old) = flow.with(|app, w, cx| {
         let old = app.settings.github_cli().map(Path::to_owned);
         app.settings.set_github_cli(Some(fake)).unwrap();
-        app.settings.set_github_source(&repo, &remote).unwrap();
+        app.settings.set_hosting_source(&repo, &remote).unwrap();
         (app.actions_dashboard(w, cx).unwrap(), old)
     });
     for step in 0..2 {
@@ -9320,7 +9543,7 @@ async fn branch_stack(flow: &mut Flow<'_>, repos: &Repos) {
     let remote = gitok_core::remotes(&repo).unwrap().remove(0);
     flow.open_project(&repo).await;
     let panel = flow.with(|app, w, cx| {
-        app.settings.set_github_source(&repo, &remote).unwrap();
+        app.settings.set_hosting_source(&repo, &remote).unwrap();
         app.hosting_panel(
             &remote,
             std::sync::Arc::new(super::hosting::fixture::Fixture),

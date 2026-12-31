@@ -38,6 +38,7 @@ const KEPT: &str = review_text::DRAFT_CHANGED;
 pub(super) struct AutoStyle {
     messages: MessageStyle,
     template: Option<CommitTemplate>,
+    scanner: Option<PathBuf>,
 }
 
 /// Susun pesan untuk perubahan di `repo`. `scope` adalah cakupan yang dilihat
@@ -66,9 +67,20 @@ pub(super) fn compose(
                 Err(GitError::Failed(reason)) => return Ok(Outcome::NoMessage(reason)),
                 Err(error) => return Err(error),
             };
+            let prompt = style.prompt(&details);
+            if let Some(scanner) = options.scanner.as_deref()
+                && let Err(error) = gitok_core::git_tools::secrets::check_request(
+                    repo,
+                    scanner,
+                    &Agent::message_request(&prompt),
+                    cancel,
+                )
+            {
+                return Ok(Outcome::NoMessage(error));
+            }
             match agent.check_program(style.program(agent).as_deref(), cancel) {
                 Ok(program) => agent
-                    .write_message(&program, &style.prompt(&details), cancel, Agent::TIMEOUT)
+                    .write_message(&program, &prompt, cancel, Agent::TIMEOUT)
                     .map_err(|error| error.to_string()),
                 Err(error) => Err(messages::unavailable(agent.name(), error)),
             }
@@ -115,7 +127,15 @@ impl Gitok {
             // Bila tidak ada cakupannya, `rules` yang menolak dan menjelaskannya.
             scope: Scope::of(status).unwrap_or(Scope::Staged),
             agent,
-            style: AutoStyle { messages, template }.into(),
+            style: AutoStyle {
+                messages,
+                template,
+                scanner: self
+                    .settings
+                    .tool(repo, gitok_core::git_tools::BETTERLEAKS)
+                    .map(PathBuf::from),
+            }
+            .into(),
             replaces: self.drafts.message(repo, cx).to_string(),
         })
     }

@@ -20,7 +20,7 @@ pub(crate) const AGENT_HELP: &str = "Writes commit messages and reviews changes 
 pub(crate) const LAST_PROJECT: &str = "Last project";
 pub(crate) const PROJECT_LIST: &str = "Project list";
 pub(crate) const START_LAST_DESCRIPTION: &str =
-    "Gitok opens the last project or workspace you used.";
+    "Gitok restores your open repositories or the last workspace you used.";
 pub(crate) const START_LIST_DESCRIPTION: &str =
     "Gitok shows your workspaces, favorites and recent projects.";
 pub(crate) const START_WITH: &str = "Start with";

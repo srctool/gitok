@@ -164,6 +164,7 @@ pub(crate) const REMOTE_NAME_HINT: &str = "Name, for example origin";
 pub(crate) const CLONE_URL_HINT: &str = "https://host/owner/repo.git";
 pub(crate) const REMOTE_URL_HINT: &str = "Address, for example https://…";
 pub(crate) const FIND_REPOSITORY: &str = "Find repository";
+pub(crate) const CLOSE_REPOSITORY: &str = "Close Repository";
 pub(crate) const ADD_REPOSITORY: &str = "Add Repository…";
 pub(crate) const NEW_GROUP_MENU: &str = "New Group…";
 pub(crate) const NO_MATCHING_REPOSITORIES: &str = "No matching repositories";

@@ -2,8 +2,38 @@ use super::{group_digits, number, operations};
 
 const UNKNOWN: &str = "unknown";
 
-pub(crate) fn github(slug: &str) -> String {
-    format!("GitHub · {slug}")
+pub(crate) const MERGE_REQUESTS: &str = "Merge Requests";
+pub(crate) const OPEN_ON_GITLAB: &str = "Open on GitLab";
+pub(crate) const CHOOSE_GLAB: &str = "Choose glab…";
+pub(crate) const CHOOSE_GLAB_EXECUTABLE: &str = "Choose GitLab CLI executable";
+
+pub(crate) fn gitlab_error(error: &gitok_core::hosting::Error) -> String {
+    use gitok_core::hosting::Error;
+    match error {
+        Error::MissingCli => "GitLab CLI not found. Install glab or choose its location.",
+        Error::LaunchFailed | Error::PermissionDenied => {
+            "Cannot start glab. Check the executable and permissions."
+        }
+        Error::Authentication => "Sign in to GitLab CLI in a terminal, then check again.",
+        Error::AccountChanged => "GitLab account changed. Refresh to reload.",
+        Error::RateLimit => "GitLab API rate limit reached. Try again later.",
+        Error::Offline => "Cannot reach GitLab. Check your connection and refresh.",
+        Error::InvalidResponse => "Unexpected response from GitLab. Refresh to try again.",
+        _ => return error.to_string(),
+    }
+    .into()
+}
+
+pub(crate) fn title(source: &gitok_core::hosting::Repository) -> String {
+    if source.is_gitlab() {
+        format!("GitLab · {}/{}", source.host(), source.path())
+    } else {
+        format!("GitHub · {}", source.path())
+    }
+}
+
+pub(crate) fn merge_request(id: u64, title: &str) -> String {
+    format!("!{id} {title}")
 }
 
 pub(crate) fn item(id: u64, title: &str) -> String {
@@ -60,7 +90,8 @@ pub(crate) const CREATE_LOCAL: &str = "Create and switch locally";
 pub(crate) const BASE_UNAVAILABLE: &str =
     "No branch available. Check the repository or select another destination.";
 pub(crate) fn branch_link(slug: &str, n: u64) -> String {
-    format!("Suggested commit footer · Refs: {slug}#{n}")
+    let reference = gitok_core::hosting::Repository::issue_reference(slug, n);
+    format!("Suggested commit footer · Refs: {reference}")
 }
 
 pub(crate) const REVIEW_WORKTREE: &str = "Review in worktree";

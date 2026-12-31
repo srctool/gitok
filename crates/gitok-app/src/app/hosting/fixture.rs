@@ -95,7 +95,14 @@ impl Panel {
                 .as_ref()
                 .is_some_and(|d| d.comments.items.len() == 1),
             2 => {
-                self.rows.len() == 1
+                (!self.repository.is_gitlab()
+                    || (self.item_label(2, "Fix") == "!2 Fix"
+                        && self.open_label() == messages::OPEN_ON_GITLAB
+                        && self
+                            .repository
+                            .item_url(true, 2)
+                            .ends_with("/-/merge_requests/2")))
+                    && self.rows.len() == 1
                     && self.rows[0].matches(Filter::Pending, "", "")
                     && !self.rows[0].matches(Filter::Awaiting, "", "")
             }

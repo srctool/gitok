@@ -65,7 +65,7 @@ impl Gitok {
             let result = cx
                 .background_spawn(async move {
                     let mut command = std::process::Command::new(std::env::current_exe()?);
-                    command.arg(path);
+                    command.arg(path).env("GITOK_SECONDARY_WINDOW", "1");
                     gitok_core::launch(command)
                 })
                 .await;

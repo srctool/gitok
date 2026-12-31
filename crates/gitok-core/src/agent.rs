@@ -177,6 +177,10 @@ impl Agent {
         Ok(program.to_owned())
     }
 
+    pub fn message_request(changes: &str) -> String {
+        format!("{REQUEST}\n{changes}")
+    }
+
     /// Minta pesan commit untuk `changes`, dari program di `program`.
     pub fn write_message(
         self,
@@ -188,7 +192,7 @@ impl Agent {
         self.ask(
             program,
             ROLE,
-            &format!("{REQUEST}\n{changes}"),
+            &Self::message_request(changes),
             cancel,
             timeout,
         )

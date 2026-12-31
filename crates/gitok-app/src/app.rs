@@ -71,6 +71,7 @@ mod repositories;
 mod resolver;
 mod revision;
 mod rules;
+mod secret_scan;
 mod sessions;
 mod setup;
 mod skeleton;
@@ -88,7 +89,7 @@ mod workspace_search;
 mod workspaces;
 mod worktrees;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -347,10 +348,6 @@ impl Gitok {
             .last_workspace()
             .filter(|_| folder.is_none() && settings.reopens_last())
             .cloned();
-        let folder = folder.or_else(|| {
-            let last = projects.last().filter(|_| settings.reopens_last());
-            last.map(Path::to_owned)
-        });
         let sidebar = repositories::Layout::load();
         let sidebar_error = sidebar.as_ref().err().cloned();
         let mut this = Self {
@@ -417,6 +414,10 @@ impl Gitok {
             this.open_workspace(workspace, window, cx);
         } else if let Some(folder) = folder {
             this.open(folder, None, window, cx);
+        } else if this.settings.reopens_last() {
+            let roots = this.chooser.projects.open_repositories().to_vec();
+            let active = this.chooser.projects.active_repository();
+            this.open_sidebar(roots, active, window, cx);
         }
         let problems = [problem, unread, sidebar_error].into_iter().flatten();
         let problems = problems.collect::<Vec<_>>().join("\n");

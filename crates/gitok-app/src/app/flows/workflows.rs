@@ -30,6 +30,7 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
     let tip = head(&repo);
     let refs = git(&repo, &["show-ref"]);
     flow.open_project(&repo).await;
+    deployment_profiles(flow, &repo).await;
     let tools = flow.with(|app, w, cx| {
         app.open_settings(cx);
         app.git_tools(w, cx).unwrap()
@@ -212,6 +213,113 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
     if let Some(program) = gitok_core::find_program("difft") {
         structural_diff(flow, repos, &program).await;
     }
+}
+
+async fn deployment_profiles(flow: &mut Flow<'_>, repo: &Path) {
+    use gitok_core::git_tools::{FTP, Tool, deployment::Transport};
+    let editor = flow.with(|app, w, cx| {
+        app.open_settings(cx);
+        app.edit_destinations(w, cx).unwrap()
+    });
+    flow.draw();
+    let saved =
+        |flow: &mut Flow<'_>| flow.with(|app, _, _| app.settings.destinations(repo).to_vec());
+    flow.with_window(|w, cx| {
+        editor.update(cx, |v, cx| {
+            v.fill(["Staging", "preview.example.org", "2222", "/web"], w, cx);
+            v.submit(false, w, cx);
+        })
+    });
+    flow.draw();
+    let profiles = saved(flow);
+    flow.check(
+        "profile defaults to SFTP without activating git-ftp",
+        profiles.len() == 1
+            && profiles[0].transport() == Transport::Sftp
+            && profiles[0].port().unwrap().get() == 2222,
+        profiles.len(),
+    );
+    flow.with_window(|w, cx| {
+        editor.update(cx, |v, cx| {
+            v.select(Some(0), w, cx);
+            v.fill(["Production", "live.example.org", "", "/public"], w, cx);
+            v.choose_transport(Transport::PlainFtp, cx);
+            v.submit(false, w, cx);
+        })
+    });
+    flow.draw();
+    let current = saved(flow);
+    flow.check(
+        "plain FTP requires explicit approval",
+        current == profiles,
+        "profile changed",
+    );
+    flow.with_window(|w, cx| {
+        editor.update(cx, |v, cx| {
+            v.consent(cx);
+            v.submit(false, w, cx);
+            v.select(Some(0), w, cx);
+            v.fill(["Other", "elsewhere.example.org", "", "/public"], w, cx);
+            v.submit(false, w, cx);
+        })
+    });
+    let changed = saved(flow);
+    flow.check(
+        "editing replaces the destination and clears FTP consent",
+        changed.len() == 1
+            && changed[0].name() == "Production"
+            && changed[0].transport() == Transport::PlainFtp,
+        changed.len(),
+    );
+    flow.with_window(|w, cx| editor.update(cx, |v, cx| v.submit(true, w, cx)));
+    flow.draw();
+    let current = saved(flow);
+    flow.check(
+        "removal requires confirmation",
+        current == changed,
+        "profile lost",
+    );
+    flow.with_window(|w, cx| {
+        editor.update(cx, |v, cx| v.submit(true, w, cx));
+        w.close_dialog(cx);
+    });
+    let off = flow.with(|app, _, _| app.settings.tool(repo, FTP).is_none());
+    let current = saved(flow);
+    flow.check(
+        "profile removal leaves the tool off",
+        current.is_empty() && off,
+        off,
+    );
+    if gitok_core::find_program(FTP).is_some() {
+        let tools = flow.with(|app, w, cx| app.git_tools(w, cx).unwrap());
+        for select in [true, false] {
+            let start = Instant::now();
+            while !flow.with_window(|_, cx| tools.read(cx).ready()) {
+                if start.elapsed() > PATIENCE {
+                    check::fail("git-ftp check timed out");
+                }
+                flow.pause(PAUSE).await;
+            }
+            if select {
+                flow.with_window(|_, cx| tools.update(cx, |v, cx| v.select(Tool::Ftp, cx)));
+            }
+        }
+        flow.draw();
+        let off = flow.with(|app, _, _| app.settings.tool(repo, FTP).is_none());
+        flow.with_window(|_, cx| tools.update(cx, |v, cx| v.toggle(true, cx)));
+        let on = flow.with(|app, _, _| app.settings.tool(repo, FTP).is_some());
+        flow.with_window(|w, cx| {
+            tools.update(cx, |v, cx| v.toggle(false, cx));
+            w.close_dialog(cx);
+        });
+        let disabled = flow.with(|app, _, _| app.settings.tool(repo, FTP).is_none());
+        flow.check(
+            "git-ftp check, activation and deactivation are separate",
+            off && on && disabled,
+            on,
+        );
+    }
+    flow.with(|app, _, cx| app.close_settings(cx));
 }
 
 async fn suggest_fixups(flow: &mut Flow<'_>, repos: &Repos, program: &Path) {

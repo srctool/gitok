@@ -171,6 +171,7 @@ impl Render for Tools {
                     Tool::Mergiraf,
                     Tool::Betterleaks,
                     Tool::Absorb,
+                    Tool::Ftp,
                 ] {
                     tabs = tabs.child(
                         choice_with_id(tool.name(), tool.name(), tool == self.tool, cx)
@@ -188,6 +189,7 @@ impl Render for Tools {
                 Tool::Mergiraf => text::MERGIRAF,
                 Tool::Betterleaks => text::BETTERLEAKS,
                 Tool::Absorb => text::ABSORB,
+                Tool::Ftp => text::FTP,
             })
             .child(match enabled {
                 Some(path) => format!("{} · {}", text::ENABLED, path.display()),
@@ -245,13 +247,13 @@ impl Render for Tools {
             }
             Some(Ok(None)) => {
                 body = body.child(text::MISSING);
-                row = row.child(
-                    button("install", text::INSTALL, true, cx).on_click(cx.listener(
-                        |v, _, _, cx| {
+                if !self.tool.installer().is_empty() {
+                    row = row.child(button("install", text::INSTALL, true, cx).on_click(
+                        cx.listener(|v, _, _, cx| {
                             v.confirm_install(true, cx);
-                        },
-                    )),
-                );
+                        }),
+                    ));
+                }
             }
             Some(Err(e)) => body = body.child(e.clone()),
         }

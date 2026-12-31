@@ -1,3 +1,5 @@
+pub const FTP: &str =
+    "git-ftp · Enable git-ftp for this repository. Commit, Push and Sync never deploy files.";
 pub const ABSORB: &str =
     "git-absorb 0.9 · Suggest fixup commits for staged changes in this repository.";
 pub const SCAN: &str = "Scan for Secrets";

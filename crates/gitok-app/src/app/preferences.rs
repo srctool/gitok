@@ -400,7 +400,9 @@ impl Gitok {
                         self.navigation.repo().is_some(),
                         cx,
                     )
-                    .on_click(cx.listener(|app, _, w, cx| app.edit_destinations(w, cx))),
+                    .on_click(cx.listener(|app, _, w, cx| {
+                        app.edit_destinations(w, cx);
+                    })),
                 ),
             )
             .child(section(text::APPEARANCE, cx))

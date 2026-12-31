@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use std::{path::PathBuf, sync::Arc};
 
-struct Editor {
+pub(super) struct Editor {
     owner: WeakEntity<Gitok>,
     repo: PathBuf,
     session: Arc<()>,
@@ -31,13 +31,15 @@ struct Editor {
 }
 
 impl Gitok {
-    pub(super) fn edit_destinations(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn edit_destinations(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Editor>> {
         if window.has_active_dialog(cx) || self.operations.is_closing() {
-            return;
+            return None;
         }
-        let Some(repo) = self.navigation.repo().cloned() else {
-            return;
-        };
+        let repo = self.navigation.repo()?.clone();
         let profiles = self.settings.destinations(&repo).to_vec();
         let owner = cx.weak_entity();
         let fields = text::PROFILE_FIELDS
@@ -54,18 +56,44 @@ impl Gitok {
             removing: false,
             problem: None,
         });
+        let content = editor.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .title(text::PROFILES)
                 .centered()
                 .width(px(540.))
-                .child(editor.clone())
+                .child(content.clone())
         });
+        Some(editor)
     }
 }
 
 impl Editor {
-    fn select(&mut self, selected: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_transport(&mut self, mode: Transport, cx: &mut Context<Self>) {
+        self.allow_ftp = false;
+        self.transport = mode;
+        self.problem = None;
+        self.removing = false;
+        cx.notify();
+    }
+    pub(super) fn consent(&mut self, cx: &mut Context<Self>) {
+        self.allow_ftp = !self.allow_ftp;
+        self.problem = None;
+        cx.notify();
+    }
+    #[cfg(not(feature = "production"))]
+    pub(super) fn fill(&mut self, values: [&str; 4], w: &mut Window, cx: &mut Context<Self>) {
+        for (input, value) in self.fields.iter().zip(values) {
+            input.update(cx, |v, cx| v.set_value(value.to_owned(), w, cx));
+        }
+    }
+
+    pub(super) fn select(
+        &mut self,
+        selected: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.selected = selected;
         let profile = selected.map(|i| &self.profiles[i]);
         self.transport = profile.map(Destination::transport).unwrap_or_default();
@@ -141,7 +169,7 @@ impl Editor {
         self.select(None, window, cx);
         Ok(())
     }
-    fn submit(&mut self, remove: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn submit(&mut self, remove: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.problem = self.apply(remove, w, cx).err();
         cx.notify();
     }
@@ -178,11 +206,7 @@ impl Render for Editor {
             transports = transports.child(
                 choice_with_id(label, label, self.transport == mode, cx).on_click(cx.listener(
                     move |v, _, _, cx| {
-                        v.allow_ftp = false;
-                        v.transport = mode;
-                        v.problem = None;
-                        v.removing = false;
-                        cx.notify();
+                        v.choose_transport(mode, cx);
                     },
                 )),
             );
@@ -210,8 +234,7 @@ impl Render for Editor {
                     cx,
                 )
                 .on_click(cx.listener(|v, _, _, cx| {
-                    v.allow_ftp = !v.allow_ftp;
-                    cx.notify();
+                    v.consent(cx);
                 })),
             );
         }

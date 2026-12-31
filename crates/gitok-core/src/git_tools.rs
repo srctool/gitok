@@ -13,7 +13,7 @@ pub const KNOWN: &[&str] = &[
     "difftastic",
     ABSORB,
     "git-cliff",
-    "git-ftp",
+    FTP,
     "git-lfs",
     "git-sizer",
     "mergiraf",
@@ -130,6 +130,7 @@ pub mod structural;
 pub use preview::temporary_directory;
 pub mod absorb;
 pub mod deployment;
+pub const FTP: &str = "git-ftp";
 pub const ABSORB: &str = "git-absorb";
 pub mod secrets;
 pub const BETTERLEAKS: &str = "betterleaks";
@@ -149,6 +150,7 @@ pub enum Tool {
     Mergiraf,
     Betterleaks,
     Absorb,
+    Ftp,
 }
 
 impl Tool {
@@ -162,11 +164,13 @@ impl Tool {
             Self::Mergiraf => MERGIRAF,
             Self::Betterleaks => BETTERLEAKS,
             Self::Absorb => ABSORB,
+            Self::Ftp => FTP,
         }
     }
     pub fn manual(self) -> &'static str {
         match self {
             Self::Actionlint => MANUAL,
+            Self::Ftp => "https://github.com/git-ftp/git-ftp/blob/master/INSTALL.md",
             Self::Absorb => "https://github.com/tummychow/git-absorb#installation",
             Self::Lfs => "https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md",
             Self::Betterleaks => "https://github.com/betterleaks/betterleaks#installation",
@@ -193,7 +197,8 @@ impl Tool {
             | Self::Difftastic
             | Self::Mergiraf
             | Self::Betterleaks
-            | Self::Absorb => "--version",
+            | Self::Absorb
+            | Self::Ftp => "--version",
         };
         let result = run(&path, &[flag], &[], 8)?;
         let version = String::from_utf8_lossy(&result.stdout)
@@ -203,6 +208,7 @@ impl Tool {
             .trim()
             .to_string();
         if !result.status.success()
+            || (self == Self::Ftp && !version.starts_with("git-ftp version "))
             || version.is_empty()
             || version.len() > 160
             || version.chars().any(char::is_control)
@@ -264,6 +270,10 @@ impl Tool {
         match self {
             Self::Actionlint => INSTALL,
             #[cfg(target_os = "macos")]
+            Self::Ftp => &["brew", "install", "git-ftp"],
+            #[cfg(not(target_os = "macos"))]
+            Self::Ftp => &[],
+            #[cfg(target_os = "macos")]
             Self::Absorb => &["brew", "install", "git-absorb"],
             #[cfg(not(target_os = "macos"))]
             Self::Absorb => &[
@@ -324,7 +334,10 @@ impl Tool {
     }
     pub fn install(self, repo: &Path) -> Result<Option<Installed>, String> {
         let args = self.command();
-        let path = available(args[0], repo).ok_or_else(|| {
+        let Some(program) = args.first() else {
+            return Err("Follow the manual installation guide and check again.".into());
+        };
+        let path = available(program, repo).ok_or_else(|| {
             format!(
                 "{} is unavailable. Follow the manual installation guide.",
                 args[0]

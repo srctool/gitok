@@ -330,7 +330,13 @@ folder such as `/www/site`. Leave credentials out of these fields.
 Choose **Save profile**. To edit a profile, select its name. To remove it,
 choose **Remove profile** and confirm. Profiles are local to this repository.
 Saving a profile does not activate a tool, connect to a server or deploy files.
-Deployment previews and transfers are still in development.
+
+To activate [git-ftp](https://github.com/git-ftp/git-ftp) separately, go to
+**Settings → Git Tools → Manage tools → git-ftp**. Check the executable
+and version, then choose **Enable for this repository**. The macOS installer
+uses Homebrew after confirmation. Other platforms have a manual installation guide.
+Commit, Push and Sync never trigger deployment. Previews and transfers are still
+in development.
 
 ### Suggest Fixups
 

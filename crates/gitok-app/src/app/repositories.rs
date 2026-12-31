@@ -417,6 +417,9 @@ impl Gitok {
                     // sendiri di kanan baris.
                     .mr(px(-8.))
                     .pr(theme::GUTTER)
+                    .id("repository-list")
+                    .role(Role::List)
+                    .aria_label(labels::REPOSITORIES)
                     .child(self.render_repositories(cx))
                     .child(scrollbar(&self.repositories_place.scroll)),
             )
@@ -1190,6 +1193,7 @@ fn repo_item(
         .text_color(if active { theme.foreground } else { dim })
         .when(active, |this| this.font_weight(FontWeight::MEDIUM))
         .pressable(labels::row_label(&name, description), cx)
+        .role(Role::ListItem)
         .aria_selected(active)
         .child(glow)
         .when(active, |row| {

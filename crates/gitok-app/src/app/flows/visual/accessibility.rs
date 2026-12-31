@@ -7,21 +7,8 @@ use super::{
 };
 use serde_json::Value;
 
-// Minta anak aksesibilitas jendela ini agar AccessKit aktif tanpa menyalakan
-// VoiceOver atau meminta akses ke jendela aplikasi lain.
 #[cfg(target_os = "macos")]
-fn activate() {
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSAccessibility, NSApplication};
-
-    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
-    let window = app
-        .mainWindow()
-        .or_else(|| app.keyWindow())
-        .expect("Gitok window");
-    let view = window.contentView().unwrap();
-    let _ = view.accessibilityChildren();
-}
+mod macos;
 
 struct Tree(Value);
 
@@ -63,7 +50,20 @@ impl Tree {
 
     fn repo_focus(&self, name: &str) {
         let focused = self.focused();
-        assert_eq!(focused["role"], "Button");
+        assert_eq!(focused["role"], "ListItem");
+        assert_eq!(
+            self.nodes()
+                .filter(|a| a["role"] == "ListItem" && a["selected"] == true)
+                .count(),
+            1
+        );
+        #[cfg(target_os = "macos")]
+        for row in self.nodes().filter(|a| a["role"] == "ListItem") {
+            macos::check_repo(
+                row["label"].as_str().unwrap(),
+                row["selected"].as_bool().unwrap(),
+            );
+        }
         assert_eq!(focused["selected"], true, "{focused}");
         assert!(
             focused["label"].as_str().unwrap().starts_with(name),
@@ -75,7 +75,7 @@ impl Tree {
 pub(super) async fn run(flow: &mut Flow<'_>) {
     resize(flow, 800, 480).await;
     #[cfg(target_os = "macos")]
-    activate();
+    macos::activate();
     flow.pause(Duration::from_millis(200)).await;
     flow.draw();
     assert!(
@@ -89,13 +89,16 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
         repo
     });
     let tree = Tree::read(flow);
+    tree.node("List", "Repositories");
+    tree.node("TabList", "Repository pages");
+    tree.node("Tab", "All Changes");
     tree.repo_focus("project, main, 1 changed path,");
     tree.node("Button", "Preview incoming commits, 0");
     tree.node("Button", "Preview outgoing commits, 0");
     tree.node("Button", "More repository actions");
     tree.node("MultilineTextInput", "Commit message");
-    assert_eq!(tree.node("Button", "Changes")["selected"], true);
-    assert_eq!(tree.node("Button", "History")["selected"], false);
+    assert_eq!(tree.node("Tab", "Changes")["selected"], true);
+    assert_eq!(tree.node("Tab", "History")["selected"], false);
     for (key, name) in [
         ("down", "libs/auth,"),
         ("down", "libs/core,"),
@@ -105,11 +108,22 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
         flow.press(key);
         Tree::read(flow).repo_focus(name);
     }
+    #[cfg(target_os = "macos")]
+    {
+        macos::check_tabs("Changes");
+        macos::press("History");
+        flow.until("History via AXPress", |app| {
+            app.navigation.page() == Page::History
+        })
+        .await;
+        macos::check_tabs("History");
+    }
+    #[cfg(not(target_os = "macos"))]
     flow.click_control(FIRST_TAB + Page::History as usize);
     flow.listed().await;
     let history = Tree::read(flow);
-    assert_eq!(history.node("Button", "History")["selected"], true);
-    assert_eq!(history.node("Button", "Changes")["selected"], false);
+    assert_eq!(history.node("Tab", "History")["selected"], true);
+    assert_eq!(history.node("Tab", "Changes")["selected"], false);
     flow.click_control(FIRST_TAB + Page::Changes as usize);
     flow.open_file(Path::new("long.txt"));
     flow.until("both hunks", |app| {
@@ -140,6 +154,8 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
     flow.with(|app, w, cx| app.act_here(Some(Action::Fetch), w, cx));
     let progress = flow.progress(&root).await;
     Tree::read(flow).node("Status", &progress);
+    #[cfg(target_os = "macos")]
+    macos::check_message(&progress, "AXApplicationStatus");
     flow.idle().await;
     flow.slow_finished().await;
     let error = flow.with(|app, _, _| app.notice.as_ref().expect("failed Fetch").text.clone());
@@ -147,6 +163,8 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
     let failed = Tree::read(flow);
     let first = error.lines().next().unwrap();
     let message = failed.alert();
+    #[cfg(target_os = "macos")]
+    macos::check_message(message, "AXApplicationAlert");
     assert!(
         message.starts_with("project · ") && message.contains(first),
         "{message}"

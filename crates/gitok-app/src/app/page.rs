@@ -289,6 +289,9 @@ impl Gitok {
         let (bright, dim) = (theme.foreground, theme.muted_foreground);
         let all = self.navigation.tab().all_changes.is_some();
         h_flex()
+            .id("repository-pages")
+            .role(gpui_kit::Role::TabList)
+            .aria_label(text::REPOSITORY_PAGES)
             .flex_none()
             .flex_wrap()
             .px_6()
@@ -313,6 +316,7 @@ impl Gitok {
                     .text_color(if active { bright } else { dim })
                     .hover(move |style| style.text_color(bright))
                     .pressable(title, cx)
+                    .role(gpui_kit::Role::Tab)
                     .aria_selected(active)
                     .child(glow)
                     .child(title)
@@ -326,6 +330,7 @@ impl Gitok {
                 |bar| {
                     bar.child(
                         crate::components::choice(text::ALL_CHANGES, all, cx)
+                            .role(gpui_kit::Role::Tab)
                             .on_click(cx.listener(|this, _, _, cx| this.open_all_changes(cx))),
                     )
                 },

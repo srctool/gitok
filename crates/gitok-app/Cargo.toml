@@ -17,6 +17,8 @@ production = []
 # Pengambilan gambar dari scene GPUI untuk tes regresi visual.
 visual-tests = [
     "gpui-kit/test-support",
+    "objc2-app-kit/NSAccessibilityConstants",
+    "objc2-app-kit/NSAccessibilityElement",
     "objc2-app-kit/NSAccessibilityProtocols",
     "objc2-app-kit/NSApplication",
     "objc2-app-kit/NSView",

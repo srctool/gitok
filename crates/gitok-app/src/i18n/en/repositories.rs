@@ -167,6 +167,8 @@ pub(crate) fn branch_changes(branch: &str, changes: usize) -> String {
     format!("{branch}, {}", Count::ChangedPath.label(changes))
 }
 
+pub(crate) const REPOSITORIES: &str = "Repositories";
+
 pub(crate) fn row_label(name: &str, description: &str) -> String {
     format!("{name}, {description}")
 }

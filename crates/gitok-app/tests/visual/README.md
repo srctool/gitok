@@ -27,3 +27,38 @@ GITOK_VISUAL=record cargo test --locked -p gitok-app --features visual-tests --t
 ```
 
 Tinjau gambar yang berubah, lalu jalankan `check` kembali. Fitur ini hanya dipakai dalam pengujian Gitok Dev. Dukungan pengambilan gambar dan referensi untuk Windows serta Linux belum diverifikasi.
+
+## Aksesibilitas
+
+[Jalankan skenario UX-17](../../src/app/flows/visual/accessibility.rs) dari akar proyek dengan sesi desktop aktif. Tes membuka Gitok Dev pada 800 × 480 dan memakai repo sementara serta remote lokal. Mode ini tidak membaca atau memperbarui PNG.
+
+```sh
+GITOK_VISUAL=accessibility cargo test --locked -p gitok-app --features visual-tests --test flows -- run
+```
+
+Di macOS, tes meminta pohon aksesibilitas dari jendela Gitok Dev sendiri tanpa mengubah pengaturan VoiceOver. Tes memeriksa nama dan status kontrol di GPUI, berpindah repo dengan panah, membuka History melalui `AXPress`, lalu memeriksa tab dan repo yang dipilih melalui AppKit. Fetch ke remote lokal yang tidak ada memicu status dan pesan gagal. Tes menelusuri urutan Tab, membuka dan menutup detail dengan Enter, serta memastikan fokus tetap pada tombol yang sama.
+
+Di Windows dan Linux, aktifkan pembaca layar sebelum menjalankan skenario. Tes memerlukan pohon aksesibilitas GPUI yang aktif. Jika pohon tidak tersedia, catat OS, sesi desktop, dan pesan kegagalan. Kedua platform masih perlu diverifikasi. Di PowerShell gunakan perintah berikut.
+
+```powershell
+$env:GITOK_VISUAL = 'accessibility'
+try {
+    cargo test --locked -p gitok-app --features visual-tests --test flows -- run
+} finally {
+    Remove-Item Env:GITOK_VISUAL
+}
+```
+
+### Verifikasi suara
+
+Ulangi secara manual dengan VoiceOver di macOS, Narrator di Windows, dan Orca di Linux. Gunakan proyek uji berisi submodule dan satu file yang berubah. Siapkan remote lokal khusus pengujian dan pindahkan sementara folder remote itu sebelum Fetch. Kembalikan folder sesudahnya.
+
+| Tindakan | Yang perlu didengar |
+| --- | --- |
+| Pindahkan fokus ke sidebar, lalu tekan panah bawah dan atas | Nama repo, branch, jumlah perubahan, serta repo terpilih mengikuti fokus. |
+| Telusuri tombol Fetch dan Pull, lalu buka History dan kembali ke Changes | Pratinjau menyebut arah dan jumlah commit. Tab aktif disebutkan saat berganti. |
+| Buka diff dan gunakan Commit tools | Nama tombol dan keadaan terbuka atau tertutup sesuai dengan panel. |
+| Jalankan Fetch ke remote uji yang tidak tersedia | Ketika operasi cukup lama, status terdengar selama Fetch. Ketika gagal, pesan menyebut repo dan masalah tanpa memindahkan fokus. |
+| Tekan Tab hingga Show details, lalu Enter dua kali | Detail muncul lalu tertutup. Fokus tetap pada tombol dan status lama tidak terbaca lagi. |
+
+Catat versi Gitok, OS dan pembaca layar, tindakan, ucapan aktual, serta perbedaannya di [UX-17](../../../../NEXT.md#interaksi-harian). Keberhasilan tes otomatis tidak menjamin pengumuman suara terdengar.

@@ -22,6 +22,7 @@ pub(crate) const REMOTE_PRESENT: &str = "upstream found · fetch to compare";
 pub(crate) const REMOTE_ABSENT: &str = "upstream branch missing on last check";
 pub(crate) const REMOTE_UNKNOWN: &str = "could not verify upstream · retry";
 pub(crate) const REVIEW_PUSH_TARGET: &str = "Review push target";
+pub(crate) const REPOSITORY_PAGES: &str = "Repository pages";
 pub(crate) const PREVIEW_INCOMING: &str = "Preview incoming commits";
 pub(crate) const PREVIEW_OUTGOING: &str = "Preview outgoing commits";
 pub(crate) const OPEN_PR: &str = "Open pull request…";

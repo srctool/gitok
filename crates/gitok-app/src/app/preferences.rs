@@ -376,50 +376,7 @@ impl Gitok {
             })
             .child(self.render_pull(cx))
             .child(section(crate::i18n::git_tools::TITLE, cx))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        button(
-                            "git-tools",
-                            crate::i18n::git_tools::MANAGE,
-                            self.navigation.repo().is_some(),
-                            cx,
-                        )
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            app.git_tools(w, cx);
-                        })),
-                    )
-                    .child(crate::i18n::git_tools::SCOPE),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        button(
-                            "deployment-profiles",
-                            crate::i18n::git_tools::PROFILES,
-                            self.navigation.repo().is_some(),
-                            cx,
-                        )
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            app.edit_destinations(w, cx);
-                        })),
-                    )
-                    .when(self.can_preview_deployment(), |row| {
-                        row.child(
-                            button(
-                                "preview-deployment",
-                                crate::i18n::git_tools::PREVIEW_DEPLOYMENT,
-                                true,
-                                cx,
-                            )
-                            .on_click(cx.listener(|app, _, w, cx| {
-                                app.preview_deployment(w, cx);
-                            })),
-                        )
-                    }),
-            )
+            .child(self.repository_tools(cx))
             .child(section(text::APPEARANCE, cx))
             .child(self.render_theme(cx))
             .child(self.render_font(cx))
@@ -434,7 +391,7 @@ impl Gitok {
             .child(section(text::AGENT_SECTION, cx))
             .child(self.render_agents(preferences, cx))
             .child(
-                h_flex().child(
+                h_flex().px_6().pt_1().pb_3().child(
                     button(
                         "message-options",
                         text::MESSAGE_PREFERENCES,
@@ -449,6 +406,52 @@ impl Gitok {
                 ),
             );
         page.child(choices).into_any_element()
+    }
+
+    fn repository_tools(&self, cx: &Context<Self>) -> Div {
+        use crate::i18n::git_tools as tools;
+        let available = self.navigation.repo().is_some();
+        let help = if available {
+            text::REPOSITORY_TOOLS
+        } else {
+            tools::SCOPE
+        };
+        let manage = button("git-tools", tools::MANAGE, available, cx).when(available, |b| {
+            b.on_click(cx.listener(|app, _, w, cx| {
+                app.git_tools(w, cx);
+            }))
+        });
+        let profiles =
+            button("deployment-profiles", tools::PROFILES, available, cx).when(available, |b| {
+                b.on_click(cx.listener(|app, _, w, cx| {
+                    app.edit_destinations(w, cx);
+                }))
+            });
+        let actions = h_flex()
+            .flex_wrap()
+            .gap_1()
+            .child(manage)
+            .child(profiles)
+            .when(self.can_preview_deployment(), |row| {
+                row.child(
+                    button("preview-deployment", tools::PREVIEW_DEPLOYMENT, true, cx).on_click(
+                        cx.listener(|app, _, w, cx| {
+                            app.preview_deployment(w, cx);
+                        }),
+                    ),
+                )
+            });
+        v_flex()
+            .px_6()
+            .py_1()
+            .gap_1()
+            .child(
+                div()
+                    .text_size(theme::MEDIUM)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(help),
+            )
+            .child(actions)
     }
 
     fn render_agents(&self, preferences: &Preferences, cx: &mut Context<Self>) -> AnyElement {
@@ -840,7 +843,10 @@ impl Gitok {
 
 /// Judul beberapa pilihan yang berkaitan, sejajar dengan isinya.
 fn section(title: &'static str, cx: &App) -> Div {
-    group(title, cx).pl_6()
+    group(title, cx)
+        .pl_6()
+        .border_t_1()
+        .border_color(cx.theme().border)
 }
 
 /// Yang perlu diperhatikan dari sebuah pilihan.
@@ -872,11 +878,11 @@ fn setting(
         );
     v_flex()
         .px_6()
-        .py_2()
-        .gap_2()
+        .py_1()
+        .gap_0p5()
         .text_sm()
         .child(
-            h_flex().gap_3().child(about).child(
+            h_flex().gap_2().child(about).child(
                 h_flex()
                     .flex_none()
                     .max_w(relative(0.7))

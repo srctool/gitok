@@ -51,6 +51,8 @@ pub(crate) const LIGHT: &str = "Light";
 pub(crate) const DARK: &str = "Dark";
 pub(crate) const PAPER: &str = "Paper";
 pub(crate) const MIDNIGHT: &str = "Midnight";
+pub(crate) const REPOSITORY_TOOLS: &str =
+    "Manage integrations for this repository. Tools are off by default.";
 pub(crate) const THEME: &str = "Theme";
 pub(crate) const THEME_HELP: &str = "Choose the colors for Gitok.";
 pub(crate) const SYSTEM_THEME_HELP: &str = "System follows changes to your computer’s appearance.";

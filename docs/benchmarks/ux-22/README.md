@@ -73,3 +73,21 @@ Tes memilih a.txt melalui File history dengan keyboard dan kembali dengan Esc.
 
 - Terang, 800×480 Large · [Sebelum](history/before-light.png) dan [sesudah](history/after-light.png).
 - Gelap, 800×480 Large · [Sebelum](history/before-dark.png) dan [sesudah](history/after-dark.png).
+
+## Settings
+
+```sh
+GITOK_VISUAL=settings cargo test --locked -p gitok-app --features visual-tests --test flows -- run
+GITOK_CHECK_COMBOBOX=1 cargo test --locked -p gitok-app --features visual-tests --test flows -- run
+```
+
+Lebar sidebar dan ukuran teks mengikuti skenario Changes. Jalur Git pada
+gambar disetel ke `/usr/bin/git` untuk menyembunyikan direktori sementara.
+Di 800×480 dengan teks Large, empat pengaturan pertama kini terlihat
+lengkap sampai keterangan When pulling. Sebelumnya keterangan itu berada
+di luar layar. Pilih Start with dengan ↑/↓ dan Enter, periksa pengaturan
+yang tersimpan, lalu kembali ke repo dengan Esc. Skenario combobox
+memeriksa pilihan saat Settings dibuka kembali.
+
+- Terang, 800×480 Large · [Sebelum](settings/before-light.png) dan [sesudah](settings/after-light.png).
+- Gelap, 800×480 Large · [Sebelum](settings/before-dark.png) dan [sesudah](settings/after-dark.png).

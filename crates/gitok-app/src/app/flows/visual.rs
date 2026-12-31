@@ -13,9 +13,12 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
         Ok("changes") => return changes(flow).await,
         Ok("sidebar") => return sidebar(flow).await,
         Ok("history") => return history(flow).await,
+        Ok("settings") => return settings(flow).await,
         Ok("record") => true,
         Ok("check") => false,
-        _ => check::fail("GITOK_VISUAL must be record, check, changes, history or sidebar"),
+        _ => {
+            check::fail("GITOK_VISUAL must be record, check, changes, history, settings or sidebar")
+        }
     };
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let references = manifest.join("tests/visual").join(env::consts::OS);
@@ -191,6 +194,54 @@ async fn resize(flow: &mut Flow<'_>, width: u32, height: u32) {
         app.panes
             .update(cx, |state, cx| state.resize_panel(0, px(210.), window, cx));
     });
+}
+
+async fn settings(flow: &mut Flow<'_>) {
+    use super::{FontSize, Settings, folders};
+    let results = results_for("settings");
+    flow.with(|app, _, cx| {
+        app.update = None;
+        app.open_settings(cx);
+        app.reopen_last(true, cx);
+        // Jangan sertakan path pengguna atau folder acak runner pada gambar acuan.
+        app.git_check.verified.as_mut().unwrap().path = "/usr/bin/git".into();
+    });
+    flow.until("settings agent scan", |app| {
+        app.preferences
+            .as_ref()
+            .is_some_and(|p| p.installed.is_some())
+    })
+    .await;
+    for (width, height) in [(800, 480), (1280, 800)] {
+        resize(flow, width, height).await;
+        for (size, font) in [("default", FontSize::Default), ("large", FontSize::Large)] {
+            for (name, theme) in [("light", Scheme::Light), ("dark", Scheme::Dark)] {
+                flow.with(|app, w, cx| {
+                    app.choose_appearance(Appearance { theme, font }, w, cx);
+                });
+                let frame = settled_frame(flow, width, height).await;
+                let file = format!("{name}-{size}-{width}x{height}.png");
+                frame.save(results.join(&file)).unwrap();
+                let (x, y) = flow.control_center(0).expect("Start with selector");
+                assert!(x > 210. && x < width as f32 && y > 0. && y < height as f32);
+                println!("recorded {file}, Start with at {x},{y}");
+            }
+        }
+        for (key, expected) in [("down", false), ("up", true)] {
+            flow.click_control(0);
+            flow.pause(super::PAUSE).await;
+            flow.press(key);
+            flow.press("enter");
+            flow.pause(super::PAUSE).await;
+            assert_eq!(
+                Settings::load(folders::settings()).0.reopens_last(),
+                expected
+            );
+        }
+    }
+    flow.press("escape");
+    flow.until("back to the repository", |app| app.preferences.is_none())
+        .await;
 }
 
 async fn history(flow: &mut Flow<'_>) {

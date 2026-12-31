@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 import subprocess
 import tempfile
-import textwrap
 import unittest
 from unittest.mock import patch
 
@@ -29,13 +28,12 @@ class Preflight(unittest.TestCase):
         self.responses = {
             "git/ref/heads/main": {"object": {"sha": SHA}},
             "git/matching-refs/tags/v0.2.4": [{"ref": "refs/tags/v0.2.40"}],
-            f"actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={SHA}&status=success&per_page=1":
+            f"actions/workflows/ci.yml/runs?branch=main&head_sha={SHA}&status=success&per_page=100":
                 {"workflow_runs": [{"html_url": "https://github.com/example",
                                     "head_sha": SHA, "head_branch": "main",
                                     "event": "push", "conclusion": "success"}]},
             "actions/secrets?per_page=100": {
                 "total_count": 5, "secrets": [{"name": name} for name in release.SIGNING]},
-            "actions/permissions/workflow": {"can_approve_pull_request_reviews": False},
         }
 
     def run_check(self):
@@ -53,9 +51,11 @@ class Preflight(unittest.TestCase):
             release.check("v0.2.4")
             return out.getvalue()
 
-    def test_disabled_bot_is_a_warning_when_ci_passes(self):
+    def test_push_and_dispatch_both_run_full_ci(self):
         log = self.run_check()
-        self.assertIn("manual version PR", log)
+        run = next(v for v in self.responses.values() if "workflow_runs" in v)["workflow_runs"][0]
+        run["event"] = "workflow_dispatch"
+        self.assertIn("Passed CI", self.run_check())
         self.assertIn("No tag was created", log)
 
     def test_requires_ci_for_main_sha_and_new_tag(self):
@@ -101,56 +101,130 @@ class Preflight(unittest.TestCase):
             release.updated("v0.2.4", MANIFEST, LOCK.replace("gitok-core", "missing"))
 
 
-class VersionPR(unittest.TestCase):
-    def test_sync_branch_and_manual_pr_retry(self):
-        workflow = (ROOT / ".github/workflows/release.yml").read_text()
-        script = textwrap.dedent(workflow.split("      - name: Open version pull request")[1]
-                                 .split("        run: |\n", 1)[1])
-        fake_gh = """
-        gh() {
-          case "$1 $2" in
-            "pr list") return 0 ;;
-            "pr create") echo "$message"; return "$status" ;;
-            *) return 99 ;;
-          esac
-        }
-        """
-        cases = [
-            (1, "GitHub Actions is not permitted to create or approve pull requests", True),
-            (1, "Service unavailable", False),
-            (0, "https://github.com/srctool/gitok/pull/42", False),
-        ]
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            summary = root / "summary"
-            (root / "python").symlink_to(sys.executable)
-            env = dict(HOME=folder, PATH=folder + os.pathsep + os.environ["PATH"],
-                       GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_NOSYSTEM="1",
-                       GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="srctool/gitok",
-                       GITHUB_STEP_SUMMARY=str(summary), GITHUB_REF_NAME="v0.2.4")
+class VersionSync(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.summary = self.root / "summary"
+        self.summary.touch()
+        self.requests = self.root / "requests"
+        self.requests.touch()
+        self.env = dict(HOME=tmp.name, PATH=tmp.name + os.pathsep + os.environ["PATH"],
+                        GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_NOSYSTEM="1",
+                        GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="test@example.org",
+                        GIT_COMMITTER_NAME="test", GIT_COMMITTER_EMAIL="test@example.org",
+                        GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="srctool/gitok",
+                        GITHUB_STEP_SUMMARY=str(self.summary), GITHUB_REF_NAME="v0.2.4",
+                        GITHUB_REF_TYPE="tag", REQUESTS=str(self.requests))
+        gh = self.root / "gh"
+        gh.write_text(f"#!{sys.executable}\n" + """
+import json, os, sys
+args = sys.argv[1:]
+if args[:3] == ['api', '--hostname', 'github.com']:
+    if args[3] == 'repos/srctool/gitok/commits/v0.2.4':
+        print(json.dumps(dict(sha=os.getenv("ACTUAL_SHA", os.environ["RELEASE_SHA"]))))
+    elif args[3] == 'repos/srctool/gitok/releases/tags/v0.2.4':
+        print(json.dumps(dict(tag_name="v0.2.4", draft="DRAFT" in os.environ,
+                              prerelease="PRE" in os.environ,
+                              assets=[] if "EMPTY" in os.environ else
+                              [dict(name="Gitok-0.2.4-linux-x86_64.tar.gz",
+                                    state="uploaded", size=10)])))
+    else:
+        sys.exit(2)
+elif args == ['workflow', 'run', 'ci.yml', '--ref', 'main']:
+    if "FAIL_DISPATCH" in os.environ:
+        sys.exit(1)
+    with open(os.environ['REQUESTS'], 'a') as f:
+        print('ci', file=f)
+elif args[:2] == ['run', 'list']:
+    print(int(bool(os.stat(os.environ['REQUESTS']).st_size)))
+else:
+    sys.exit(2)
+""")
+        gh.chmod(0o755)
+        self.git("init", "--bare", "-b", "main", "origin")
+        self.git("clone", "origin", "source")
+        source = self.root / "source"
+        (source / "scripts").mkdir()
+        for script in ["release-version.py", "sync-release-version.sh"]:
+            shutil.copy(ROOT / "scripts" / script, source / "scripts")
+        (source / "Cargo.toml").write_bytes(MANIFEST.encode())
+        (source / "Cargo.lock").write_bytes(LOCK.encode())
+        self.git("-C", "source", "add", ".")
+        self.git("-C", "source", "commit", "-m", "initial")
+        self.git("-C", "source", "tag", "v0.2.4")
+        self.git("-C", "source", "push", "--tags", "origin", "main")
+        self.env["RELEASE_SHA"] = self.remote("rev-parse", "main").decode().strip()
 
-            def git(*args):
-                return subprocess.check_output(["git", *args], cwd=root, env=env, stderr=subprocess.PIPE)
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, env=self.env, stderr=subprocess.PIPE)
 
-            git("init", "-b", "main", "origin")
-            source = root / "origin"
-            (source / "scripts").mkdir()
-            shutil.copy(ROOT / "scripts/release-version.py", source / "scripts")
-            (source / "Cargo.toml").write_bytes(MANIFEST.encode())
-            (source / "Cargo.lock").write_bytes(LOCK.encode())
-            git("-C", "origin", "add", ".")
-            git("-C", "origin", "-c", "user.name=test", "-c", "user.email=test@example.org",
-                "commit", "-m", "initial")
-            for index, (status, message, manual) in enumerate(cases):
-                summary.write_text("")
-                # Each rerun starts with a fresh checkout and the same remote branch.
-                git("clone", "origin", str(index))
-                result = subprocess.run(["bash", "-eo", "pipefail", "-c", fake_gh + script],
-                                        cwd=root / str(index), env=dict(env, message=message, status=str(status)),
-                                        capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0 if manual else status, result.stderr)
-                self.assertEqual("compare/main...release/version-v0.2.4?expand=1" in summary.read_text(), manual)
-                for name, content in [("Cargo.toml", MANIFEST), ("Cargo.lock", LOCK)]:
-                    self.assertEqual(git("-C", "origin", "show", f"main:{name}"), content.encode())
-                    self.assertEqual(git("-C", "origin", "show", f"release/version-v0.2.4:{name}"),
-                                     content.replace("0.2.1", "0.2.4", 2).encode())
+    def remote(self, *args):
+        return self.git("-C", "origin", *args)
+
+    def run_sync(self, success=True, advance=None, **extra):
+        checkout = Path(tempfile.mkdtemp(dir=self.root))
+        self.git("clone", "origin", str(checkout))
+        if advance:
+            advance()
+        result = subprocess.run(["bash", "scripts/sync-release-version.sh"], cwd=checkout,
+                                env=dict(self.env, **extra), capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+
+    def test_only_cargo_changes_and_retry_is_idempotent(self):
+        self.run_sync()
+        synced = self.remote("rev-parse", "main")
+        self.run_sync()
+        self.assertEqual(self.remote("rev-parse", "main"), synced)
+        self.assertEqual(self.remote("rev-parse", "main^"), self.remote("rev-parse", "v0.2.4"))
+        self.assertEqual(self.remote("diff", "--name-only", "v0.2.4", "main"), b"Cargo.lock\nCargo.toml\n")
+        for name, original in [("Cargo.toml", MANIFEST), ("Cargo.lock", LOCK)]:
+            self.assertEqual(self.remote("show", f"main:{name}"), original.replace("0.2.1", "0.2.4", 2).encode())
+        self.assertEqual(self.requests.read_text(), "ci\n")
+
+    def test_publication_and_original_tag_required(self):
+        for key in ("DRAFT", "PRE", "EMPTY", "ACTUAL_SHA", "GITHUB_REF_TYPE",
+                    "GITHUB_REF_NAME", "GITHUB_REPOSITORY", "RELEASE_SHA"):
+            with self.subTest(key=key):
+                self.run_sync(success=False, **{key: "invalid"})
+        self.assertEqual(self.remote("rev-parse", "main"), self.remote("rev-parse", "v0.2.4"))
+        self.assertEqual(self.requests.read_text(), "")
+
+    def test_retry_recovers_dispatch_without_a_second_commit(self):
+        self.run_sync(success=False, FAIL_DISPATCH="1")
+        synced = self.remote("rev-parse", "main")
+        self.run_sync()
+        self.assertEqual(self.remote("rev-parse", "main"), synced)
+        self.assertEqual(self.requests.read_text(), "ci\n")
+
+    def test_racing_push_preserves_work_and_never_downgrades(self):
+        def advance(version):
+            source = self.root / "source"
+            (source / "new").write_text("other work")
+            for name, original in [("Cargo.toml", MANIFEST), ("Cargo.lock", LOCK)]:
+                (source / name).write_bytes(original.replace("0.2.1", version, 2).encode())
+            self.git("-C", "source", "add", ".")
+            self.git("-C", "source", "commit", "-m", "other work")
+            self.git("-C", "source", "push", "origin", "main")
+
+        self.run_sync(advance=lambda: advance("0.2.2"))
+        self.assertEqual(self.remote("show", "main:new"), b"other work")
+        self.assertIn(b'0.2.4', self.remote("show", "main:Cargo.toml"))
+        self.git("-C", "source", "pull", "--ff-only", "origin", "main")
+        advance("0.2.10")
+        self.run_sync()
+        self.assertIn(b'0.2.10', self.remote("show", "main:Cargo.toml"))
+        self.assertEqual(self.requests.read_text(), "ci\n")
+
+    def test_protected_main_offers_review_without_force(self):
+        hook = self.root / "origin/hooks/update"
+        hook.write_text('#!/bin/sh\ntest "$1" != refs/heads/main\n')
+        hook.chmod(0o755)
+        self.run_sync(success=False)
+        self.assertEqual(self.remote("rev-parse", "main"), self.remote("rev-parse", "v0.2.4"))
+        self.summary.write_text("")
+        self.run_sync(success=False)
+        self.assertIn("compare/main...release/version-v0.2.4?expand=1", self.summary.read_text())
+        self.assertIn(b'0.2.4', self.remote("show", "release/version-v0.2.4:Cargo.toml"))
+        self.assertEqual(self.requests.read_text(), "")

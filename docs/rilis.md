@@ -11,7 +11,10 @@ Paket Windows dan Linux belum ditandatangani, sehingga SmartScreen dan sebagian
 distribusi juga akan memperingatkan.
 
 Setiap paket dibuat di OS-nya sendiri. [Workflow rilis](../.github/workflows/release.yml)
-menggunakan tag sebagai sumber versi. Tag tetap menunjuk commit asli.
+menggunakan tag sebagai sumber versi. Buat dan push tag seperti biasa.
+Setelah publikasi, workflow memperbarui `Cargo.toml` dan `Cargo.lock` di
+`main` secara otomatis. Tag tetap menunjuk commit asli, sehingga manifest
+pada arsip sumber tag bisa memuat versi sebelum sinkronisasi.
 
 ## Verifikasi paket tanpa publikasi
 
@@ -138,7 +141,7 @@ untuk Apple Silicon dan Intel. Pilihan ini hanya berlaku pada proses manual.
 Pengguna mengikuti [panduan instalasi](instalasi.md). Git CLI diperlukan
 untuk bekerja dengan repo. GitHub CLI hanya diperlukan untuk membaca
 data panel GitHub. Perintah `gh` di workflow rilis berjalan di runner
-untuk memeriksa CI, menerbitkan aset dan mengajukan perubahan versi.
+untuk memeriksa CI, menerbitkan aset dan menjalankan CI setelah sinkronisasi versi.
 
 Untuk setiap format paket, uji pada sistem yang memiliki Git tanpa `gh`.
 Pastikan peluncuran, commit dan push ke remote lokal berhasil. Buka
@@ -156,11 +159,12 @@ python3 -B scripts/release-version.py --check v0.2.4
 
 Mode `--check` hanya membaca data. Skrip memeriksa manifest dan lock
 pada SHA HEAD, kecocokan dengan main GitHub, ketersediaan nama tag
-lokal dan remote, serta keberhasilan CI push pada SHA tersebut.
+lokal dan remote, serta keberhasilan CI lengkap pada SHA tersebut di
+`main` melalui push atau `workflow_dispatch`. CI pull request tidak cukup.
 Perubahan lokal yang belum masuk commit tidak ikut diperiksa.
 Skrip juga memeriksa keberadaan lima nama secret repo dan memberi
-peringatan jika konfigurasi Apple tidak lengkap, paket macOS hanya
-tersedia dalam mode ad hoc, atau izin PR bot dinonaktifkan. Nilai secret, validitas
+peringatan jika konfigurasi Apple tidak lengkap atau paket macOS hanya
+tersedia dalam mode ad hoc. Nilai secret, validitas
 sertifikat dan hasil notarization baru diuji oleh job penandatanganan.
 
 Jika CI gagal atau masih berjalan, tunggu hasilnya atau perbaiki
@@ -187,12 +191,21 @@ Jangan memindahkan tag lama.
    berhasil, workflow tidak membuat rilis kosong.
    Penanda berbasis tag pada instalasi manual bisa muncul sebelum paket
    tersedia. Update langsung menunggu aset rilis yang cocok beserta digest.
-4. Tinjau PR sinkronisasi versi ke `main`. Jika GitHub secara eksplisit
-   melarang Actions membuka PR, job **Propose version update on main**
-   menampilkan peringatan dan tautan untuk membuka PR dari branch
-   `release/version-vX.Y.Z` di ringkasan run. Periksa perubahan
-   `Cargo.toml` dan `Cargo.lock` sebelum menggabungkan. Galat lain
-   tetap menggagalkan job. Workflow tidak mengubah izin atau melakukan merge.
+4. **Sync published version to main** memeriksa kembali SHA tag dan
+   keberadaan paket publik. Setelah **Publish** berhasil, meski baru sebagian
+   OS tersedia, atau saat semua paket sudah terbit pada percobaan sebelumnya,
+   job memperbarui versi workspace dan kedua crate di lockfile. Push ke
+   `main` hanya memuat dua berkas Cargo. Jika `main` maju selama proses
+   ini, job memeriksa ulang versi hingga tiga percobaan. Versi yang lebih
+   baru tidak diturunkan. Verifikasi paket serta perbaikan macOS dari
+   `main` tidak menjalankan sinkronisasi.
+   [Push dengan GITHUB_TOKEN](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+   tidak memicu CI push. Job memanggil `ci.yml` melalui `workflow_dispatch`
+   dan memerlukan izin `contents: write` serta `actions: write`. Jika pemicu
+   CI gagal, ulangi job sinkronisasi. Bila push ditolak sementara `main`
+   tetap sama, periksa ringkasan job untuk tautan PR dari branch
+   `release/version-vX.Y.Z`. Job melaporkan kegagalan sampai masalah
+   ditangani. Workflow tidak mengubah aturan branch atau memaksa push.
 5. Pastikan **Update** menawarkan paket versi yang benar. Pada instalasi
    terkelola, periksa tautan **Update available** ke halaman rilis.
 

@@ -16,6 +16,6 @@ Ubuntu menangani format, skrip dan seleksi PR. Windows dan Linux tetap menguji C
 
 ## Pemulihan gangguan runner
 
-[Recover CI infrastructure](../.github/workflows/recover-ci.yml) hanya menangani push main terbaru. GitHub dapat mencatat job yang gagal mendapat runner sebagai `cancelled`. Semua job yang gagal atau dibatalkan harus belum menjalankan langkah apa pun dan setiap anotasi kegagalan harus menunjukkan gangguan layanan yang dikenal. Tanpa bukti itu, termasuk jika pengguna membatalkan CI, workflow berhenti. Job ini tidak melakukan checkout atau membaca artefak.
+[Recover CI infrastructure](../.github/workflows/recover-ci.yml) menangani CI pada SHA terbaru di `main` dari push maupun `workflow_dispatch` setelah sinkronisasi versi. GitHub dapat mencatat job yang gagal mendapat runner sebagai `cancelled`. Semua job yang gagal atau dibatalkan harus belum menjalankan langkah apa pun dan setiap anotasi kegagalan harus menunjukkan gangguan layanan yang dikenal. Tanpa bukti itu, termasuk jika pengguna membatalkan CI, workflow berhenti. Job ini tidak melakukan checkout atau membaca artefak.
 
 Setelah jeda 1, 2 atau 4 menit, workflow memeriksa kembali nomor percobaan, status dan SHA main sebelum meminta pengulangan job gagal. Maksimum tiga percobaan tambahan per run. Kegagalan campuran dengan tes, PR dan rilis perlu pemeriksaan manusia. Periksa anotasi jika webhook tidak terkirim, token terbatas atau kapasitas GitHub belum pulih. Jangan menerbitkan ulang rilis otomatis.

@@ -54,6 +54,66 @@ Setiap fase menyimpan waktu callback sejak awal fase dan durasi aktual dalam nan
 
 Pada [satu proses macOS](macos-pacing-1.json) dengan binary release dan runner `flows` yang sudah dikompilasi, GPUI melaporkan layar 120 Hz, mode `LowPower` dan kondisi termal `Nominal`. Callback tanpa refresh mencapai 30,479 Hz, dengan refresh 29,556 Hz, dan animasi fetch 29,997 FPS. GPUI 0.3.0 menetapkan `WindowOptions::low_power_frame_interval` bawaan 33.333 µs. Angka ini konsisten dengan pengaturan tersebut. Hasil ini belum menguji sasaran 60 FPS pada mode daya normal. Jalankan ulang pada perangkat yang melaporkan mode daya normal dan bandingkan laporan secara terpisah.
 
+### Pengukuran ulang 31 Desember 2026
+
+Gitok Dev 0.2.4 pada `aa87266`, profil release dengan `frame-metrics`,
+macOS 27.2.1, Apple M3 Pro, RAM 18 GiB dan jendela 900 × 540.
+GPUI melaporkan `LowPower`, kondisi termal `Nominal` serta interval
+layar 8.333.333 ns (120 Hz). Tiap proses memakai repo dan pengaturan baru.
+Cache OS dipertahankan.
+
+Sebelum mengukur, tes menunggu fokus stabil satu detik dengan batas waktu
+sepuluh detik. Perpindahan fokus setelah pengukuran dimulai membatalkan
+hasil. Dari enam percobaan latensi, dua kehilangan fokus dan satu gagal
+mencatat frame untuk pintasan ketiga. Ketiganya dikeluarkan.
+
+| Proses | Median input (ms) | Maksimum input (ms) | Interval p95 (ms) | Presentasi fetch (FPS) |
+| --- | ---: | ---: | ---: | ---: |
+| [1](macos-lowpower-frames-1.json) | 8,638 | 10,166 | 34,439 | 29,975 |
+| [2](macos-lowpower-frames-2.json) | 10,215 | 13,206 | 34,275 | 29,968 |
+| [3](macos-lowpower-frames-3.json) | 9,617 | 11,772 | 34,734 | 30,006 |
+
+Semua 30 sampel input palet berada di bawah 100 ms. Median gabungan
+9,589 ms. [Pengukuran callback terpisah](macos-lowpower-pacing-1.json)
+mencatat 30,548 Hz tanpa refresh, 29,529 Hz dengan refresh dan presentasi
+29,991 FPS. Target 60 FPS belum tercapai pada mode ini. Jalankan ulang
+pada mode daya normal dan simpan hasilnya secara terpisah.
+
+```sh
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-lowpower-frames-*.json
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-lowpower-pacing-1.json
+```
+
+### Startup dan kondisi diam 31 Desember 2026
+
+Ketiga proses berikut memakai mesin dan biner Dev release yang sama
+(`aa87266`, fitur `frame-metrics`). Pengukuran ini memakai runner `flows`
+yang sudah dibangun. Mode daya dan termal tidak direkam dalam skenario
+ini. Pengaturan dan proyek baru dibuat per proses, cache OS tetap ada,
+dan kedua repo dibuka sebelum mengukur perpindahan.
+
+```sh
+python3 scripts/benchmark.py --reuse-release "$FLOWS" > idle.json
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-idle-*.json
+```
+
+Gunakan path executable `flows` yang tercetak ketika menjalankan
+`cargo test --locked -p gitok-app --test flows --release --features frame-metrics --no-run`.
+Pastikan biner `target/release/gitok` berasal dari build yang sama.
+
+| Proses | Startup (ms) | CPU diam (%) | Median RAM (MB) | Render saat diam (9 dtk) | Median perpindahan repo (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [1](macos-idle-1.json) | 635,125 | 0,330 | 126,542 | 1 | 936,5 |
+| [2](macos-idle-2.json) | 877,919 | 0,165 | 126,886 | 1 | 744 |
+| [3](macos-idle-3.json) | 742,432 | 4,297 | 126,304 | 27 | 1283,5 |
+
+Dua proses memenuhi target CPU di bawah 1%. Proses ketiga juga mencatat
+lebih banyak render. Sampel CPU mencakup sekitar enam dari sembilan detik
+penghitungan render, sehingga penyebab lonjakan belum diketahui. Periksa
+perubahan fokus dan waktu render selama interval pengambilan sampel.
+Semua median RAM dan perpindahan repo berada di bawah target. Pengukuran
+startup dingin masih diperlukan.
+
 ### Presentasi GPUI di macOS
 
 Gitok Dev 0.2.1, kode dasar `00eba8a` dengan fitur pengukuran, profil release, macOS 27.2.1, Apple M3 Pro, RAM 18 GiB, jendela 900 × 540. GPUI melaporkan 120 Hz. Dua proses menghasilkan [sampel pertama](macos-frames-1.json) dan [sampel kedua](macos-frames-2.json). Percobaan lain kehilangan fokus atau tidak mencatat satu frame per pintasan, sehingga belum ada proses ketiga yang valid.

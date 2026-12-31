@@ -1,0 +1,90 @@
+{
+  "timestamp": "2026-12-31T21:17:37+07:00",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "cpu": "Apple M3 Pro",
+  "cores": 11,
+  "git": "git version 2.51.0",
+  "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "base": "aa8726607542d4f1d8aa0101decedbf43c09e26f",
+  "profile": "release",
+  "cache": "fresh settings and fixture, OS caches retained, warmed repo switches",
+  "os_version": "27.2.1",
+  "model": "Mac15,6",
+  "memory_bytes": 19327352832,
+  "launcher": "prebuilt flows",
+  "idle": {
+    "seconds": 6.054,
+    "cpu_percent": 0.165,
+    "rss_bytes": [
+      126926848,
+      126910464,
+      126861312,
+      126861312
+    ],
+    "median_mb": 126.885888
+  },
+  "gui": {
+    "version": "0.2.4",
+    "viewport": "Size { 900px \u00d7 540px }",
+    "fixture": [
+      {
+        "repo": "project",
+        "tracked_entries": 5,
+        "commits": 2
+      },
+      {
+        "repo": "auth",
+        "tracked_entries": 2,
+        "commits": 1
+      },
+      {
+        "repo": "core",
+        "tracked_entries": 2,
+        "commits": 1
+      }
+    ],
+    "startup_us": 877919,
+    "startup_stages_us": {
+      "launch_to_window": 209265,
+      "window_to_probe": 334,
+      "git_probe": 386326,
+      "project_read_and_install": 246521,
+      "wait_for_idle": 34254,
+      "explicit_draw": 1219
+    },
+    "launch_stages_us": {
+      "launch_to_main": 11566,
+      "prepare": 69,
+      "gpui_run": 128702,
+      "kit_init": 6175,
+      "theme_and_shortcuts": 11027,
+      "open_window": 51726
+    },
+    "window_stages_us": {
+      "options": 41,
+      "open_to_callback": 51685
+    },
+    "palette_us": [
+      9844,
+      5284,
+      9001,
+      4611,
+      2862
+    ],
+    "cached_switch_us": [
+      660,
+      948,
+      552,
+      860,
+      512,
+      839,
+      508,
+      828,
+      502,
+      840
+    ],
+    "fetch_draws_1s": 32,
+    "idle_draws_9s": 1
+  },
+  "binary_blob": "f660daa9f61b3b011c474615f4d578727e4d6f98"
+}

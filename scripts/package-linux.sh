@@ -84,6 +84,18 @@ cp "$stage/LIBRARIES.txt" "$appdir/$license_dir/"
 runtime_docs=docs/licenses/upstream/type2-runtime
 (cd "$runtime_docs" && sha256sum -c SHA256SUMS)
 cp -R "$runtime_docs" "$appdir/$license_dir/type2-runtime"
+sources="$appdir/$license_dir/runtime-sources"
+mkdir "$sources"
+download_source() {
+    curl -fsSL --proto '=https' --retry 3 --max-time 120 -o "$sources/$1" "$2"
+}
+download_source type2-runtime.tar.gz \
+    https://codeload.github.com/AppImage/type2-runtime/tar.gz/fedfad51acc2860b2916a1eef32ba4a500ff31ef
+download_source fuse-3.15.0.tar.xz \
+    https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz
+download_source squashfuse-0.5.2.tar.gz \
+    https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
+sh "$runtime_docs/prepare-relink.sh" "$sources" "$stage/relink"
 runtime="$stage/runtime-x86_64"
 curl -fsSL -o "$runtime" \
   https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
@@ -225,6 +237,7 @@ verify_notices "$extracted"
 verify_program "$check/squashfs-root/usr/bin/gitok"
 cmp "$stage/LIBRARIES.txt" "$extracted/LIBRARIES.txt"
 diff -qr "$runtime_docs" "$extracted/type2-runtime"
+diff -qr "$sources" "$extracted/runtime-sources"
 diff -qr "$appdir/usr/lib" "$check/squashfs-root/usr/lib"
 test "$("$appimage" --appimage-extract-and-run --version)" = "$expected"
 flatpak install --user -y "$flatpak"

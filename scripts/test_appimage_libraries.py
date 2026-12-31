@@ -1,11 +1,52 @@
 """Uji pencatatan paket Linux tanpa menyalin pustaka dari mesin pengembang."""
+import hashlib
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import appimage_libraries as libs
+
+
+class RuntimeSources(unittest.TestCase):
+    root = Path(__file__).resolve().parents[1]
+    docs = root / "docs/licenses/upstream/type2-runtime"
+
+    def test_manifest_covers_every_bundled_notice_and_relink_file(self):
+        actual = {file.name: hashlib.sha256(file.read_bytes()).hexdigest()
+                  for file in self.docs.iterdir() if file.name != "SHA256SUMS"}
+        manifest = (self.docs / "SHA256SUMS").read_text().splitlines()
+        self.assertEqual(actual, {name: digest for digest, name in map(str.split, manifest)})
+        self.assertEqual(len(actual), len(manifest))
+
+    def test_package_downloads_match_documented_runtime_and_archive_pins(self):
+        script = (self.root / "scripts/package-linux.sh").read_text()
+        sources = (self.docs / "SOURCES.txt").read_text().splitlines()
+        revision = next(line.rsplit("/", 1)[1] for line in sources
+                        if line.startswith("https://github.com/AppImage/type2-runtime/tree/"))
+        self.assertIn(f"/AppImage/type2-runtime/tar.gz/{revision}", script)
+        self.assertIn(sources[sources.index("runtime-x86_64 SHA-256") + 1], script)
+        archives = (self.docs / "SOURCES.sha256").read_text().splitlines()
+        downloads = [line.split()[1] for line in script.splitlines()
+                     if line.startswith("download_source ")]
+        self.assertEqual(sorted(downloads), sorted(line.split()[1] for line in archives))
+        self.assertEqual(len(archives), 3)
+
+    @unittest.skipUnless(shutil.which("sh") and shutil.which("sha256sum"), "requires sh and sha256sum")
+    def test_corrupt_sources_rejected_before_extraction(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source archives"
+            source.mkdir()
+            for line in (self.docs / "SOURCES.sha256").read_text().splitlines():
+                (source / line.split()[1]).write_bytes(b"wrong contents")
+            dest = Path(folder) / "relink"
+            result = subprocess.run(["sh", self.docs / "prepare-relink.sh", source, dest],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("fuse-3.15.0.tar.xz", result.stdout + result.stderr)
+            self.assertFalse(dest.exists())
 
 
 class LibraryTests(unittest.TestCase):

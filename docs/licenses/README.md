@@ -184,8 +184,17 @@ Biner memuat string versi 1.5.6 dan 1.3.2 serta pesan mimalloc.
 juga menautkan mimalloc. Versi mimalloc diambil dari indeks Alpine 3.21
 x86_64, sehingga belum terkonfirmasi langsung dari biner.
 
-Saat mengganti runtime, cocokkan ulang sumber, patch libfuse dan lisensi
-dengan build yang dikirim. Perbarui SHA256SUMS setelah memeriksa setiap
-berkas. Tinjau juga penyediaan sumber dan cara menautkan ulang libfuse
-sebelum publikasi. Pemeriksaan paket hanya memverifikasi isi dan integritas
-berkas pemberitahuan.
+AppImage menyertakan tiga arsip di `usr/share/licenses/gitok/runtime-sources`.
+[Skrip persiapan](upstream/type2-runtime/prepare-relink.sh) memeriksa
+[checksum arsip](upstream/type2-runtime/SOURCES.sha256), membandingkan
+pemberitahuan dengan sumber, menerapkan patch libfuse tanpa toleransi
+perubahan konteks dan memeriksa hasilnya. Setelah ekstraksi AppImage,
+skrip pengemasan membandingkan ketiga arsip dengan berkas asal.
+
+Pada 31 Desember 2026 persiapan lokal di macOS lulus untuk runtime
+`fedfad51`, libfuse 3.15.0 dan squashfuse 0.5.2. Saat memperbarui runtime,
+periksa ulang semua pin, lisensi dan patch, lalu buat ulang SHA256SUMS.
+Ikuti [petunjuk penautan ulang](upstream/type2-runtime/RELINK.md) di
+Linux x86-64. Uji dengan libfuse yang dimodifikasi, jalankan salinan
+AppImage melalui FUSE dan periksa versi Gitok sebelum publikasi.
+Pemeriksaan arsip belum mencakup build ulang dan peluncuran ini.

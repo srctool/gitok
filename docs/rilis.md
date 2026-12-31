@@ -359,6 +359,40 @@ lalu memeriksa flag Finder. Untuk distribusi bertanda tangan, skrip
 mengulang pemeriksaan codesign, tiket notarization dan Gatekeeper pada DMG
 hasil ekstraksi.
 
+## Penautan ulang AppImage
+
+Untuk ENG-10, [skrip verifikasi](../scripts/check_appimage_relink.py) menguji
+[petunjuk penautan ulang](licenses/upstream/type2-runtime/RELINK.md) pada salinan
+sementara. Jalankan dari akar proyek. Periksa persiapan secara offline
+dengan direktori berisi tiga arsip asli yang tercantum di
+[SOURCES.sha256](licenses/upstream/type2-runtime/SOURCES.sha256).
+
+```sh
+python3 -B scripts/check_appimage_relink.py --sources-only /path/to/runtime-sources
+```
+
+Mode ini memeriksa checksum, pemberitahuan, patch dan penyisipan penanda
+pada jalur sukses `fuse_session_mount`. Build dan mount masih perlu diuji.
+
+Untuk pengujian lengkap gunakan Linux x86-64 dengan Docker, FUSE yang
+berfungsi, akses paket Alpine dan folder sementara yang mengizinkan
+eksekusi. Gunakan **AppImage tepercaya dari checkout yang sama** karena
+skrip menjalankan paket itu. Sediakan appimagetool yang dapat dieksekusi
+sesuai checksum di [package-linux.sh](../scripts/package-linux.sh).
+Ganti nama file dan versi contoh sesuai hasil build.
+
+```sh
+python3 -B scripts/check_appimage_relink.py \
+  --image /path/to/Gitok.AppImage --tool /path/to/appimagetool --version 0.2.4
+```
+
+Skrip menyiapkan sumber yang disertakan di dalam paket, membangun runtime
+dengan Docker dan mengemas ulang salinan lokal. Versi Gitok harus sama saat
+paket asli dan hasil penautan ulang dijalankan melalui ekstraksi maupun
+saat salinan baru dijalankan melalui FUSE. Penanda harus muncul di stderr
+hanya pada jalur mount. Skrip menghapus direktori sementara saat selesai.
+Image build Docker `type2-runtime-build` dan cache Docker dapat tersisa.
+
 ## Uji rollback
 
 Untuk menguji jalur HTTPS secara terpisah, gunakan tes berikut. Tes ini

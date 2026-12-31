@@ -724,6 +724,24 @@ fn prepare(root: &Path, environment: &[(&str, OsString)]) {
     }
     let changed = long("edited start", "edited end");
     fs::write(project.join("long.txt"), changed).unwrap();
+    if env::var("GITOK_VISUAL").as_deref() == Ok("history") {
+        for i in 1..=32 {
+            git(
+                &project,
+                &[
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "-m",
+                    &format!("Step {i:02} · Review changes across the selected repositories"),
+                ],
+            );
+        }
+        git(
+            &project,
+            &["branch", "review/long-branch-name-for-the-history-toolbar"],
+        );
+    }
     if env::var("GITOK_VISUAL").as_deref() == Ok("sidebar") {
         let name = "long-repository-name-with-unicode-東京-and-a-very-long-suffix";
         git(root, &["clone", "--quiet", "auth.git", name]);

@@ -57,3 +57,19 @@ panel yang dirender dan lebar yang tersimpan dalam pengaturan sementara.
 
 - 158 px, tema gelap · [Sebelum](compact/before-sidebar-dark-158.png) dan [sesudah](compact/after-sidebar-dark-158.png).
 - 380 px, tema terang · [Sebelum](compact/before-sidebar-light-380.png) dan [sesudah](compact/after-sidebar-light-380.png). Tombol Publish dan pratinjau tetap di dalam jendela. Arahkan penunjuk ke tombol untuk membaca tujuan panjang.
+
+## History
+
+```sh
+GITOK_VISUAL=history cargo test --locked -p gitok-app --features visual-tests --test flows -- run
+```
+
+Pada 31 Desember 2026, repo uji memiliki 34 commit termasuk 32 commit
+tambahan dan branch kedua dengan nama panjang. Tes menghitung commit utuh
+tanpa baris tanggal. Di 800×480, teks Large naik dari 10 ke 11 commit
+dan Default tetap 11. Di 1280×800 kedua ukuran teks tetap 23. Nama repo
+dan branch terbaca setelah Push beserta pratinjaunya pindah ke footer.
+Tes memilih a.txt melalui File history dengan keyboard dan kembali dengan Esc.
+
+- Terang, 800×480 Large · [Sebelum](history/before-light.png) dan [sesudah](history/after-light.png).
+- Gelap, 800×480 Large · [Sebelum](history/before-dark.png) dan [sesudah](history/after-dark.png).

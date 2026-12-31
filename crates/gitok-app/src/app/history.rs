@@ -248,7 +248,7 @@ impl Gitok {
         )
     }
 
-    pub(super) fn render_history(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_history(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.navigation.tab();
         if let Some(opened) = &tab.commit {
             return self.render_commit(opened, cx);
@@ -292,9 +292,9 @@ impl Gitok {
             "history",
             rows.len(),
             &tab.listing_place.scroll,
-            move |ix, cx| render_row(ix, &rows[ix], &graph, start, &owner, cx),
+            move |ix, cx| render_row(ix, &rows[ix], &graph, start, compact, &owner, cx),
         );
-        let scope = h_flex().flex_none().flex_wrap().pl_3().gap_1().children(
+        let branches = h_flex().flex_none().gap(px(2.)).children(
             [
                 (review_text::CURRENT_BRANCH, false),
                 (review_text::ALL_BRANCHES, true),
@@ -309,57 +309,67 @@ impl Gitok {
                     }))
             }),
         );
-        let scope = scope
-            .child(
-                button("compare-revisions", controls::COMPARE, true, cx)
-                    .on_click(cx.listener(|app, _, window, cx| app.compare_revisions(window, cx))),
-            )
-            .child(
-                button("history-file", controls::FILE_HISTORY_MENU, true, cx).on_click(
-                    cx.listener(|this, _, window, cx| this.pick_history_file(window, cx)),
-                ),
-            )
-            .child(
-                button("activity", controls::ACTIVITY, true, cx).on_click(cx.listener(
-                    |app, _, window, cx| {
-                        app.show_activity(window, cx);
-                    },
-                )),
-            )
-            .when(width > graph::VISIBLE, |scope| {
-                let shift = |id, label, first, enabled| {
-                    button(id, label, enabled, cx).when(enabled, |control| {
-                        control.on_click(cx.listener(move |this, _, _, cx| {
-                            this.navigation.show_lanes_from(first);
-                            cx.notify();
-                        }))
-                    })
-                };
-                scope
-                    .child(
-                        shift(
-                            "lanes-left",
-                            "←",
-                            start.saturating_sub(graph::VISIBLE),
-                            start > 0,
+        let history_file = button("history-file", controls::FILE_HISTORY_MENU, true, cx)
+            .on_click(cx.listener(|this, _, window, cx| this.pick_history_file(window, cx)));
+        #[cfg(not(feature = "production"))]
+        let history_file = super::flows::measure(history_file, super::flows::HISTORY_FILE);
+        let scope =
+            h_flex()
+                .flex_none()
+                .flex_wrap()
+                .px_3()
+                .gap_2()
+                .child(branches)
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .gap_1()
+                        .child(
+                            button("compare-revisions", controls::COMPARE, true, cx).on_click(
+                                cx.listener(|app, _, window, cx| app.compare_revisions(window, cx)),
+                            ),
                         )
-                        .aria_label(controls::SHOW_PREVIOUS_GRAPH_LANES),
-                    )
-                    .child(div().text_size(theme::SMALL).child(history_text::lanes(
-                        start + 1,
-                        end,
-                        width,
-                    )))
-                    .child(
-                        shift(
-                            "lanes-right",
-                            "→",
-                            end.min(width - graph::VISIBLE),
-                            end < width,
+                        .child(history_file)
+                        .child(button("activity", controls::ACTIVITY, true, cx).on_click(
+                            cx.listener(|app, _, window, cx| {
+                                app.show_activity(window, cx);
+                            }),
+                        )),
+                )
+                .when(width > graph::VISIBLE, |scope| {
+                    let shift = |id, label, first, enabled| {
+                        button(id, label, enabled, cx).when(enabled, |control| {
+                            control.on_click(cx.listener(move |this, _, _, cx| {
+                                this.navigation.show_lanes_from(first);
+                                cx.notify();
+                            }))
+                        })
+                    };
+                    scope
+                        .child(
+                            shift(
+                                "lanes-left",
+                                "←",
+                                start.saturating_sub(graph::VISIBLE),
+                                start > 0,
+                            )
+                            .aria_label(controls::SHOW_PREVIOUS_GRAPH_LANES),
                         )
-                        .aria_label(controls::SHOW_NEXT_GRAPH_LANES),
-                    )
-            });
+                        .child(div().text_size(theme::SMALL).child(history_text::lanes(
+                            start + 1,
+                            end,
+                            width,
+                        )))
+                        .child(
+                            shift(
+                                "lanes-right",
+                                "→",
+                                end.min(width - graph::VISIBLE),
+                                end < width,
+                            )
+                            .aria_label(controls::SHOW_NEXT_GRAPH_LANES),
+                        )
+                });
         v_flex()
             .size_full()
             .child(scope)
@@ -705,6 +715,7 @@ fn render_row(
     row: &HistoryRow,
     graph: &Graph,
     start: usize,
+    compact: bool,
     owner: &WeakEntity<Gitok>,
     cx: &App,
 ) -> AnyElement {
@@ -763,17 +774,16 @@ fn render_row(
         )
         .children(signature.map(|s| div().text_size(theme::SMALL).child(s)))
         .when(!commit.refs.is_empty(), |this| {
-            this.child(
-                h_flex()
-                    .flex_none()
-                    .gap_1()
-                    .children(chips(commit, REFS, cx)),
-            )
+            this.child(h_flex().flex_none().gap_1().children(chips(
+                commit,
+                if compact { 1 } else { REFS },
+                cx,
+            )))
         })
         .child(
             div()
                 .flex_none()
-                .w(px(96.))
+                .w(px(if compact { 72. } else { 96. }))
                 .truncate()
                 .text_size(theme::SMALL)
                 .text_color(dim)

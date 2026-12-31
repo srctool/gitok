@@ -12,9 +12,10 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
     let record = match env::var("GITOK_VISUAL").as_deref() {
         Ok("changes") => return changes(flow).await,
         Ok("sidebar") => return sidebar(flow).await,
+        Ok("history") => return history(flow).await,
         Ok("record") => true,
         Ok("check") => false,
-        _ => check::fail("GITOK_VISUAL must be record, check, changes or sidebar"),
+        _ => check::fail("GITOK_VISUAL must be record, check, changes, history or sidebar"),
     };
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let references = manifest.join("tests/visual").join(env::consts::OS);
@@ -181,19 +182,91 @@ async fn sidebar(flow: &mut Flow<'_>) {
     }
 }
 
+async fn resize(flow: &mut Flow<'_>, width: u32, height: u32) {
+    use super::px;
+    flow.with_window(|w, _| w.resize(gpui_kit::size(px(width as f32), px(height as f32))));
+    flow.pause(Duration::from_millis(350)).await;
+    flow.draw();
+    flow.with(|app, window, cx| {
+        app.panes
+            .update(cx, |state, cx| state.resize_panel(0, px(210.), window, cx));
+    });
+}
+
+async fn history(flow: &mut Flow<'_>) {
+    use super::{FontSize, HistoryRow, Listing, Page, ROW};
+    let results = results_for("history");
+    flow.click_control(super::FIRST_TAB + Page::History as usize);
+    flow.until("history rows", |app| {
+        matches!(&app.navigation.tab().listing, Some(Ok(Listing::History { rows, .. })) if rows.len() > 32)
+    }).await;
+    for (width, height) in [(800, 480), (1280, 800)] {
+        resize(flow, width, height).await;
+        for (size, font) in [("default", FontSize::Default), ("large", FontSize::Large)] {
+            for (name, theme) in [("light", Scheme::Light), ("dark", Scheme::Dark)] {
+                flow.with(|app, w, cx| {
+                    app.update = None;
+                    app.choose_appearance(Appearance { theme, font }, w, cx);
+                });
+                let frame = settled_frame(flow, width, height).await;
+                let file = format!("{name}-{size}-{width}x{height}.png");
+                frame.save(results.join(&file)).unwrap();
+                let count = flow.with(|app, _, _| {
+                    let tab = app.navigation.tab();
+                    let Some(Ok(Listing::History { rows, .. })) = &tab.listing else {
+                        check::fail("History must be loaded");
+                    };
+                    let scroll = tab.listing_place.scroll.0.borrow();
+                    let height = f32::from(scroll.base_handle.bounds().size.height);
+                    assert_eq!(scroll.base_handle.offset().y, super::px(0.));
+                    rows.iter()
+                        .take((height / ROW).floor() as usize)
+                        .filter(|row| matches!(row, HistoryRow::Commit(_)))
+                        .count()
+                });
+                assert_eq!(
+                    flow.control_center(super::MORE_REPO).is_some(),
+                    width == 800
+                );
+                let (x, y) = flow
+                    .control_center(super::OUTGOING)
+                    .expect("outgoing preview");
+                assert!(x > 210. && x < width as f32 && y > height as f32 - 46.);
+                println!("recorded {file}, {count} complete commits");
+            }
+        }
+        flow.click_control(super::HISTORY_FILE);
+        flow.query("a.txt");
+        let start = std::time::Instant::now();
+        while flow.palette_state().1 != 1 && start.elapsed() < Duration::from_secs(5) {
+            flow.pause(super::PAUSE).await;
+        }
+        assert_eq!(flow.palette_state().1, 1);
+        flow.press("enter");
+        flow.until("file history from toolbar", |app| {
+            app.navigation
+                .tab()
+                .timeline
+                .as_ref()
+                .is_some_and(|v| v.history.is_some())
+        })
+        .await;
+        flow.draw();
+        flow.press("escape");
+        flow.until("return to history", |app| {
+            app.navigation.tab().timeline.is_none()
+        })
+        .await;
+    }
+}
+
 async fn changes(flow: &mut Flow<'_>) {
     use super::{FontSize, px};
     let results = results_for("changes");
     let repo = flow.with(|app, _, _| app.navigation.repo().unwrap().to_owned());
     assert_eq!(flow.status(&repo).unstaged.len(), 40);
     for (width, height) in [(800, 480), (1280, 800)] {
-        flow.with_window(|w, _| w.resize(gpui_kit::size(px(width as f32), px(height as f32))));
-        flow.pause(Duration::from_millis(350)).await;
-        flow.draw();
-        flow.with(|app, window, cx| {
-            app.panes
-                .update(cx, |state, cx| state.resize_panel(0, px(210.), window, cx));
-        });
+        resize(flow, width, height).await;
         for (size, font) in [("default", FontSize::Default), ("large", FontSize::Large)] {
             for (name, theme) in [("light", Scheme::Light), ("dark", Scheme::Dark)] {
                 flow.with(|app, window, cx| {

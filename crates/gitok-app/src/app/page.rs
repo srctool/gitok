@@ -247,6 +247,7 @@ impl Gitok {
             return self.render_chooser(cx);
         };
         let tab = self.navigation.tab();
+        let compact = self.compact_repository(repo, window, cx);
         let content = match &repo.state {
             RepoState::Ready(_)
                 if tab.commit.is_none() && tab.timeline.is_none() && tab.pending.visible() =>
@@ -255,7 +256,7 @@ impl Gitok {
             }
             RepoState::Ready(status) => match self.navigation.page() {
                 Page::Changes => self.render_changes(repo, status, &draft, cx),
-                Page::History => self.render_history(cx),
+                Page::History => self.render_history(compact, cx),
                 Page::Branches => self.render_branches(repo, cx),
                 Page::Stashes => self.render_stashes(repo, status, cx),
                 Page::Worktrees => self.render_worktrees(repo, cx),
@@ -271,7 +272,6 @@ impl Gitok {
             .into_any_element(),
             RepoState::Failed(error) => blank(text::unreadable(error), cx).into_any_element(),
         };
-        let compact = self.compact_changes(repo, window, cx);
         page.children(self.render_repo_tabs(cx))
             .child(self.render_heading(repo, compact, cx))
             .when(repo.status().is_some(), |this| {
@@ -293,6 +293,7 @@ impl Gitok {
             .flex_wrap()
             .px_6()
             .pb_2()
+            .when(self.navigation.page() == Page::History, |tabs| tabs.pb_1())
             // Tulisannya, bukan latarnya, yang sejajar dengan judul.
             .ml(px(-8.))
             .gap(px(2.))
@@ -331,8 +332,12 @@ impl Gitok {
             )
     }
 
-    fn compact_changes(&self, repo: &RepoNode, window: &Window, cx: &Context<Self>) -> bool {
-        let changes = self.navigation.page() == Page::Changes && repo.status().is_some();
+    fn push_in_footer(&self) -> bool {
+        matches!(self.navigation.page(), Page::Changes | Page::History)
+    }
+
+    fn compact_repository(&self, repo: &RepoNode, window: &Window, cx: &Context<Self>) -> bool {
+        let split = self.push_in_footer() && repo.status().is_some();
         let sidebar = self
             .panes
             .read(cx)
@@ -341,7 +346,7 @@ impl Gitok {
             .copied()
             .unwrap_or_else(|| px(self.settings.width(crate::settings::Panel::Sidebar)));
         let available = window.viewport_size().width - sidebar;
-        changes && available < cx.theme().font_size * 48.
+        split && available < cx.theme().font_size * 48.
     }
 
     fn render_heading(
@@ -362,7 +367,7 @@ impl Gitok {
         if repo.drift.is_some() {
             notes.push(text::compared_to_parent(&drift_label(repo.drift)));
         }
-        let changes = self.navigation.page() == Page::Changes && repo.status().is_some();
+        let split = self.push_in_footer() && repo.status().is_some();
         let name = repo.name();
         let summary = notes.join("  ·  ");
         let identity = h_flex()
@@ -386,7 +391,7 @@ impl Gitok {
             format!("{name} · {summary}")
         };
         let mut row = heading_row()
-            .when(changes, |row| row.gap_2().pb_1())
+            .when(split, |row| row.gap_2().pb_1())
             .child(hint(identity, tip))
             .when(!compact, |row| {
                 row.child(self.render_outside(&repo.path, cx))
@@ -395,7 +400,7 @@ impl Gitok {
                 repo.status()
                     .map(|status| self.render_remote_buttons(repo, status, false, cx)),
             );
-        if changes {
+        if split {
             row = if compact {
                 row.child(self.repository_menu(cx))
             } else {
@@ -415,9 +420,9 @@ impl Gitok {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let mut buttons = Vec::new();
-        let changes = self.navigation.page() == Page::Changes;
+        let split = self.push_in_footer();
         for remote in self.remote_actions(repo, status) {
-            if footer != (changes && matches!(remote.action, Action::Push(_))) {
+            if footer != (split && matches!(remote.action, Action::Push(_))) {
                 continue;
             }
             // Tujuan ambigu tidak boleh memulai Push atau Pull dari Sync.
@@ -529,7 +534,7 @@ impl Gitok {
                 }),
             );
         }
-        if footer == changes
+        if footer == split
             && let Some(target) = self.confirmed_pushes.get(&repo.path)
             && status.branch.oid.as_ref() == Some(&target.commit)
             && status.branch.label() == target.branch
@@ -645,10 +650,9 @@ impl Gitok {
                     ),
                 )
             })
-            .when(
-                self.navigation.page() != Page::Changes || repo.status().is_none(),
-                |bar| bar.child(self.refresh_button(cx)),
-            )
+            .when(!self.push_in_footer() || repo.status().is_none(), |bar| {
+                bar.child(self.refresh_button(cx))
+            })
             .when_some(
                 repo.status()
                     .filter(|_| self.navigation.page() == Page::Changes),
@@ -671,11 +675,15 @@ impl Gitok {
                     );
                     this.child(self.render_auto_commit_button(&repo.path, status, cx))
                         .child(hint(commit, tip))
-                        .when(
-                            status.branch.has_remote && status.branch.push_target().is_some(),
-                            |bar| bar.child(self.render_remote_buttons(repo, status, true, cx)),
-                        )
                 },
+            )
+            .when_some(
+                repo.status().filter(|status| {
+                    self.push_in_footer()
+                        && status.branch.has_remote
+                        && status.branch.push_target().is_some()
+                }),
+                |bar, status| bar.child(self.render_remote_buttons(repo, status, true, cx)),
             )
             .when(repo.state == RepoState::Uninitialized, |this| {
                 let blocked = self.refusal(&repo.path, Kind::Initialize);

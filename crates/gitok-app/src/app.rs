@@ -22,6 +22,7 @@ mod context_menu;
 mod daily;
 mod dashboard;
 mod dependency_graph;
+mod deployment;
 mod destinations;
 mod dialog;
 mod diff;

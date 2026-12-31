@@ -393,17 +393,32 @@ impl Gitok {
                     .child(crate::i18n::git_tools::SCOPE),
             )
             .child(
-                h_flex().child(
-                    button(
-                        "deployment-profiles",
-                        crate::i18n::git_tools::PROFILES,
-                        self.navigation.repo().is_some(),
-                        cx,
+                h_flex()
+                    .gap_2()
+                    .child(
+                        button(
+                            "deployment-profiles",
+                            crate::i18n::git_tools::PROFILES,
+                            self.navigation.repo().is_some(),
+                            cx,
+                        )
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            app.edit_destinations(w, cx);
+                        })),
                     )
-                    .on_click(cx.listener(|app, _, w, cx| {
-                        app.edit_destinations(w, cx);
-                    })),
-                ),
+                    .when(self.can_preview_deployment(), |row| {
+                        row.child(
+                            button(
+                                "preview-deployment",
+                                crate::i18n::git_tools::PREVIEW_DEPLOYMENT,
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(|app, _, w, cx| {
+                                app.preview_deployment(w, cx);
+                            })),
+                        )
+                    }),
             )
             .child(section(text::APPEARANCE, cx))
             .child(self.render_theme(cx))

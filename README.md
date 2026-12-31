@@ -335,8 +335,22 @@ To activate [git-ftp](https://github.com/git-ftp/git-ftp) separately, go to
 **Settings → Git Tools → Manage tools → git-ftp**. Check the executable
 and version, then choose **Enable for this repository**. The macOS installer
 uses Homebrew after confirmation. Other platforms have a manual installation guide.
-Commit, Push and Sync never trigger deployment. Previews and transfers are still
-in development.
+Commit, Push and Sync never trigger deployment.
+
+With a saved profile and git-ftp enabled, choose **Preview deployment** in
+**Settings → Git Tools**. Select a destination and enter a local branch,
+tag or commit (default `HEAD`). Choose **First upload** to list all files
+or **Update** and enter the full SHA-1 from the destination's `.git-ftp.log`.
+Choose **Run dry run** to review the destination, resolved commit, uploads
+and deletions. This offline preview trusts the supplied baseline. It never
+contacts the server. Transfers are still in development.
+
+Gitok uses git-ftp 1.6 and curl with support for the selected protocol.
+It checks out the commit in a temporary repository and honors its
+`.git-ftp-ignore`. Staged, unstaged and untracked changes stay local.
+Preview requires a SHA-1 repository, a hostname or IPv4 address and an
+absolute folder with URL-safe characters. Symlinks, submodules,
+`.git-ftp-include` and tracked deployment logs are unsupported.
 
 ### Suggest Fixups
 

@@ -307,12 +307,56 @@ async fn deployment_profiles(flow: &mut Flow<'_>, repo: &Path) {
         flow.draw();
         let off = flow.with(|app, _, _| app.settings.tool(repo, FTP).is_none());
         flow.with_window(|_, cx| tools.update(cx, |v, cx| v.toggle(true, cx)));
-        let on = flow.with(|app, _, _| app.settings.tool(repo, FTP).is_some());
+        let on = flow.with(|app, w, cx| {
+            w.close_dialog(cx);
+            app.settings.tool(repo, FTP).is_some() && !app.can_preview_deployment()
+        });
+        let view = flow.with(|app, w, cx| {
+            app.settings
+                .save_destinations(repo, &[], changed.clone())
+                .unwrap();
+            app.preview_deployment(w, cx).unwrap()
+        });
+        flow.draw();
+        flow.with_window(|_, cx| {
+            view.update(cx, |v, cx| {
+                v.mode(true, cx);
+                v.start(cx);
+            })
+        });
+        let start = Instant::now();
+        while flow.with_window(|_, cx| view.read(cx).result.is_none()) {
+            if start.elapsed() > PATIENCE {
+                check::fail("deployment preview timed out");
+            }
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let result = flow.with_window(|_, cx| view.read(cx).result.clone().unwrap());
+        let id = head(repo);
+        flow.check(
+            "first upload previews only committed paths for the selected profile",
+            result.as_ref().is_ok_and(|p| {
+                p.destination == changed[0]
+                    && p.revision == id
+                    && p.previous.is_none()
+                    && p.deletions.is_empty()
+                    && p.uploads == [".github/workflows/check.yml", "gitok.jsonc"]
+            }),
+            format!("{result:?}"),
+        );
         flow.with_window(|w, cx| {
             tools.update(cx, |v, cx| v.toggle(false, cx));
             w.close_dialog(cx);
         });
-        let disabled = flow.with(|app, _, _| app.settings.tool(repo, FTP).is_none());
+        let disabled = flow.with(|app, w, cx| {
+            let off =
+                app.settings.tool(repo, FTP).is_none() && app.preview_deployment(w, cx).is_none();
+            app.settings
+                .save_destinations(repo, &changed, Vec::new())
+                .unwrap();
+            off
+        });
         flow.check(
             "git-ftp check, activation and deactivation are separate",
             off && on && disabled,

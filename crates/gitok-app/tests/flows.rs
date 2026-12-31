@@ -213,7 +213,11 @@ fn main() -> ExitCode {
     }
     let compare_git = env::var_os("GITOK_BENCHMARK_GIT").is_some();
     let git_entry = bin.join(git.file_name().unwrap());
-    if compare_git || env::var_os("GITOK_LOAD_TEST").is_some() {
+    // Isolated tools in the workflow checks run Git without the wrapper's environment.
+    if compare_git
+        || env::var_os("GITOK_LOAD_TEST").is_some()
+        || env::var_os("GITOK_CHECK_WORKFLOWS").is_some()
+    {
         // PATH tersaring bisa membuang direktori Git bersama CLI agent.
         // Pertahankan hanya Git yang dipilih untuk menyiapkan proyek.
         #[cfg(unix)]

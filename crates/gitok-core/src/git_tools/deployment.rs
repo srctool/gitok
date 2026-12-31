@@ -165,3 +165,6 @@ mod tests {
         assert!(serde_json::from_value::<Destination>(missing).is_err());
     }
 }
+
+mod plan;
+pub use plan::Plan;

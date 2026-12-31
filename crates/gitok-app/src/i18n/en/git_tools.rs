@@ -103,3 +103,29 @@ pub const CONFIRM_REMOVE: &str = "Confirm removal";
 pub const FTP_WARNING: &str = "Plain FTP sends credentials and files without encryption.";
 pub const ACCEPT_FTP: &str = "Allow unencrypted FTP";
 pub const FTP_ACCEPTED: &str = "Unencrypted FTP allowed";
+
+pub const PREVIEW_DEPLOYMENT: &str = "Preview deployment";
+pub const FIRST_UPLOAD: &str = "First upload";
+pub const UPDATE_DEPLOYMENT: &str = "Update";
+pub const DEPLOY_REF: &str = "Commit, branch or tag";
+pub const PREVIOUS_DEPLOY: &str = "Last deployed SHA-1 from .git-ftp.log";
+pub const PREVIEW_OFFLINE: &str =
+    "Local dry run. Only committed files are included. No server connection or transfer.";
+pub const RUN_PREVIEW: &str = "Run dry run";
+pub const LOADING_PREVIEW: &str = "Preparing deployment preview…";
+pub const CHANGE_PREVIEW: &str = "Change selection";
+pub const DEPLOY_STALE: &str =
+    "The repository, tool or profiles changed. Reopen the deployment preview.";
+pub const DEPLOY_CURRENT: &str = "This revision is already selected as the last deployment.";
+pub fn deploy_commit(id: &str) -> String {
+    format!("Commit  {id}")
+}
+pub fn deploy_base(id: &str) -> String {
+    format!("Previous  {id}")
+}
+pub fn uploads(count: usize) -> String {
+    format!("Uploads ({count})")
+}
+pub fn deletions(count: usize) -> String {
+    format!("Deletions ({count})")
+}

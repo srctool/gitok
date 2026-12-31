@@ -122,6 +122,56 @@ sama dengan tiga proses di atas. Skrip baru mencatat CPU 0,983%, 0% dan
 0% selama 6,071 detik, dengan rata-rata tertimbang 0,329% dan satu render
 dalam sembilan detik. Lonjakan sebelumnya belum terulang.
 
+### Pengukuran dengan adaptor daya 31 Desember 2026
+
+Gitok Dev 0.2.4, basis `43ce3d7` beserta perubahan lokal login deployment,
+profil release dengan `frame-metrics`, macOS 27.2.1, Apple M3 Pro, RAM 18 GiB,
+jendela 900 × 540. Tiap proses memakai proyek dan pengaturan baru dengan cache
+OS dipertahankan. GPUI mencatat kondisi termal `Nominal` dan daya `Unknown`.
+Di macOS, GPUI melaporkan `Unknown` saat Low Power Mode nonaktif karena
+API yang dipakai tidak membedakan Automatic dan High Power.
+
+| Proses | Startup (ms) | CPU diam (%) | Median RAM (MB) | Awal render (ms) | Durasi render (µs) | Median perpindahan repo (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [1](macos-trace-idle-1.json) | 2074,108 | 0,164 | 125,264 | 1192,108 | 366 | 1,045 |
+| [2](macos-trace-idle-2.json) | 581,623 | 0,330 | 125,903 | 1152,475 | 538 | 1,099 |
+| [3](macos-trace-idle-3.json) | 665,246 | 0,164 | 125,977 | 1158,438 | 628 | 1,258 |
+
+Selama fase diam, ketiga jendela selalu aktif. Tiap proses merender sekali
+pada interval pertama. CPU pada interval itu 0,487%, 0,985% dan 0,494%.
+Pada dua interval berikutnya, waktu CPU dari `ps` tidak bertambah.
+Lonjakan 4,297% belum terulang dan penyebabnya belum diketahui. Startup
+pertama melampaui target. Sebanyak 1651,905 ms terpakai hingga pembuatan
+jendela, termasuk 866,642 ms sebelum `main`. Cache OS tidak dikosongkan,
+sehingga ketiga proses belum mengukur startup dingin.
+
+`gui.idle_events` mencatat kondisi daya dan termal di awal dan akhir fase,
+status awal jendela, waktu perubahan fokus dan pasangan waktu mulai serta
+durasi render dalam mikrodetik. Skrip menyelaraskan jam kedua proses
+saat fase dimulai, lalu memakai waktu monoton. Interval CPU mencakup
+awal dan mengecualikan akhir. Render yang melewati batas dihitung sekali
+ketika mulai, dengan durasi dibagi sesuai waktu yang masuk tiap interval.
+Durasi render adalah waktu berlalu di komponen utama. Waktu CPU mencakup
+semua thread proses. Peristiwa di luar ketiga interval tetap ada dalam JSON.
+
+| Proses pada 120 Hz | Median input (ms) | Maksimum input (ms) | Interval p95 (ms) | Presentasi fetch (FPS) |
+| --- | ---: | ---: | ---: | ---: |
+| [1](macos-ac-frames-1.json) | 14,524 | 19,661 | 9,798 | 119,926 |
+| [2](macos-ac-frames-2.json) | 14,504 | 16,859 | 9,748 | 119,846 |
+| [3](macos-ac-frames-3.json) | 11,792 | 18,285 | 9,601 | 117,136 |
+
+Seluruh 30 sampel input palet di bawah 100 ms, dengan median gabungan
+13,705 ms. Ketiga proses melampaui 60 FPS. [Uji callback](macos-ac-pacing-1.json)
+mencatat 120,055 Hz tanpa refresh, 120,028 Hz dengan refresh dan presentasi
+119,304 FPS. Bandingkan secara terpisah dengan hasil `LowPower` sekitar
+30 FPS di atas. Kedua seri memakai revisi berbeda.
+
+```sh
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-trace-idle-*.json
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-ac-frames-*.json
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-ac-pacing-1.json
+```
+
 ### Presentasi GPUI di macOS
 
 Gitok Dev 0.2.1, kode dasar `00eba8a` dengan fitur pengukuran, profil release, macOS 27.2.1, Apple M3 Pro, RAM 18 GiB, jendela 900 × 540. GPUI melaporkan 120 Hz. Dua proses menghasilkan [sampel pertama](macos-frames-1.json) dan [sampel kedua](macos-frames-2.json). Percobaan lain kehilangan fokus atau tidak mencatat satu frame per pintasan, sehingga belum ada proses ketiga yang valid.

@@ -1,0 +1,141 @@
+{
+  "timestamp": "2026-12-31T21:43:17+07:00",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "cpu": "Apple M3 Pro",
+  "cores": 11,
+  "git": "git version 2.51.0",
+  "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "base": "43ce3d79f1b24974ac5e9b073af657694c1c09d2",
+  "profile": "release",
+  "cache": "fresh settings and fixture, OS caches retained, warmed repo switches",
+  "os_version": "27.2.1",
+  "model": "Mac15,6",
+  "memory_bytes": 19327352832,
+  "launcher": "prebuilt flows",
+  "idle": {
+    "seconds": 6.061,
+    "cpu_percent": 0.33,
+    "intervals": [
+      {
+        "seconds": 2.029,
+        "cpu_percent": 0.985,
+        "start_us": 868,
+        "end_us": 2030354,
+        "renders": 1,
+        "render_us": 538,
+        "focus_changes": 0,
+        "active_us": 2029486
+      },
+      {
+        "seconds": 2.018,
+        "cpu_percent": 0.0,
+        "start_us": 2030354,
+        "end_us": 4048625,
+        "renders": 0,
+        "render_us": 0,
+        "focus_changes": 0,
+        "active_us": 2018271
+      },
+      {
+        "seconds": 2.013,
+        "cpu_percent": 0.0,
+        "start_us": 4048625,
+        "end_us": 6061670,
+        "renders": 0,
+        "render_us": 0,
+        "focus_changes": 0,
+        "active_us": 2013045
+      }
+    ],
+    "rss_bytes": [
+      125976576,
+      125927424,
+      125878272,
+      125878272
+    ],
+    "median_mb": 125.902848
+  },
+  "gui": {
+    "version": "0.2.4",
+    "viewport": "Size { 900px \u00d7 540px }",
+    "fixture": [
+      {
+        "repo": "project",
+        "tracked_entries": 5,
+        "commits": 2
+      },
+      {
+        "repo": "auth",
+        "tracked_entries": 2,
+        "commits": 1
+      },
+      {
+        "repo": "core",
+        "tracked_entries": 2,
+        "commits": 1
+      }
+    ],
+    "startup_us": 581623,
+    "startup_stages_us": {
+      "launch_to_window": 112387,
+      "window_to_probe": 248,
+      "git_probe": 289023,
+      "project_read_and_install": 157715,
+      "wait_for_idle": 21568,
+      "explicit_draw": 682
+    },
+    "launch_stages_us": {
+      "launch_to_main": 5928,
+      "prepare": 42,
+      "gpui_run": 62624,
+      "kit_init": 3574,
+      "theme_and_shortcuts": 6459,
+      "open_window": 33760
+    },
+    "window_stages_us": {
+      "options": 51,
+      "open_to_callback": 33709
+    },
+    "palette_us": [
+      6259,
+      7532,
+      6981,
+      6742,
+      6372
+    ],
+    "cached_switch_us": [
+      1062,
+      1595,
+      865,
+      1381,
+      714,
+      1181,
+      699,
+      1137,
+      693,
+      1166
+    ],
+    "fetch_draws_1s": 127,
+    "idle_draws_9s": 1,
+    "idle_events": {
+      "duration_us": 9449485,
+      "initially_active": true,
+      "activation_us": [],
+      "render_us": [
+        [
+          1152475,
+          538
+        ]
+      ],
+      "power": [
+        "Unknown",
+        "Unknown"
+      ],
+      "thermal": [
+        "Nominal",
+        "Nominal"
+      ]
+    }
+  },
+  "binary_blob": "2b45c557ecb0f263b99dc774960998070991498b"
+}

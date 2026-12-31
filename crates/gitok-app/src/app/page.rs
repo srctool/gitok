@@ -272,7 +272,7 @@ impl Gitok {
             RepoState::Failed(error) => blank(text::unreadable(error), cx).into_any_element(),
         };
         page.children(self.render_repo_tabs(cx))
-            .child(self.render_heading(repo, cx))
+            .child(self.render_heading(repo, window, cx))
             .when(repo.status().is_some(), |this| {
                 this.child(self.render_tabs(cx))
             })
@@ -330,7 +330,12 @@ impl Gitok {
             )
     }
 
-    fn render_heading(&self, repo: &RepoNode, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_heading(
+        &self,
+        repo: &RepoNode,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let mut notes = Vec::new();
         if let Some(status) = repo.status() {
             notes.push(branch_label(&status.branch));
@@ -343,7 +348,24 @@ impl Gitok {
         if repo.drift.is_some() {
             notes.push(text::compared_to_parent(&drift_label(repo.drift)));
         }
-        heading(repo.name())
+        let changes = self.navigation.page() == Page::Changes && repo.status().is_some();
+        let sidebar = self
+            .panes
+            .read(cx)
+            .sizes()
+            .first()
+            .copied()
+            .unwrap_or_else(|| px(self.settings.width(crate::settings::Panel::Sidebar)));
+        let available = window.viewport_size().width - sidebar;
+        let compact = changes && available < cx.theme().font_size * 48.;
+        let name = repo.name();
+        let summary = notes.join("  ·  ");
+        let identity = h_flex()
+            .id("repo-identity")
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .child(title(name.clone()))
             .child(
                 div()
                     .flex_1()
@@ -351,13 +373,31 @@ impl Gitok {
                     .truncate()
                     .text_size(theme::MEDIUM)
                     .text_color(cx.theme().muted_foreground)
-                    .child(notes.join("  ·  ")),
-            )
-            .child(self.render_outside(&repo.path, cx))
+                    .child(summary.clone()),
+            );
+        let tip = if summary.is_empty() {
+            name
+        } else {
+            format!("{name} · {summary}")
+        };
+        let mut row = heading_row()
+            .when(changes, |row| row.gap_2().pb_1())
+            .child(hint(identity, tip))
+            .when(!compact, |row| {
+                row.child(self.render_outside(&repo.path, cx))
+            })
             .children(
                 repo.status()
                     .map(|status| self.render_remote_buttons(repo, status, false, cx)),
-            )
+            );
+        if changes {
+            row = if compact {
+                row.child(self.repository_menu(cx))
+            } else {
+                row.child(self.refresh_button(cx))
+            };
+        }
+        row
     }
 
     /// Hanya tombol yang masuk akal untuk repo ini; yang belum bisa ditekan
@@ -498,12 +538,7 @@ impl Gitok {
                 )),
             );
         }
-        let row = h_flex().flex_none().gap(px(6.)).children(buttons);
-        if !footer && changes {
-            row.child(self.refresh_button(cx))
-        } else {
-            row
-        }
+        h_flex().flex_none().gap(px(6.)).children(buttons)
     }
 
     fn refresh_button(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -622,20 +657,20 @@ impl Gitok {
     }
 }
 
-pub(super) fn heading(title: impl Into<SharedString>) -> Div {
-    h_flex()
-        .flex_none()
-        .gap_3()
-        .pt(px(26.))
-        .pb_2()
-        .px_6()
-        .child(
-            div()
-                .min_w_0()
-                .max_w_1_2()
-                .truncate()
-                .text_size(theme::TITLE)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title.into()),
-        )
+fn heading_row() -> Div {
+    h_flex().flex_none().gap_3().pt(px(26.)).pb_2().px_6()
+}
+
+fn title(name: impl Into<SharedString>) -> Div {
+    div()
+        .min_w_0()
+        .max_w_1_2()
+        .truncate()
+        .text_size(theme::TITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(name.into())
+}
+
+pub(super) fn heading(name: impl Into<SharedString>) -> Div {
+    heading_row().child(title(name))
 }

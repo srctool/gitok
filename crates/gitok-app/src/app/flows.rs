@@ -504,7 +504,8 @@ pub(super) const STASH_LINES: usize = FIRST_TAB + Page::ALL.len();
 pub(super) const CHECK_REMOTE: usize = STASH_LINES + 1;
 pub(super) const HEALTH_CHECK: usize = CHECK_REMOTE + 1;
 pub(super) const HEALTH_REVIEW: usize = HEALTH_CHECK + 1;
-const CONTROL_COUNT: usize = HEALTH_REVIEW + 1;
+pub(super) const MORE_REPO: usize = HEALTH_REVIEW + 1;
+const CONTROL_COUNT: usize = MORE_REPO + 1;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {

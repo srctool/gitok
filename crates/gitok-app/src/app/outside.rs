@@ -132,6 +132,52 @@ impl Gitok {
         report.detach();
     }
 
+    pub(super) fn repository_menu(&self, cx: &Context<Self>) -> impl IntoElement {
+        use super::context_menu::item;
+        use crate::i18n::navigation as text;
+        use gpui_kit::component::{button::Button, menu::DropdownMenu as _};
+
+        let owner = cx.weak_entity();
+        let programs: Vec<_> = Kind::ALL
+            .into_iter()
+            .filter_map(|kind| self.chosen_program(kind))
+            .collect();
+        let trigger = Button::new("more-repo-actions")
+            .compact()
+            .label(text::MORE)
+            .accessibility_label(text::MORE_REPO_ACTIONS)
+            .tooltip(text::MORE_REPO_ACTIONS)
+            .dropdown_menu_with_anchor(gpui_kit::Anchor::TopRight, move |menu, _, cx| {
+                let mut menu = menu
+                    .item(item(&owner, cx, text::REFRESH, |app, window, cx| {
+                        app.reload(window, cx);
+                    }))
+                    .separator()
+                    .item(item(&owner, cx, programs::SHOW_FILES, |app, _, cx| {
+                        if let Some(folder) = app.navigation.repo().cloned() {
+                            app.show_files(folder, cx);
+                        }
+                    }));
+                for &program in &programs {
+                    menu = menu.item(item(
+                        &owner,
+                        cx,
+                        controls::open_in(program.name),
+                        move |app, _, cx| {
+                            if let Some(folder) = app.navigation.repo().cloned() {
+                                app.open_outside(program, folder, cx);
+                            }
+                        },
+                    ));
+                }
+                menu
+            });
+        let wrapper = h_flex().flex_none().child(trigger);
+        #[cfg(not(feature = "production"))]
+        let wrapper = super::flows::measure(wrapper, super::flows::MORE_REPO);
+        wrapper
+    }
+
     /// Tombol di sebelah nama repo.
     pub(super) fn render_outside(&self, repo: &Path, cx: &mut Context<Self>) -> impl IntoElement {
         let folder = repo.to_owned();

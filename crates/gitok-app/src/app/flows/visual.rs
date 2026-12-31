@@ -170,6 +170,11 @@ async fn changes(flow: &mut Flow<'_>) {
                     flow.draw();
                     flow.draw();
                     let frame = capture(flow, width, height, 1);
+                    let more = flow.control_center(super::MORE_REPO);
+                    assert_eq!(more.is_some(), width == 800);
+                    if let Some((x, y)) = more {
+                        assert!(x > 210. && x < width as f32 && y > 0. && y < 80.);
+                    }
                     let file = format!("{name}-{size}-{width}x{height}-{state}.png");
                     frame.save(results.join(&file)).unwrap();
                     let visible = flow.with(|app, _, _| {
@@ -188,6 +193,26 @@ async fn changes(flow: &mut Flow<'_>) {
                 }
                 flow.with(|app, _, cx| app.close_file(cx));
             }
+        }
+        if width == 800 {
+            // Watcher dimatikan dalam tes. Hanya Refresh dapat menemukan file baru.
+            let marker = tempfile::Builder::new()
+                .prefix("refresh-")
+                .tempfile_in(&repo)
+                .unwrap();
+            flow.click_control(super::MORE_REPO);
+            flow.pause(super::PAUSE).await;
+            flow.press("down");
+            flow.press("enter");
+            flow.until("refresh from the repository menu", |app| {
+                app.selected_repo()
+                    .and_then(|repo| repo.status())
+                    .is_some_and(|status| status.unstaged.len() == 41)
+            })
+            .await;
+            drop(marker);
+            flow.reload().await;
+            assert_eq!(flow.status(&repo).unstaged.len(), 40);
         }
     }
 }

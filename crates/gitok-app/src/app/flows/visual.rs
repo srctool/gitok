@@ -10,9 +10,10 @@ use crate::app::{
 
 pub(super) async fn run(flow: &mut Flow<'_>) {
     let record = match env::var("GITOK_VISUAL").as_deref() {
+        Ok("changes") => return changes(flow).await,
         Ok("record") => true,
         Ok("check") => false,
-        _ => check::fail("GITOK_VISUAL must be record or check"),
+        _ => check::fail("GITOK_VISUAL must be record, check or changes"),
     };
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let references = manifest.join("tests/visual").join(env::consts::OS);
@@ -58,25 +59,7 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
                 // Beri komponen resizable satu frame untuk menetapkan lebar panel.
                 flow.draw();
                 flow.draw();
-                let actual = flow.with_window(|window, _| {
-                    if window.viewport_size()
-                        != gpui_kit::size(gpui_kit::px(900.), gpui_kit::px(540.))
-                    {
-                        check::fail("visual tests require a 900x540 logical viewport");
-                    }
-                    let frame = window
-                        .render_to_image()
-                        .unwrap_or_else(|err| check::fail(err));
-                    let (width, height) = (900 * scale, 540 * scale);
-                    if frame.width() < width || frame.height() < height {
-                        check::fail(format_args!(
-                            "frame {:?} smaller than {width}x{height}",
-                            frame.dimensions()
-                        ));
-                    }
-                    // GPU tetap memakai ukuran layar asli ketika GPUI menggambar pada 1x.
-                    image::imageops::crop_imm(&frame, 0, 0, width, height).to_image()
-                });
+                let actual = capture(flow, 900, 540, scale);
                 let file = format!("{name}-{state}-{scale}x.png");
                 let reference = references.join(&file);
                 if record {
@@ -99,6 +82,111 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
                         println!("passed {file}");
                     }
                 }
+            }
+        }
+    }
+}
+
+fn capture(flow: &mut Flow<'_>, width: u32, height: u32, scale: u32) -> RgbaImage {
+    flow.with_window(|window, _| {
+        assert_eq!(window.scale_factor(), scale as f32);
+        let expected = gpui_kit::size(super::px(width as f32), super::px(height as f32));
+        if window.viewport_size() != expected {
+            check::fail(format_args!(
+                "visual tests require a {width}x{height} logical viewport"
+            ));
+        }
+        let frame = window
+            .render_to_image()
+            .unwrap_or_else(|err| check::fail(err));
+        let (width, height) = (width * scale, height * scale);
+        if frame.width() < width || frame.height() < height {
+            check::fail(format_args!(
+                "frame {:?} smaller than {width}x{height}",
+                frame.dimensions()
+            ));
+        }
+        // GPU tetap memakai ukuran layar asli ketika GPUI menggambar pada 1x.
+        image::imageops::crop_imm(&frame, 0, 0, width, height).to_image()
+    })
+}
+
+async fn changes(flow: &mut Flow<'_>) {
+    use super::{FontSize, px};
+    let results = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/visual")
+        .join(env::consts::OS)
+        .join("changes");
+    fs::create_dir_all(&results).unwrap();
+    let repo = flow.with(|app, _, _| app.navigation.repo().unwrap().to_owned());
+    assert_eq!(flow.status(&repo).unstaged.len(), 40);
+    for (width, height) in [(800, 480), (1280, 800)] {
+        flow.with_window(|w, _| w.resize(gpui_kit::size(px(width as f32), px(height as f32))));
+        flow.pause(Duration::from_millis(350)).await;
+        flow.draw();
+        flow.with(|app, window, cx| {
+            app.panes
+                .update(cx, |state, cx| state.resize_panel(0, px(210.), window, cx));
+        });
+        for (size, font) in [("default", FontSize::Default), ("large", FontSize::Large)] {
+            for (name, theme) in [("light", Scheme::Light), ("dark", Scheme::Dark)] {
+                flow.with(|app, window, cx| {
+                    app.update = None;
+                    app.choose_appearance(Appearance { theme, font }, window, cx);
+                    cx.notify();
+                });
+                for state in ["changes", "diff"] {
+                    if state == "diff" {
+                        flow.with(|app, window, cx| {
+                            let rows = app.shown_rows().unwrap();
+                            let ix = rows
+                                .iter()
+                                .position(|row| {
+                                    matches!(row, crate::app::changes::Row::File { change, .. }
+                                    if change.path == Path::new("a.txt"))
+                                })
+                                .expect("a.txt in Changes");
+                            let place = &app.navigation.tab().changes_place;
+                            place.rows.of(ix, cx).focus(window, cx);
+                        });
+                        flow.draw();
+                        flow.press("enter");
+                        flow.until("one visible hunk", |app| {
+                            app.navigation.tab().file.as_ref().is_some_and(|file| {
+                                file.change.path == Path::new("a.txt") && file.parts.len() == 1
+                            })
+                        })
+                        .await;
+                        flow.draw();
+                        flow.with(|app, window, cx| {
+                            app.file_panels.update(cx, |state, cx| {
+                                state.resize_panel(0, px(250.), window, cx)
+                            });
+                        });
+                    }
+                    flow.pause(Duration::from_millis(350)).await;
+                    // macOS dapat mengembalikan skala Retina selama resize.
+                    flow.with_window(|w, _| w.set_scale_factor(1.));
+                    flow.draw();
+                    flow.draw();
+                    let frame = capture(flow, width, height, 1);
+                    let file = format!("{name}-{size}-{width}x{height}-{state}.png");
+                    frame.save(results.join(&file)).unwrap();
+                    let visible = flow.with(|app, _, _| {
+                        let place = &app.navigation.tab().changes_place;
+                        let scroll = place.scroll.0.borrow();
+                        let height = f32::from(scroll.base_handle.bounds().size.height);
+                        assert_eq!(scroll.base_handle.offset().y, px(0.));
+                        app.shown_rows()
+                            .unwrap()
+                            .iter()
+                            .take((height / super::ROW).floor() as usize)
+                            .filter(|row| matches!(row, crate::app::changes::Row::File { .. }))
+                            .count()
+                    });
+                    println!("recorded {file}, {visible} complete file rows");
+                }
+                flow.with(|app, _, cx| app.close_file(cx));
             }
         }
     }

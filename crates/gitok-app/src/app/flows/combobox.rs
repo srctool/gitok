@@ -1,7 +1,9 @@
 use super::*;
 use crate::components::combobox;
 use gpui_kit::{
-    AppContext as _, IntoElement, ParentElement as _, Render, Styled as _, component::v_flex, div,
+    AppContext as _, IntoElement, ParentElement as _, Render, Styled as _,
+    component::{dialog::DialogEntrance, v_flex},
+    div,
 };
 
 struct Fields {
@@ -43,11 +45,15 @@ pub(super) async fn check(flow: &mut Flow<'_>) {
         });
         let content = form.clone();
         w.open_dialog(cx, move |d, _, _| {
-            d.centered().width(px(292.)).child(content.clone())
+            // Ukur pergeseran oleh daftar, tanpa gerak masuk dialog uji.
+            d.centered()
+                .entrance(DialogEntrance::None)
+                .width(px(292.))
+                .child(content.clone())
         });
         form
     });
-    flow.pause(Duration::from_millis(350)).await;
+    flow.draw();
     let read = |flow: &mut Flow<'_>| {
         flow.with_window(|_, cx| {
             let f = form.read(cx);

@@ -1,5 +1,9 @@
 //! Ukur presentasi GPUI tanpa memaksa render di dalam interval sampel.
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Instant,
+};
 
 use super::{
     Action, Duration, Flow, ReduceMotionPreference, Repos, check, set_reduce_motion_preference,
@@ -7,12 +11,32 @@ use super::{
 };
 
 pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
-    let size = flow.with_window(|window, _| {
+    // Activation is asynchronous. Wait for a stable foreground window without
+    // repeatedly taking focus from the user. Reject even a brief loss of
+    // focus between samples once measurement has begun.
+    let changed = Rc::new(Cell::new(Instant::now()));
+    let _watch = flow.with(|_, window, cx| {
+        let seen = changed.clone();
+        let subscription =
+            cx.observe_window_activation(window, move |_, _, _| seen.set(Instant::now()));
         window.activate_window();
-        window.viewport_size()
+        subscription
     });
+    let start = Instant::now();
+    loop {
+        flow.pause(Duration::from_millis(100)).await;
+        if flow.with_window(|w, _| w.is_window_active())
+            && changed.get().elapsed() >= Duration::from_secs(1)
+        {
+            break;
+        }
+        if start.elapsed() >= Duration::from_secs(10) {
+            check::fail("Gitok did not stay in front for one second before sampling");
+        }
+    }
+    let began = changed.get();
+    let size = flow.with_window(|window, _| window.viewport_size());
     let pacing = std::env::var("GITOK_FRAME_METRICS").as_deref() == Ok("pacing");
-    flow.pause(Duration::from_millis(350)).await;
     let refresh = flow.with_window(|w, cx| w.refresh_interval(cx));
     let state = |w: &gpui_kit::Window, cx: &gpui_kit::App| {
         if !w.is_window_active() || w.refresh_interval(cx) != refresh {
@@ -37,6 +61,9 @@ pub(super) async fn run(flow: &mut Flow<'_>, repos: &Repos) {
     }
     flow.pause(Duration::from_millis(350)).await;
     fetch(flow, repos, &mut report).await;
+    if began != changed.get() {
+        check::fail("Gitok focus changed during measurement");
+    }
     if flow.with_window(|w, cx| state(w, cx)) != conditions {
         check::fail("power mode or thermal state changed during measurement");
     }

@@ -318,6 +318,20 @@ saved one. Check the repository rows in the **Push All**, **Fetch All**, and
 commit is queued, Gitok stops the commit. Refresh and review the identity
 and staged changes.
 
+### Deployment profiles
+
+Open a repository and go to **Settings → Git Tools → Deployment profiles**.
+Give each destination a unique name, such as Staging or Production.
+Choose SFTP (the default) or FTPS. Plain FTP requires explicit consent
+because it sends files and credentials without encryption.
+
+Enter a hostname or IP address, an optional port, and an absolute remote
+folder such as `/www/site`. Leave credentials out of these fields.
+Choose **Save profile**. To edit a profile, select its name. To remove it,
+choose **Remove profile** and confirm. Profiles are local to this repository.
+Saving a profile does not activate a tool, connect to a server or deploy files.
+Deployment previews and transfers are still in development.
+
 ### Suggest Fixups
 
 With a local branch checked out, enable [git-absorb](https://github.com/tummychow/git-absorb)

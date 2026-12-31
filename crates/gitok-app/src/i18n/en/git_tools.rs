@@ -81,3 +81,23 @@ pub fn created_fixups(count: usize) -> String {
 pub fn remaining_staged(count: usize) -> String {
     format!("Files remaining in staging · {count}")
 }
+
+pub const PROFILES: &str = "Deployment profiles";
+pub const STALE_PROFILES: &str = "Repository or profiles changed. Reopen Deployment profiles.";
+pub const DUPLICATE_PROFILE: &str = "Choose a unique profile name.";
+pub const LOCAL_ONLY: &str =
+    "Saved locally for this repository. No credentials or network connection required.";
+pub const PROFILE_FIELDS: [&str; 4] = [
+    "Profile name",
+    "Hostname or IP address",
+    "Port (optional)",
+    "Remote folder",
+];
+pub const INVALID_PORT: &str = "Enter a port between 1 and 65535 or leave it blank.";
+pub const NEW_PROFILE: &str = "New profile";
+pub const SAVE_PROFILE: &str = "Save profile";
+pub const REMOVE_PROFILE: &str = "Remove profile";
+pub const CONFIRM_REMOVE: &str = "Confirm removal";
+pub const FTP_WARNING: &str = "Plain FTP sends credentials and files without encryption.";
+pub const ACCEPT_FTP: &str = "Allow unencrypted FTP";
+pub const FTP_ACCEPTED: &str = "Unencrypted FTP allowed";

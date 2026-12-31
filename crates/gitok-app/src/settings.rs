@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use gitok_core::{Agent, PullStrategy};
+use gitok_core::{Agent, PullStrategy, git_tools::deployment::Destination};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -200,7 +200,7 @@ struct Content {
     profiles: Profiles,
     git_tools: BTreeMap<PathBuf, BTreeMap<String, PathBuf>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    deployment_profiles: BTreeMap<PathBuf, Vec<gitok_core::git_tools::deployment::Destination>>,
+    deployment_profiles: BTreeMap<PathBuf, Vec<Destination>>,
     branch_sets: BTreeMap<String, BTreeMap<String, BranchSet>>,
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
@@ -393,6 +393,40 @@ impl Settings {
     pub(crate) fn load(folder: Option<PathBuf>) -> (Self, Option<String>) {
         let (content, problem) = folder.as_deref().map(format::load).unwrap_or_default();
         (Self { folder, content }, problem)
+    }
+
+    pub(crate) fn destinations(&self, repo: &Path) -> &[Destination] {
+        self.content
+            .deployment_profiles
+            .get(repo)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn save_destinations(
+        &mut self,
+        repo: &Path,
+        expected: &[Destination],
+        profiles: Vec<Destination>,
+    ) -> Result<(), String> {
+        use crate::i18n::git_tools as text;
+        if !repo.is_absolute() || self.destinations(repo) != expected {
+            return Err(text::STALE_PROFILES.into());
+        }
+        let mut names = std::collections::HashSet::new();
+        if !profiles
+            .iter()
+            .all(|p| names.insert(p.name().to_lowercase()))
+        {
+            return Err(text::DUPLICATE_PROFILE.into());
+        }
+        let mut next = self.content.clone();
+        if profiles.is_empty() {
+            next.deployment_profiles.remove(repo);
+        } else {
+            next.deployment_profiles.insert(repo.into(), profiles);
+        }
+        self.save(next)
     }
 
     pub(crate) fn tool(&self, repo: &Path, name: &str) -> Option<&Path> {
@@ -857,10 +891,12 @@ mod tests {
             .unwrap(),
         ];
         let mut prefs = load(folder.path()).0;
-        let mut next = prefs.content.clone();
-        next.deployment_profiles
-            .insert(root.into(), profiles.clone());
-        prefs.save(next).unwrap();
+        let duplicates = vec![profiles[0].clone(), profiles[0].clone()];
+        assert!(prefs.save_destinations(root, &[], duplicates).is_err());
+        prefs
+            .save_destinations(root, &[], profiles.clone())
+            .unwrap();
+        assert!(prefs.save_destinations(root, &[], vec![]).is_err());
         let reopened = load(folder.path()).0;
         assert_eq!(
             reopened.content.deployment_profiles.get(root),
@@ -868,6 +904,8 @@ mod tests {
         );
         assert!(!reopened.content.deployment_profiles.contains_key(&child));
         assert_eq!(reopened.tool(root, "git-ftp"), None);
+        prefs.save_destinations(root, &profiles, vec![]).unwrap();
+        assert!(load(folder.path()).0.destinations(root).is_empty());
         assert_eq!(fs::read_dir(root).unwrap().count(), 0);
     }
 

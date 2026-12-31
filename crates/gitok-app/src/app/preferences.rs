@@ -392,6 +392,17 @@ impl Gitok {
                     )
                     .child(crate::i18n::git_tools::SCOPE),
             )
+            .child(
+                h_flex().child(
+                    button(
+                        "deployment-profiles",
+                        crate::i18n::git_tools::PROFILES,
+                        self.navigation.repo().is_some(),
+                        cx,
+                    )
+                    .on_click(cx.listener(|app, _, w, cx| app.edit_destinations(w, cx))),
+                ),
+            )
             .child(section(text::APPEARANCE, cx))
             .child(self.render_theme(cx))
             .child(self.render_font(cx))

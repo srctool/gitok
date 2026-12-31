@@ -91,3 +91,24 @@ memeriksa pilihan saat Settings dibuka kembali.
 
 - Terang, 800×480 Large · [Sebelum](settings/before-light.png) dan [sesudah](settings/after-light.png).
 - Gelap, 800×480 Large · [Sebelum](settings/before-dark.png) dan [sesudah](settings/after-dark.png).
+
+## Tinggi tombol dan menu
+
+31 Desember 2026, Gitok Dev 0.2.4 pada macOS 27.2.1. Pada jendela 800 × 480,
+tombol menu **…** dan **Diff Theme** sebelumnya memakai tinggi bawaan GPUI.
+Keduanya kini memakai tinggi satu baris tombol ringkas Gitok beserta padding
+dan cincin fokus. Ukuran berikut diambil dari bingkai kontrol AppKit pada 2×.
+
+| Ukuran teks | Menu sebelumnya (pt) | Tombol dan menu sekarang (pt) |
+| --- | ---: | ---: |
+| Small | 24 | 22 |
+| Default | 28 | 24,5 |
+| Large | 32 | 27,5 |
+
+[Skenario aksesibilitas](../../../crates/gitok-app/tests/visual/README.md#aksesibilitas)
+membandingkan tinggi Fetch dengan delapan kontrol lain pada skala GPUI 100%,
+125%, 150% dan 200% untuk ketiga ukuran teks. Hasil visual berikut memakai
+skala 100% dan repo uji yang sama dengan tabel Changes.
+
+- Default, terang · [Sebelum](compact/light-default-800x480-diff.png) dan [sesudah](toolbar/light-default-800x480-diff.png).
+- Large, gelap · [Sebelum](compact/dark-large-800x480-diff.png) dan [sesudah](toolbar/dark-large-800x480-diff.png).

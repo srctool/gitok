@@ -135,15 +135,14 @@ impl Gitok {
     pub(super) fn repository_menu(&self, cx: &Context<Self>) -> impl IntoElement {
         use super::context_menu::item;
         use crate::i18n::navigation as text;
-        use gpui_kit::component::{button::Button, menu::DropdownMenu as _};
+        use gpui_kit::component::menu::DropdownMenu as _;
 
         let owner = cx.weak_entity();
         let programs: Vec<_> = Kind::ALL
             .into_iter()
             .filter_map(|kind| self.chosen_program(kind))
             .collect();
-        let trigger = Button::new("more-repo-actions")
-            .compact()
+        let trigger = crate::components::menu_button("more-repo-actions", cx)
             .label(text::MORE)
             .accessibility_label(text::MORE_REPO_ACTIONS)
             .tooltip(text::MORE_REPO_ACTIONS)

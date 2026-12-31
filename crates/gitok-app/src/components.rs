@@ -68,17 +68,36 @@ fn button_id(id: impl Into<ElementId>, enabled: bool) -> ElementId {
     if enabled { id } else { (id, "off").into() }
 }
 
+const BUTTON_PADDING_Y: Pixels = px(1.);
+
+/// Tinggi baris, padding dan cincin fokus. Tetapkan tinggi total
+/// sebelum GPUI membulatkan tepi masing-masing kontrol ke piksel layar.
+fn button_height(cx: &App) -> Pixels {
+    let line = gpui_kit::phi().to_pixels(COMPACT.into(), cx.theme().font_size);
+    line + (RING + BUTTON_PADDING_Y) * 2.
+}
+
+pub(crate) fn menu_button(id: &'static str, cx: &App) -> gpui_kit::component::button::Button {
+    let height = button_height(cx);
+    gpui_kit::component::button::Button::new(id)
+        .compact()
+        .h(height)
+        .min_w(height)
+}
+
 /// Bentuk [`button`] dan [`choice`], tanpa warna. `glow` ada di belakang
 /// tulisannya.
 fn small_button(
     id: impl Into<ElementId>,
     label: SharedString,
     glow: Option<Glow>,
+    cx: &App,
 ) -> Stateful<Div> {
     ringed(div().id(id))
         .flex_none()
+        .h(button_height(cx))
         .px(px(7.))
-        .py(px(1.))
+        .py(BUTTON_PADDING_Y)
         .rounded_md()
         .text_size(COMPACT)
         .text_center()
@@ -98,7 +117,7 @@ pub(crate) fn button(
     let theme = cx.theme();
     let glow = Glow::new(theme.border, theme.secondary_active);
     let id = button_id(id, enabled);
-    let button = small_button(id, label.clone(), enabled.then_some(glow)).bg(theme.secondary);
+    let button = small_button(id, label.clone(), enabled.then_some(glow), cx).bg(theme.secondary);
     if enabled {
         button.pressable(label, cx)
     } else {
@@ -140,7 +159,7 @@ pub(crate) fn choice_with_id(
     let theme = cx.theme();
     let glow = Glow::new(theme.border, theme.secondary_active)
         .selected(is_chosen.then_some(theme.primary));
-    small_button(id, label.clone(), Some(glow))
+    small_button(id, label.clone(), Some(glow), cx)
         .bg(theme.secondary)
         .when(is_chosen, |this| this.text_color(theme.primary_foreground))
         .pressable(label, cx)

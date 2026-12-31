@@ -33,6 +33,10 @@ fn control(title: &str) -> Retained<NSAccessibilityElement> {
     panic!("missing AX control {title:?}")
 }
 
+pub(super) fn height(title: &str) -> f64 {
+    control(title).accessibilityFrame().size.height
+}
+
 pub(super) fn check_repo(title: &str, selected: bool) {
     assert_eq!(
         control(title).isAccessibilitySelected(),

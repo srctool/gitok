@@ -1188,6 +1188,7 @@ impl Gitok {
                         bar.child(super::diff_theme::picker(
                             cx.weak_entity(),
                             self.settings.diff_theme(),
+                            cx,
                         ))
                     })
                     .children(self.review_controls(opened, cx))

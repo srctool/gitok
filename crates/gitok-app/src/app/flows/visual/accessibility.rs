@@ -72,6 +72,59 @@ impl Tree {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn check_toolbar_heights(flow: &mut Flow<'_>) {
+    use super::{
+        super::{FontSize, px},
+        Appearance,
+    };
+    use crate::i18n::{controls, navigation};
+
+    // Sisakan ruang yang cukup sempit agar menu repo tampil juga pada Small.
+    let (original, width) = flow.with(|app, w, cx| {
+        let width = app.panes.read(cx).sizes()[0];
+        app.panes
+            .update(cx, |panes, cx| panes.resize_panel(0, px(240.), w, cx));
+        (app.settings.appearance(), width)
+    });
+    let native = flow.with_window(|w, _| w.scale_factor());
+    for font in [FontSize::Small, FontSize::Default, FontSize::Large] {
+        flow.with(|app, w, cx| app.choose_appearance(Appearance { font, ..original }, w, cx));
+        for scale in [1., 1.25, 1.5, 2.] {
+            flow.with_window(|w, _| w.set_scale_factor(scale));
+            flow.draw();
+            flow.draw();
+            let expected = macos::height("Fetch");
+            assert!(expected > 0.);
+            for label in [
+                "Pull",
+                "Preview incoming commits, 0",
+                "Sync",
+                "All Changes",
+                navigation::MORE_REPO_ACTIONS,
+                "Full Screen",
+                controls::DIFF_THEME,
+                "Word Wrap",
+            ] {
+                let actual = macos::height(label);
+                // Abaikan hanya galat konversi float GPUI ke koordinat AppKit.
+                assert!(
+                    (actual - expected).abs() < 0.001,
+                    "{font:?} {scale}× {label} {actual}, Fetch {expected}"
+                );
+            }
+            println!("Toolbar heights match at {font:?} {scale}×");
+        }
+    }
+    flow.with(|app, w, cx| {
+        w.set_scale_factor(native);
+        app.choose_appearance(original, w, cx);
+        app.panes
+            .update(cx, |panes, cx| panes.resize_panel(0, width, w, cx));
+    });
+    flow.draw();
+}
+
 pub(super) async fn run(flow: &mut Flow<'_>) {
     resize(flow, 800, 480).await;
     #[cfg(target_os = "macos")]
@@ -138,6 +191,8 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
         Tree::read(flow).node("Button", "Commit tools")["expanded"],
         false
     );
+    #[cfg(target_os = "macos")]
+    check_toolbar_heights(flow);
     flow.click_control(COMMIT_TOOLS);
     assert_eq!(
         Tree::read(flow).node("Button", "Hide tools")["expanded"],

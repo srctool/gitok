@@ -266,7 +266,7 @@ impl Render for LocalFiles {
                     .gap_2()
                     .flex_wrap()
                     .child(div().flex_1().child(self.message.clone()))
-                    .child(super::diff_theme::picker(self.owner.clone(), scheme))
+                    .child(super::diff_theme::picker(self.owner.clone(), scheme, cx))
                     .when(ready, |bar| {
                         bar.child(button("swap-files", controls::SWAP, true, cx).on_click(
                             cx.listener(|v, _, _, cx| {

@@ -8,7 +8,6 @@ use gpui_kit::{
     IntoElement, LayoutId, Pixels, WeakEntity, Window,
     component::{
         Theme, ThemeRegistry,
-        button::Button,
         highlighter::HighlightTheme,
         menu::{DropdownMenu, PopupMenuItem},
     },
@@ -32,9 +31,8 @@ impl Gitok {
     }
 }
 
-pub(super) fn picker(owner: WeakEntity<Gitok>, scheme: Scheme) -> impl IntoElement {
-    Button::new("diff-theme")
-        .compact()
+pub(super) fn picker(owner: WeakEntity<Gitok>, scheme: Scheme, cx: &App) -> impl IntoElement {
+    crate::components::menu_button("diff-theme", cx)
         .label(controls::DIFF_THEME)
         .dropdown_menu(move |mut menu, _, _| {
             for (value, name) in OPTIONS {

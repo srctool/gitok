@@ -128,6 +128,11 @@ pada SHA tag. Build memakai checkout commit tag dengan skrip signing
 terbaru dari main. Mode ini menolak rollback, rilis baru dan paket ad hoc.
 Tanpa input `repair_macos`, verifikasi main tetap tidak menerbitkan paket.
 
+Jika GitHub gagal menyediakan runner ARM64 sebelum langkah pertama,
+tambahkan `-f macos_runner=macos-15-intel` saat menjalankan ulang perintah
+di atas. Kedua jenis runner membangun dan memeriksa aplikasi universal
+untuk Apple Silicon dan Intel. Pilihan ini hanya berlaku pada proses manual.
+
 ## Prasyarat pengguna dan alat rilis
 
 Pengguna mengikuti [panduan instalasi](instalasi.md). Git CLI diperlukan

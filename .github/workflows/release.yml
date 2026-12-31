@@ -10,6 +10,11 @@ on:
         type: choice
         default: all
         options: [all, linux, windows, macos]
+      macos_runner:
+        description: Hosted macOS runner for manual builds (both produce a universal app)
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel]
       repair_macos:
         description: Publish missing signed macOS assets for an existing release tag (main only, select macos)
         type: string
@@ -134,7 +139,8 @@ jobs:
     if: >-
       needs.prepare.outputs.macos == 'true' ||
       (github.ref == 'refs/heads/main' && (inputs.platform == 'all' || inputs.platform == 'macos'))
-    runs-on: macos-15
+    # Keep the runner allowlist explicit even for API dispatches.
+    runs-on: ${{ inputs.macos_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -505,7 +505,8 @@ pub(super) const CHECK_REMOTE: usize = STASH_LINES + 1;
 pub(super) const HEALTH_CHECK: usize = CHECK_REMOTE + 1;
 pub(super) const HEALTH_REVIEW: usize = HEALTH_CHECK + 1;
 pub(super) const MORE_REPO: usize = HEALTH_REVIEW + 1;
-const CONTROL_COUNT: usize = MORE_REPO + 1;
+pub(super) const COMMIT_TOOLS: usize = MORE_REPO + 1;
+const CONTROL_COUNT: usize = COMMIT_TOOLS + 1;
 type Centers = [Option<(f32, f32)>; CONTROL_COUNT];
 
 thread_local! {

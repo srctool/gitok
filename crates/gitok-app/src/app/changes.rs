@@ -368,6 +368,7 @@ impl Gitok {
                         .flex_none()
                         .px_6()
                         .py_2()
+                        .when(self.navigation.tab().file.is_some(), |panel| panel.py_1())
                         .when(self.navigation.tab().all_changes.is_some(), |draft| {
                             draft.child(div().text_size(theme::SMALL).truncate().child(
                                 messages::commit_target(

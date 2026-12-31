@@ -239,10 +239,28 @@ impl Gitok {
         status: &RepoStatus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let compact = self
+            .navigation
+            .tab()
+            .file
+            .as_ref()
+            .is_some_and(|f| !f.commit_tools);
         let text = match Scope::of(status) {
+            Ok(_) if compact && self.settings.agent().is_none() => {
+                messages::compose_note(coverage(status), crate::i18n::preferences::NO_AI)
+            }
             Ok(_) => messages::compose_note(coverage(status), &self.writer()),
             Err(reason) => messages::disabled(reason),
         };
+        if compact {
+            // Cakupan dan penerima tetap terlihat sebelum Auto Commit dijalankan.
+            return div()
+                .pt_1()
+                .text_size(theme::SMALL)
+                .text_color(cx.theme().muted_foreground)
+                .child(text)
+                .into_any_element();
+        }
         let path = repo.to_owned();
         h_flex()
             .flex_wrap()

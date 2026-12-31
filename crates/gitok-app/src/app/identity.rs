@@ -1,5 +1,6 @@
 //! Acuan identitas lokal Gitok. Jangan menulis konfigurasi Git.
 use super::Gitok;
+use crate::i18n::navigation as text;
 use crate::i18n::operations as operations_text;
 use crate::i18n::profiles as profile_text;
 use crate::{
@@ -8,7 +9,8 @@ use crate::{
 };
 use gitok_core::RepoStatus;
 use gpui_kit::{
-    Context, IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _,
     component::{ActiveTheme as _, h_flex},
     div,
     prelude::FluentBuilder as _,
@@ -74,13 +76,27 @@ impl Gitok {
             operations_text::SAVE_IDENTITY_HINT
         };
         let assigned = profile.is_some();
+        let tools = self
+            .navigation
+            .tab()
+            .file
+            .as_ref()
+            .map(|file| file.commit_tools);
         h_flex()
             .gap_2()
             .py_1()
             .min_w_0()
             .text_size(theme::SMALL)
-            .child(
+            .when(tools.is_some(), |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .child(crate::i18n::Count::Staged.label(status.staged.len())),
+                )
+            })
+            .child(hint(
                 div()
+                    .id("commit-identity")
                     .flex_1()
                     .min_w_0()
                     .truncate()
@@ -89,27 +105,48 @@ impl Gitok {
                     } else {
                         cx.theme().muted_foreground
                     })
-                    .child(label),
-            )
-            .child(hint(
-                button("expected-identity", action, enabled, cx).when(enabled, |b| {
-                    b.on_click(cx.listener(move |app, _, window, cx| {
-                        if assigned {
-                            app.profiles(window, cx);
-                            return;
-                        }
-                        let Some(key) = scope.clone() else { return };
-                        if app.settings_scope().as_ref() != Some(&key) {
-                            return;
-                        }
-                        let next = if saved { None } else { current.clone() };
-                        if let Err(error) = app.settings.set_expected_identity(key, next) {
-                            app.notice = Some(error.into());
-                        }
-                        cx.notify();
-                    }))
-                }),
-                tip,
+                    .child(label.clone()),
+                label,
             ))
+            .when(tools != Some(false) || warning.is_some(), |row| {
+                row.child(hint(
+                    button("expected-identity", action, enabled, cx).when(enabled, |b| {
+                        b.on_click(cx.listener(move |app, _, window, cx| {
+                            if assigned {
+                                app.profiles(window, cx);
+                                return;
+                            }
+                            let Some(key) = scope.clone() else { return };
+                            if app.settings_scope().as_ref() != Some(&key) {
+                                return;
+                            }
+                            let next = if saved { None } else { current.clone() };
+                            if let Err(error) = app.settings.set_expected_identity(key, next) {
+                                app.notice = Some(error.into());
+                            }
+                            cx.notify();
+                        }))
+                    }),
+                    tip,
+                ))
+            })
+            .when_some(tools, |row, visible| {
+                let title = if visible {
+                    text::HIDE_COMMIT_TOOLS
+                } else {
+                    text::COMMIT_TOOLS
+                };
+                let toggle = button("commit-tools", title, true, cx)
+                    .aria_expanded(visible)
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        if let Some(file) = app.navigation.file_mut() {
+                            file.commit_tools = !file.commit_tools;
+                            cx.notify();
+                        }
+                    }));
+                #[cfg(not(feature = "production"))]
+                let toggle = super::flows::measure(toggle, super::flows::COMMIT_TOOLS);
+                row.child(toggle)
+            })
     }
 }

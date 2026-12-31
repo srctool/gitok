@@ -25,3 +25,35 @@ dan 21 px untuk Large. Abaikan bagian baris terakhir yang terpotong.
 | 1280x800 | default | dark | 20 | 27 | [Changes](dark-default-1280x800-changes.png) · [Diff](dark-default-1280x800-diff.png) |
 | 1280x800 | large | light | 19 | 22 | [Changes](light-large-1280x800-changes.png) · [Diff](light-large-1280x800-diff.png) |
 | 1280x800 | large | dark | 19 | 22 | [Changes](dark-large-1280x800-changes.png) · [Diff](dark-large-1280x800-diff.png) |
+
+## Hasil Changes setelah UX-22.02–04
+
+Uji ulang dengan pengaturan di atas pada 31 Desember 2026. Tabel menghitung
+baris utuh saat diff terbuka dan Commit tools tertutup. Kolom kiri setiap
+pasangan memakai acuan sebelum perubahan. Hasil kedua tema sama.
+
+| Jendela | Teks | File sebelum → sesudah | Kode sebelum → sesudah | Tinggi area kode sesudah | Contoh sesudah |
+| --- | --- | ---: | ---: | ---: | --- |
+| 800×480 | Default | 6 → 8 | 4 → 7 | 134 px | [Terang](compact/light-default-800x480-diff.png) · [Gelap](compact/dark-default-800x480-diff.png) |
+| 800×480 | Large | 5 → 7 | 1 → 4 | 102 px | [Terang](compact/light-large-800x480-diff.png) · [Gelap](compact/dark-large-800x480-diff.png) |
+| 1280×800 | Default | 20 → 20 | 27 → 28 | 515 px | |
+| 1280×800 | Large | 19 → 20 | 22 → 23 | 492 px | |
+
+Saat diff tertutup, kapasitas daftar file tetap sama dengan acuan.
+Tes membuka diff lewat Enter, mengisi draf, membuka dan menutup Commit tools,
+lalu memeriksa draf, pilihan file dan posisi tombol Commit. Di jendela
+sempit, tes juga menjalankan Refresh dari menu … dengan keyboard.
+
+## Sidebar
+
+```sh
+GITOK_VISUAL=sidebar cargo test --locked -p gitok-app --features visual-tests --test flows -- run
+```
+
+Gunakan hasil di `target/visual/macos/sidebar`. Skenario ini memakai jendela
+900×540, teks Large, nama repo dan branch panjang dengan karakter Jepang.
+Tombol ↑ dan ↓ memindahkan pilihan. Untuk setiap tema tes memeriksa lebar
+panel yang dirender dan lebar yang tersimpan dalam pengaturan sementara.
+
+- 158 px, tema gelap · [Sebelum](compact/before-sidebar-dark-158.png) dan [sesudah](compact/after-sidebar-dark-158.png).
+- 380 px, tema terang · [Sebelum](compact/before-sidebar-light-380.png) dan [sesudah](compact/after-sidebar-light-380.png). Tombol Publish dan pratinjau tetap di dalam jendela. Arahkan penunjuk ke tombol untuk membaca tujuan panjang.

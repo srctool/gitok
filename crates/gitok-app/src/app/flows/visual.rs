@@ -252,7 +252,24 @@ async fn changes(flow: &mut Flow<'_>) {
                     });
                     println!("recorded {file}, {visible} complete file rows");
                 }
+                flow.write(&repo, "Keep this draft");
+                for expanded in [true, false] {
+                    flow.click_control(super::COMMIT_TOOLS);
+                    let file_ok = flow.with(|app, _, _| {
+                        app.navigation.tab().file.as_ref().is_some_and(|file| {
+                            file.change.path == Path::new("a.txt") && file.commit_tools == expanded
+                        })
+                    });
+                    assert!(file_ok);
+                    assert_eq!(flow.message(&repo), "Keep this draft");
+                    let (x, y) = flow
+                        .control_center(super::COMMIT_BUTTON)
+                        .expect("Commit visible");
+                    assert!(x > 210. && x < width as f32 && y > 0. && y < height as f32);
+                }
+                flow.write(&repo, "");
                 flow.with(|app, _, cx| app.close_file(cx));
+                assert!(flow.control_center(super::COMMIT_TOOLS).is_none());
             }
         }
         if width == 800 {

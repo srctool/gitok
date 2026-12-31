@@ -152,6 +152,9 @@ impl Gitok {
                     .item(item(&owner, cx, text::REFRESH, |app, window, cx| {
                         app.reload(window, cx);
                     }))
+                    .item(item(&owner, cx, text::OPEN_FOLDER, |app, window, cx| {
+                        app.choose_folder(None, window, cx);
+                    }))
                     .separator()
                     .item(item(&owner, cx, programs::SHOW_FILES, |app, _, cx| {
                         if let Some(folder) = app.navigation.repo().cloned() {

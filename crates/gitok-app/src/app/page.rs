@@ -271,15 +271,16 @@ impl Gitok {
             .into_any_element(),
             RepoState::Failed(error) => blank(text::unreadable(error), cx).into_any_element(),
         };
+        let compact = self.compact_changes(repo, window, cx);
         page.children(self.render_repo_tabs(cx))
-            .child(self.render_heading(repo, window, cx))
+            .child(self.render_heading(repo, compact, cx))
             .when(repo.status().is_some(), |this| {
                 this.child(self.render_tabs(cx))
             })
             .children(self.render_closing(cx))
             .children(self.render_notices(cx))
             .child(div().flex_1().min_h_0().child(content))
-            .child(self.render_footer(repo, cx))
+            .child(self.render_footer(repo, compact, cx))
             .into_any_element()
     }
 
@@ -330,10 +331,23 @@ impl Gitok {
             )
     }
 
+    fn compact_changes(&self, repo: &RepoNode, window: &Window, cx: &Context<Self>) -> bool {
+        let changes = self.navigation.page() == Page::Changes && repo.status().is_some();
+        let sidebar = self
+            .panes
+            .read(cx)
+            .sizes()
+            .first()
+            .copied()
+            .unwrap_or_else(|| px(self.settings.width(crate::settings::Panel::Sidebar)));
+        let available = window.viewport_size().width - sidebar;
+        changes && available < cx.theme().font_size * 48.
+    }
+
     fn render_heading(
         &self,
         repo: &RepoNode,
-        window: &Window,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let mut notes = Vec::new();
@@ -349,15 +363,6 @@ impl Gitok {
             notes.push(text::compared_to_parent(&drift_label(repo.drift)));
         }
         let changes = self.navigation.page() == Page::Changes && repo.status().is_some();
-        let sidebar = self
-            .panes
-            .read(cx)
-            .sizes()
-            .first()
-            .copied()
-            .unwrap_or_else(|| px(self.settings.width(crate::settings::Panel::Sidebar)));
-        let available = window.viewport_size().width - sidebar;
-        let compact = changes && available < cx.theme().font_size * 48.;
         let name = repo.name();
         let summary = notes.join("  ·  ");
         let identity = h_flex()
@@ -498,7 +503,9 @@ impl Gitok {
                 "sync" => super::flows::measure(button, super::flows::SYNC),
                 _ => button,
             };
-            buttons.push(hint(button, tip));
+            buttons.push(
+                hint(button, tip).when(footer, |button| button.flex_shrink(1.).min_w(px(68.))),
+            );
             buttons.extend(preview);
         }
         if !footer && status.branch.missing_upstream.is_some() && status.branch.has_remote {
@@ -538,7 +545,11 @@ impl Gitok {
                 )),
             );
         }
-        h_flex().flex_none().gap(px(6.)).children(buttons)
+        h_flex()
+            .flex_none()
+            .when(footer, |group| group.flex_shrink(1.).min_w_0())
+            .gap(px(6.))
+            .children(buttons)
     }
 
     fn refresh_button(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -549,8 +560,13 @@ impl Gitok {
         .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx)))
     }
 
-    /// Ringkasan di kiri, tindakan di kanan. Tingginya sama di semua halaman.
-    fn render_footer(&self, repo: &RepoNode, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Sisakan ruang untuk progres dan Cancel saat operasi berjalan di panel sempit.
+    fn render_footer(
+        &self,
+        repo: &RepoNode,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let current = self.operations.shown(&repo.path);
         let progress = current.map(|(job, waiting)| {
             let progress = job.progress();
@@ -571,7 +587,11 @@ impl Gitok {
                 RepoState::Uninitialized => text::NOT_INITIALIZED.into(),
                 RepoState::Failed(_) => text::COULD_NOT_BE_READ.into(),
             };
-            div().truncate().child(summary).into_any_element()
+            hint(
+                div().id("footer-summary").truncate().child(summary.clone()),
+                summary,
+            )
+            .into_any_element()
         });
         // Yang sudah berjalan dan yang masih mengantre dibatalkan terpisah.
         let cancel = current.and_then(|(job, waiting)| match waiting {
@@ -584,12 +604,19 @@ impl Gitok {
             .h(px(46.))
             .px_6()
             .gap_2()
+            .when(compact, |bar| bar.px_3().gap_1())
+            .when(compact && cancel.is_some(), |bar| {
+                bar.h_auto().min_h(px(46.)).flex_wrap().py_1()
+            })
             .border_t_1()
             .border_color(cx.theme().border)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .when(compact, |summary| {
+                        summary.flex_initial().flex_grow(1.).min_w(px(64.))
+                    })
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
                     .child(text),
@@ -603,13 +630,21 @@ impl Gitok {
                     },
                 )))
             })
-            .child(
-                hint(
-                    button("open", text::OPEN_FOLDER, true, cx),
-                    shortcuts::with_key(text::CHOOSE_ANOTHER_PROJECT, &shortcuts::OpenFolder, cx),
+            .when(!compact, |bar| {
+                bar.child(
+                    hint(
+                        button("open", text::OPEN_FOLDER, true, cx),
+                        shortcuts::with_key(
+                            text::CHOOSE_ANOTHER_PROJECT,
+                            &shortcuts::OpenFolder,
+                            cx,
+                        ),
+                    )
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.choose_folder(None, window, cx)),
+                    ),
                 )
-                .on_click(cx.listener(|this, _, window, cx| this.choose_folder(None, window, cx))),
-            )
+            })
             .when(
                 self.navigation.page() != Page::Changes || repo.status().is_none(),
                 |bar| bar.child(self.refresh_button(cx)),

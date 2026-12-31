@@ -166,6 +166,8 @@ mod tests {
     }
 }
 
+mod credentials;
+pub use credentials::Credentials;
 mod plan;
 mod remote;
 pub use plan::Plan;

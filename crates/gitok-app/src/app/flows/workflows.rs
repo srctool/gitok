@@ -348,6 +348,9 @@ async fn deployment_profiles(flow: &mut Flow<'_>, repo: &Path) {
         flow.with_window(|_, cx| view.update(cx, |v, cx| v.review(true, cx)));
         flow.draw();
         let confirming = flow.with_window(|_, cx| view.read(cx).confirming);
+        let choices =
+            flow.with_window(|w, cx| view.update(cx, |v, cx| v.check_login_options(w, cx)));
+        flow.check("deployment login defaults to one use and switching to .netrc discards typed credentials",choices,choices);
         flow.with_window(|_, cx| view.update(cx, |v, cx| v.review(false, cx)));
         let cancelled =
             flow.with_window(|_, cx| !view.read(cx).confirming && view.read(cx).outcome.is_none());
@@ -359,6 +362,27 @@ async fn deployment_profiles(flow: &mut Flow<'_>, repo: &Path) {
             confirming && cancelled && idle,
             idle,
         );
+        let saved_login =
+            gitok_core::git_tools::deployment::Credentials::password("preview", "fixture").unwrap();
+        flow.with(|app, _, _| {
+            app.project
+                .deploy_logins
+                .remember(repo, &changed[0], saved_login.clone())
+        });
+        flow.draw();
+        flow.with_window(|_, cx| view.update(cx, |v, cx| v.forget_login(cx)));
+        let forgotten =
+            flow.with(|app, _, _| app.project.deploy_logins.get(repo, &changed[0]).is_none());
+        flow.check(
+            "forget login clears this profile without a transfer",
+            forgotten,
+            forgotten,
+        );
+        flow.with(|app, _, _| {
+            app.project
+                .deploy_logins
+                .remember(repo, &changed[0], saved_login)
+        });
         let blocked = flow.with_window(|w, cx| {
             tools.update(cx, |v, cx| v.toggle(false, cx));
             view.update(cx, |v, cx| v.review(true, cx));
@@ -372,8 +396,9 @@ async fn deployment_profiles(flow: &mut Flow<'_>, repo: &Path) {
             blocked,
         );
         let disabled = flow.with(|app, w, cx| {
-            let off =
-                app.settings.tool(repo, FTP).is_none() && app.preview_deployment(w, cx).is_none();
+            let off = app.settings.tool(repo, FTP).is_none()
+                && app.preview_deployment(w, cx).is_none()
+                && app.project.deploy_logins.get(repo, &changed[0]).is_none();
             app.settings
                 .save_destinations(repo, &changed, Vec::new())
                 .unwrap();

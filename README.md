@@ -346,9 +346,19 @@ and deletions. This offline preview trusts the supplied baseline. It never
 contacts the server.
 
 To send files, review the exact commit, server, folder and file lists. Choose
-**Review deployment**, then **Confirm deployment**. Only confirm for a
-trusted host with a matching entry in your home `.netrc` file. An existing
-remote folder is required. For SFTP, verify the host key independently and
+**Review deployment** and select how to sign in.
+
+- **Use once** is the default. Enter the hosting username and password for this deployment.
+- **Remember for this session** keeps the login in memory after a successful
+  transfer, only for this repository and profile. Choose **Forget login** to
+  clear it. Closing the project, changing the profile, disabling git-ftp or a
+  failed deployment also clears the remembered login.
+- **Use .netrc** reads the matching entry in your existing home `.netrc` file.
+  Gitok never writes to that file.
+
+Choose **Confirm deployment** for each transfer, even with a remembered
+login. Only confirm for a trusted host. An existing remote folder is
+required. For SFTP, verify the host key independently and
 add it to `~/.ssh/known_hosts` first. FTPS uses implicit TLS. Plain FTP exposes
 credentials and content to the network.
 
@@ -524,7 +534,7 @@ Reopen **Group staged…** to review the remaining changes.
 
 ## History
 
-![The History tab showing commits in the app repository](docs/images/history.png)
+![History graph showing the feature/folders branch merging into main and two version tags](docs/images/history.png)
 
 The **History** graph shows how commits, branches, and tags relate to one
 another. Hollow circles mark merge commits. Choose **All branches** to
@@ -1228,7 +1238,7 @@ subgroups. For example, `git@code.example.org:team/tools/app.git` and
 
 ## Settings
 
-![Settings panel with General, Git, Appearance, and Open repositories in sections](docs/images/settings.png)
+![Settings panel with General, Git, Git Tools, and Appearance sections](docs/images/settings.png)
 
 In **Settings**, configure automatic fetching, Git, pull behavior, appearance,
 and the terminal or editor Gitok opens. For commit drafts and AI agents,

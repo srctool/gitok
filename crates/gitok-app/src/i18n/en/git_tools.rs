@@ -133,7 +133,7 @@ pub fn deletions(count: usize) -> String {
 pub const REVIEW_SEND: &str = "Review deployment";
 pub const SEND_FILES: &str = "Confirm deployment";
 pub const CANCEL_SEND: &str = "Cancel";
-pub const CONFIRM_SEND: &str = "Use the matching credentials from your home .netrc file. Gitok will check the server revision, apply the reviewed changes and update .git-ftp.log. This can overwrite remote files.";
+pub const CONFIRM_SEND: &str = "Gitok will check the server revision, apply the reviewed changes and update .git-ftp.log. This can overwrite remote files.";
 pub const FIRST_WARNING: &str = "First upload can overwrite existing files, including when the server hides an unreadable log. Check the remote folder first.";
 pub const SEND_BUSY: &str = "Checking the server and deploying. Closing the dialog cancels the operation and may leave partial changes.";
 pub const MISSING_NETRC: &str = "A .netrc file in your home folder is required.";
@@ -143,3 +143,14 @@ pub const UNKNOWN_DEPLOYMENT: &str = "Deployment unconfirmed. Files may have cha
 pub fn last_deployment(status: &str, id: &str, time: &str) -> String {
     format!("{status} · {id} · {time}")
 }
+
+pub const LOGIN_ONCE: &str = "Use once";
+pub const LOGIN_SESSION: &str = "Remember for this session";
+pub const LOGIN_NETRC: &str = "Use .netrc";
+pub const NETRC_HINT: &str = "Use the matching login from your home .netrc file.";
+pub const LOGIN_USERNAME: &str = "Hosting username";
+pub const LOGIN_PASSWORD: &str = "Hosting password";
+pub const SESSION_HINT: &str = "After a successful deployment, keep this login in memory for this profile until the project closes.";
+pub const SESSION_LOGIN: &str = "Using the login remembered for this profile.";
+pub const FORGET_LOGIN: &str = "Forget login";
+pub const ONCE_HINT: &str = "Use this login for this deployment only.";

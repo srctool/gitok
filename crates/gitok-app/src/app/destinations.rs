@@ -161,6 +161,7 @@ impl Editor {
                 }
                 app.settings
                     .save_destinations(&self.repo, &self.profiles, next.clone())?;
+                app.project.deploy_logins.retain_profiles(&self.repo, &next);
                 cx.notify();
                 Ok(())
             })

@@ -136,6 +136,9 @@ impl Tools {
         };
         self.problem = owner.update(cx, |app, cx| {
             let result = app.settings.set_tool(&self.repo, self.tool.name(), path);
+            if result.is_ok() && self.tool == Tool::Ftp {
+                app.project.deploy_logins.clear_repo(&self.repo);
+            }
             cx.notify();
             result.err()
         });

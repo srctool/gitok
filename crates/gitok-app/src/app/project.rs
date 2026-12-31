@@ -20,6 +20,7 @@ use crate::projects::SavedWorkspace;
 pub(super) struct Project {
     /// Pembukaan ulang proyek di path sama tetap merupakan sesi baru.
     pub(super) session: Arc<()>,
+    pub(super) deploy_logins: super::deployment::Logins,
     /// Bisa berupa subfolder dari repo.
     folder: Option<PathBuf>,
     pub(super) saved: Option<SavedWorkspace>,
@@ -235,6 +236,7 @@ impl Gitok {
             return;
         }
         self.remember_selection();
+        self.project.deploy_logins.clear_repo(path);
         self.project.roots.retain(|root| root != path);
         self.chooser
             .projects

@@ -7,9 +7,9 @@ Satu versi dapat dipakai di beberapa target.
 
 | Target rilis | Pasangan nama dan versi |
 | --- | ---: |
-| macOS Apple silicon | 323 |
-| macOS Intel | 325 |
-| Windows x64 | 301 |
+| macOS Apple silicon | 324 |
+| macOS Intel | 326 |
+| Windows x64 | 302 |
 | Linux x86-64 | 428 |
 
 ## Memperbarui inventaris

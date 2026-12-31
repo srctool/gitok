@@ -1,4 +1,5 @@
 //! Deployment is separate from Git operations. One confirmation consumes one preview.
+mod login;
 use super::Gitok;
 use crate::settings::DeploymentState;
 use crate::{
@@ -22,6 +23,8 @@ use gpui_kit::{
     },
     px,
 };
+use login::Login;
+pub(super) use login::Logins;
 use std::{path::PathBuf, sync::Arc};
 
 pub(super) struct Preview {
@@ -37,6 +40,7 @@ pub(super) struct Preview {
     pub(super) result: Option<Result<Plan, String>>,
     task: Option<Task<()>>,
     pub(super) confirming: bool,
+    login: Login,
     sending: bool,
     pub(super) outcome: Option<String>,
     cancel: Cancel,
@@ -86,6 +90,7 @@ impl Gitok {
                 result: None,
                 task: None,
                 confirming: false,
+                login: Login::default(),
                 sending: false,
                 outcome: None,
                 cancel: Cancel::default(),
@@ -153,6 +158,7 @@ impl Preview {
     }
 
     pub(super) fn review(&mut self, yes: bool, cx: &mut Context<Self>) {
+        self.login = Login::default();
         self.confirming = yes
             && !self.sending
             && self.outcome.is_none()
@@ -165,18 +171,19 @@ impl Preview {
         if !self.confirming || self.sending || self.outcome.is_some() || !self.valid(cx) {
             return;
         }
-        self.confirming = false;
         let Some(Ok(plan)) = &self.result else {
             return;
         };
-        let Some(netrc) = std::env::home_dir()
-            .map(|home| home.join(".netrc"))
-            .filter(|p| p.is_file())
-        else {
-            self.outcome = Some(text::MISSING_NETRC.into());
-            cx.notify();
-            return;
+        let (credentials, remember) = match self.login_for_send(cx) {
+            Ok(login) => login,
+            Err(message) => {
+                self.login.error = Some(message);
+                cx.notify();
+                return;
+            }
         };
+        self.confirming = false;
+        self.login = Login::default();
         let dest = self.profiles[self.selected].clone();
         if plan.destination != dest || plan.previous.as_ref() == Some(&plan.revision) {
             return;
@@ -212,11 +219,17 @@ impl Preview {
         let owner = self.owner.clone();
         let stop = self.cancel.clone();
         self.sending = true;
+        let session = self.session.clone();
+        let keep = remember.then(|| credentials.clone());
+        let cancel = stop.clone();
         cx.spawn(async move |view, cx| {
+            let self_tool = tool.clone();
             let target = dest.clone();
             let path = repo.clone();
             let sent = cx
-                .background_spawn(async move { plan.deploy(&path, &tool, &target, &netrc, &stop) })
+                .background_spawn(
+                    async move { plan.deploy(&path, &tool, &target, &credentials, &stop) },
+                )
                 .await;
             let (state, mut message) = match sent {
                 Ok(()) => (DeploymentState::Completed, text::SENT.to_owned()),
@@ -231,6 +244,22 @@ impl Preview {
             };
             let _ = owner.update(cx, |app, cx| {
                 app.deploying = false;
+                if Arc::ptr_eq(&app.project.session, &session) {
+                    if state != DeploymentState::Completed || cancel.is_requested() {
+                        app.project.deploy_logins.forget(&repo, &dest);
+                    } else if let Some(credentials) = keep
+                        && app.settings.tool(&repo, FTP) == Some(self_tool.as_path())
+                        && app.settings.destinations(&repo).contains(&dest)
+                        && app
+                            .project
+                            .workspace()
+                            .is_some_and(|ws| ws.find(&repo).is_some())
+                    {
+                        app.project
+                            .deploy_logins
+                            .remember(&repo, &dest, credentials);
+                    }
+                }
                 if let Err(error) = app
                     .settings
                     .record_deployment(&repo, &dest, &revision, state)
@@ -267,7 +296,7 @@ impl Render for Preview {
         if !self.valid(cx) {
             return body.child(text::DEPLOY_STALE);
         }
-        let dest = &self.profiles[self.selected];
+        let dest = self.profiles[self.selected].clone();
         if self.result.is_none() && self.task.is_none() {
             let mut row = h_flex().gap_2().flex_wrap();
             for (index, p) in self.profiles.iter().enumerate() {
@@ -301,8 +330,11 @@ impl Render for Preview {
             return body.child(text::LOADING_PREVIEW);
         }
         if self.result.is_none() {
+            if self.remembered(cx).is_some() {
+                body = body.child(self.render_login(w, cx));
+            }
             if let Ok(Some(record)) = self.owner.read_with(cx, |app, _| {
-                app.settings.deployment_result(&self.repo, dest).cloned()
+                app.settings.deployment_result(&self.repo, &dest).cloned()
             }) {
                 let status = match record.state {
                     DeploymentState::Completed => text::SENT,
@@ -345,7 +377,7 @@ impl Render for Preview {
                         if dest.transport() == Transport::PlainFtp {
                             body = body.child(text::FTP_WARNING);
                         }
-                        return body.child(
+                        return body.child(self.render_login(w, cx)).child(
                             h_flex()
                                 .gap_2()
                                 .child(

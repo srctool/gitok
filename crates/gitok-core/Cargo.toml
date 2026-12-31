@@ -14,6 +14,7 @@ jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+zeroize.workspace = true
 notify.workspace = true
 tempfile.workspace = true
 

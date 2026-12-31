@@ -153,7 +153,7 @@ fn serve(listener: &TcpListener, step: Step<'_>, login: bool) {
 fn with_server<T>(
     body: Option<&str>,
     login: bool,
-    read: impl FnOnce(&Path, &Destination, &Path) -> T,
+    read: impl FnOnce(&Path, &Destination, &Credentials) -> T,
 ) -> T {
     let temp = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -169,7 +169,7 @@ fn with_server<T>(
     fs::write(&netrc, "machine 127.0.0.1 login preview password fixture\n").unwrap();
     thread::scope(|scope| {
         scope.spawn(|| serve(&listener, Step::Read(body), login));
-        read(temp.path(), &dest, &netrc)
+        read(temp.path(), &dest, &Credentials::netrc(netrc))
     })
 }
 
@@ -195,7 +195,13 @@ fn changed_profile_or_server_requires_a_new_preview() {
     let missing = Path::new("missing");
     let stop = Cancel::default();
     let stale = plan
-        .verify_server(missing, missing, &changed, missing, &stop)
+        .verify_server(
+            missing,
+            missing,
+            &changed,
+            &Credentials::netrc(missing.to_owned()),
+            &stop,
+        )
         .unwrap_err();
     assert!(stale.to_string().contains(STALE));
     if environment::find_program("curl").is_none() {
@@ -315,7 +321,12 @@ fn sends_pinned_files_and_stops_on_delete_failure_before_updating_the_log() {
                     serve(&listener, Step::Read(Some(&id)), true);
                 }
             });
-            plan.deploy(&repo, &program.path, &dest, &netrc, &stop)
+            let auth = if allow {
+                Credentials::password("preview", "fixture").unwrap()
+            } else {
+                Credentials::netrc(netrc.clone())
+            };
+            plan.deploy(&repo, &program.path, &dest, &auth, &stop)
         });
         if allow {
             result.unwrap();

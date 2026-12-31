@@ -475,7 +475,7 @@ zed-xim-parser,0.3.0,MIT,,0,0,0,1
 zeno,0.3.3,Apache-2.0 OR MIT,LICENSE-APACHE;LICENSE-MIT,0,0,0,1
 zerocopy,0.8.66,BSD-2-Clause OR Apache-2.0 OR MIT,LICENSE-APACHE;LICENSE-BSD;LICENSE-MIT,1,1,1,1
 zerofrom,0.1.8,Unicode-3.0,LICENSE,1,1,1,1
-zeroize,1.9.2,Apache-2.0 OR MIT,LICENSE-APACHE;LICENSE-MIT,0,0,0,1
+zeroize,1.9.2,Apache-2.0 OR MIT,LICENSE-APACHE;LICENSE-MIT,1,1,1,1
 zerotrie,0.2.5,Unicode-3.0,LICENSE,1,1,1,1
 zerovec,0.11.9,Unicode-3.0,LICENSE,1,1,1,1
 zgvariant,2.0.0,MIT,LICENSE,0,0,0,1

@@ -1,12 +1,12 @@
 //! A marker read must not create directories or fall back to a first upload
 //! on login failures, unsupported protocols, malformed data or timeouts.
-use super::{Destination, Plan, Transport, plan::hash};
+use super::{Credentials, Destination, Plan, Transport, plan::hash};
 use crate::{
     Cancel, GitError, environment,
     git_tools::{FTP, available, preview, temporary_directory},
     process,
 };
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{path::Path, time::Duration};
 
 const READ_ERROR: &str = "Could not read .git-ftp.log. Check access, network and protocol support.";
 const STALE: &str = "The destination or server revision changed. Preview the deployment again.";
@@ -40,7 +40,7 @@ fn command(
     curl: &Path,
     home: &Path,
     destination: &Destination,
-    netrc: &Path,
+    credentials: &Credentials,
 ) -> Result<std::process::Command, GitError> {
     if destination.transport() == Transport::Sftp {
         let fail = || error("SFTP requires a trusted server in ~/.ssh/known_hosts.");
@@ -60,16 +60,15 @@ fn command(
         "--ftp-skip-pasv-ip",
         "--connect-timeout",
         "8",
-        "--netrc-file",
-    ])
-    .arg(netrc);
+    ]);
+    credentials.configure(&mut cmd)?;
     Ok(cmd)
 }
 
 fn marker(
     repo: &Path,
     destination: &Destination,
-    netrc: &Path,
+    credentials: &Credentials,
     cancel: &Cancel,
 ) -> Result<Option<String>, GitError> {
     let endpoint = destination.endpoint()?;
@@ -79,11 +78,10 @@ fn marker(
     let curl = available("curl", repo)
         .ok_or_else(|| error("Install curl with support for this protocol."))?;
     let temp = temporary_directory().map_err(|_| error(READ_ERROR))?;
-    let mut cmd = command(&curl, temp.path(), destination, netrc)?;
+    let mut cmd = command(&curl, temp.path(), destination, credentials)?;
     cmd.args(["--max-time", "20", "--max-filesize", "128"])
         .arg("--url")
-        .arg(format!("{endpoint}.git-ftp.log"))
-        .stdin(Stdio::null());
+        .arg(format!("{endpoint}.git-ftp.log"));
     environment::detach(&mut cmd);
     environment::own_group(&mut cmd);
     let result = process::run(cmd, &[], Some(cancel), Some(Duration::from_secs(25)))
@@ -99,32 +97,29 @@ fn marker(
 
 impl Plan {
     /// Match the active profile before connecting. The caller must have
-    /// explicit approval to use this host's netrc credentials for this check.
+    /// explicit approval to use this host's credentials for this check.
     pub fn verify_server(
         &self,
         repo: &Path,
         tool: &Path,
         active: &Destination,
-        netrc: &Path,
+        credentials: &Credentials,
         cancel: &Cancel,
     ) -> Result<(), GitError> {
         if active != &self.destination || available(FTP, repo).as_deref() != Some(tool) {
             return Err(error(STALE));
         }
-        self.verify_marker(repo, active, netrc, cancel)
+        self.verify_marker(repo, active, credentials, cancel)
     }
 
     fn verify_marker(
         &self,
         repo: &Path,
         active: &Destination,
-        netrc: &Path,
+        credentials: &Credentials,
         cancel: &Cancel,
     ) -> Result<(), GitError> {
-        if !netrc.is_absolute() || !netrc.is_file() {
-            return Err(error("Choose an existing netrc file."));
-        }
-        if marker(repo, active, netrc, cancel)? != self.previous {
+        if marker(repo, active, credentials, cancel)? != self.previous {
             return Err(error(STALE));
         }
         Ok(())
@@ -164,7 +159,7 @@ fn encoded_path(path: &str) -> String {
 struct Transfer<'a> {
     curl: &'a Path,
     home: &'a Path,
-    netrc: &'a Path,
+    credentials: &'a Credentials,
     dest: &'a Destination,
     cancel: &'a Cancel,
 }
@@ -179,9 +174,9 @@ impl Transfer<'_> {
             .dest
             .endpoint()
             .map_err(|_| TransferError::PossiblyPartial)?;
-        let mut cmd = command(self.curl, self.home, self.dest, self.netrc)
+        let mut cmd = command(self.curl, self.home, self.dest, self.credentials)
             .map_err(|_| TransferError::PossiblyPartial)?;
-        cmd.args(["--max-time", "120"]).stdin(Stdio::null());
+        cmd.args(["--max-time", "120"]);
         if let Some(file) = source {
             cmd.args(["--ftp-create-dirs", "--upload-file"])
                 .arg(file)
@@ -218,7 +213,7 @@ impl Plan {
         repo: &Path,
         tool: &Path,
         active: &Destination,
-        netrc: &Path,
+        credentials: &Credentials,
         cancel: &Cancel,
     ) -> Result<(), TransferError> {
         if active != &self.destination
@@ -254,11 +249,11 @@ impl Plan {
         }
         let log = temp.path().join("revision");
         std::fs::write(&log, format!("{}\n", self.revision)).map_err(|_| error(READ_ERROR))?;
-        self.verify_server(repo, tool, active, netrc, cancel)?;
+        self.verify_server(repo, tool, active, credentials, cancel)?;
         let transfer = Transfer {
             curl: &curl,
             home: temp.path(),
-            netrc,
+            credentials,
             dest: active,
             cancel,
         };
@@ -269,7 +264,7 @@ impl Plan {
             transfer.send(path, None)?;
         }
         transfer.send(".git-ftp.log", Some(&log))?;
-        match marker(repo, active, netrc, cancel) {
+        match marker(repo, active, credentials, cancel) {
             Ok(Some(id)) if id == self.revision => Ok(()),
             _ => Err(TransferError::PossiblyPartial),
         }

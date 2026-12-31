@@ -41,6 +41,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Sudah dipakai rust-embed untuk aset UI.
 sha2 = "0.11"
+zeroize = "1.9"
 # Mesin diff yang juga dipakai gpui-component.
 similar = "2.7"
 tempfile = "3"

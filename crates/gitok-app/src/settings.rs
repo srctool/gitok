@@ -199,6 +199,8 @@ impl MessageStyle {
 struct Content {
     profiles: Profiles,
     git_tools: BTreeMap<PathBuf, BTreeMap<String, PathBuf>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    deployment_profiles: BTreeMap<PathBuf, Vec<gitok_core::git_tools::deployment::Destination>>,
     branch_sets: BTreeMap<String, BTreeMap<String, BranchSet>>,
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
@@ -827,6 +829,46 @@ mod tests {
 
     fn load(folder: &Path) -> (Settings, Option<String>) {
         Settings::load(Some(folder.to_owned()))
+    }
+
+    #[test]
+    fn deployment_profiles_stay_local_and_do_not_activate_the_tool() {
+        use gitok_core::git_tools::deployment::{Destination, Transport};
+        let folder = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        let child = root.join("submodule");
+        let profiles = vec![
+            Destination::new(
+                "Staging",
+                Transport::Sftp,
+                "test.example.org",
+                None,
+                "/preview",
+            )
+            .unwrap(),
+            Destination::new(
+                "Production",
+                Transport::Ftps,
+                "live.example.org",
+                None,
+                "/site",
+            )
+            .unwrap(),
+        ];
+        let mut prefs = load(folder.path()).0;
+        let mut next = prefs.content.clone();
+        next.deployment_profiles
+            .insert(root.into(), profiles.clone());
+        prefs.save(next).unwrap();
+        let reopened = load(folder.path()).0;
+        assert_eq!(
+            reopened.content.deployment_profiles.get(root),
+            Some(&profiles)
+        );
+        assert!(!reopened.content.deployment_profiles.contains_key(&child));
+        assert_eq!(reopened.tool(root, "git-ftp"), None);
+        assert_eq!(fs::read_dir(root).unwrap().count(), 0);
     }
 
     #[test]

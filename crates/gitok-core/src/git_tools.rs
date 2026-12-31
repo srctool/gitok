@@ -129,6 +129,7 @@ pub(crate) mod preview;
 pub mod structural;
 pub use preview::temporary_directory;
 pub mod absorb;
+pub mod deployment;
 pub const ABSORB: &str = "git-absorb";
 pub mod secrets;
 pub const BETTERLEAKS: &str = "betterleaks";

@@ -27,7 +27,7 @@ fn check(cancel: &Cancel) -> Result<(), GitError> {
     Ok(())
 }
 
-fn hash(value: &str) -> bool {
+pub(super) fn hash(value: &str) -> bool {
     value.len() == 40
         && value
             .bytes()

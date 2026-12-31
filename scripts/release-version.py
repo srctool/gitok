@@ -14,14 +14,23 @@ def validate(tag):
     return tag[1:]
 
 
-def updated(tag, text, packages):
-    version = validate(tag)
+def workspace(text):
     pattern = r'(?m)(^\[workspace\.package\]\r?\nversion = ")([^"]+)(")'
     match = re.search(pattern, text)
     if not match:
         raise SystemExit("Missing workspace version")
+    return match
+
+
+def number(version):
+    return tuple(map(int, version.split(".")))
+
+
+def updated(tag, text, packages):
+    version = validate(tag)
+    match = workspace(text)
     old = match[2]
-    if tuple(map(int, version.split("."))) < tuple(map(int, old.split("."))):
+    if number(version) < number(old):
         raise SystemExit("Refusing to downgrade the workspace")
     for name in ("gitok-app", "gitok-core"):
         entry = rf'(?m)(^name = "{name}"\r?\nversion = "){re.escape(old)}(")'
@@ -56,6 +65,33 @@ def api(path):
     return json.loads(output("gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}"))
 
 
+def passed_ci(sha):
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise SystemExit("Expected a full commit SHA")
+    runs = api(f"actions/workflows/ci.yml/runs?branch=main&head_sha={sha}&status=success&per_page=100")
+    return next((run for run in runs["workflow_runs"]
+                 if run["head_sha"] == sha and run["head_branch"] == "main"
+                 and run["event"] in ("push", "workflow_dispatch")
+                 and run["conclusion"] == "success"), None)
+
+
+def published(tag, sha):
+    version = validate(tag)
+    if api(f"commits/{tag}")["sha"] != sha:
+        raise SystemExit(f"Refusing to sync a moved tag: {tag}")
+    release = api(f"releases/tags/{tag}")
+    if (release["tag_name"] != tag or release["draft"] or release["prerelease"]
+            or not any(asset["state"] == "uploaded" and asset["size"] > 0
+                       and asset["name"].startswith(f"Gitok-{version}-")
+                       for asset in release["assets"])):
+        raise SystemExit(f"No published packages for {tag}")
+    old = workspace(Path("Cargo.toml").read_text())[2]
+    if number(version) < number(old):
+        print(f"Skipping {tag}. The workspace already uses {old}.")
+        return
+    apply(tag)
+
+
 def check(tag):
     validate(tag)
     sha = output("git", "rev-parse", "--verify", "HEAD").strip()
@@ -69,12 +105,9 @@ def check(tag):
         errors.append(f"{tag} already exists on GitHub. Keep the original tag.")
     if output("git", "tag", "--list", tag).strip():
         errors.append(f"{tag} already exists locally. Inspect the tag before pushing.")
-    runs = api(f"actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={sha}&status=success&per_page=1")
-    passed = next((run for run in runs["workflow_runs"]
-                   if run["head_sha"] == sha and run["head_branch"] == "main"
-                   and run["event"] == "push" and run["conclusion"] == "success"), None)
+    passed = passed_ci(sha)
     if not passed:
-        errors.append(f"No successful main push CI for {sha}. Check Actions before tagging.")
+        errors.append(f"No successful main CI for {sha}. Check Actions before tagging.")
     else:
         print("Passed CI:", passed["html_url"])
     result = api("actions/secrets?per_page=100")
@@ -89,8 +122,6 @@ def check(tag):
                   ", ".join(sorted(missing)))
         else:
             print("All five macOS signing secret names exist. Values were not tested.")
-    if not api("actions/permissions/workflow")["can_approve_pull_request_reviews"]:
-        print("Warning: check the Release summary for a manual version PR link if Actions cannot open it.")
     if output("git", "rev-parse", "--verify", "HEAD").strip() != sha:
         errors.append("HEAD changed during verification. Run the check again.")
     if errors:
@@ -101,6 +132,11 @@ def check(tag):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--check":
         check(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--check-ci":
+        if not passed_ci(sys.argv[2]):
+            raise SystemExit(f"Wait for CI on main to pass for {sys.argv[2]} and rerun this workflow.")
+    elif len(sys.argv) == 4 and sys.argv[1] == "--published":
+        published(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 2:
         apply(sys.argv[1])
     else:

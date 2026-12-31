@@ -205,6 +205,54 @@ impl CommitPlan {
         Ok(trees)
     }
 
+    pub(crate) fn staged_tree(&self) -> &str {
+        &self.snapshot.tree
+    }
+
+    pub(crate) fn commit_one(
+        &self,
+        repo: &Path,
+        head: Option<&str>,
+        tree: &str,
+        message: &str,
+        cancel: &Cancel,
+    ) -> Result<String, GitError> {
+        let index = Index::copy(repo)?;
+        index.run(repo, &["read-tree", tree], vec![])?;
+        self.check(repo, head)?;
+        if cancel.is_requested() {
+            return Err(failed("Stopped before the next commit."));
+        }
+        index.run(
+            repo,
+            &["commit", "--quiet", "--file=-"],
+            message.as_bytes().to_vec(),
+        )?;
+        let current = git::read(
+            repo,
+            [
+                "log",
+                "-1",
+                "--no-show-signature",
+                "--no-notes",
+                "--format=%H %T %P",
+                "HEAD",
+                "--",
+            ],
+        )?;
+        let current = String::from_utf8_lossy(&current);
+        let mut parts = current.split_whitespace();
+        let oid = parts
+            .next()
+            .ok_or_else(|| failed("Cannot verify the new commit."))?;
+        if parts.next() != Some(tree) || parts.next() != head || parts.next().is_some() {
+            return Err(failed(&format!(
+                "Unexpected commit {oid}. Check History and staging before continuing."
+            )));
+        }
+        Ok(oid.to_owned())
+    }
+
     pub fn commit(
         &self,
         repo: &Path,
@@ -216,45 +264,10 @@ impl CommitPlan {
             let mut head = self.branch.oid.clone();
             self.check(repo, head.as_deref())?;
             let trees = self.prepare(repo, groups, cancel)?;
-            let index = Index::copy(repo)?;
             for (group, tree) in groups.iter().zip(trees) {
-                index.run(repo, &["read-tree", &tree], vec![])?;
-                self.check(repo, head.as_deref())?;
-                if cancel.is_requested() {
-                    return Err(failed("Stopped before the next commit."));
-                }
-                index.run(
-                    repo,
-                    &["commit", "--quiet", "--file=-"],
-                    group.message.as_bytes().to_vec(),
-                )?;
-                let current = git::read(
-                    repo,
-                    [
-                        "log",
-                        "-1",
-                        "--no-show-signature",
-                        "--no-notes",
-                        "--format=%H %T %P",
-                        "HEAD",
-                        "--",
-                    ],
-                )?;
-                let current = String::from_utf8_lossy(&current);
-                let mut parts = current.split_whitespace();
-                let oid = parts
-                    .next()
-                    .ok_or_else(|| failed("Cannot verify the new commit."))?;
-                if parts.next() != Some(tree.as_str())
-                    || parts.next() != head.as_deref()
-                    || parts.next().is_some()
-                {
-                    return Err(failed(&format!(
-                        "Unexpected commit {oid}. Check History and staging before continuing."
-                    )));
-                }
-                completed.push(oid.to_owned());
-                head = Some(oid.to_owned());
+                let oid = self.commit_one(repo, head.as_deref(), &tree, &group.message, cancel)?;
+                completed.push(oid.clone());
+                head = Some(oid);
             }
             Ok(())
         };

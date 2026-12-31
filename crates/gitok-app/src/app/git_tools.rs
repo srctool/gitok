@@ -170,6 +170,7 @@ impl Render for Tools {
                     Tool::Difftastic,
                     Tool::Mergiraf,
                     Tool::Betterleaks,
+                    Tool::Absorb,
                 ] {
                     tabs = tabs.child(
                         choice_with_id(tool.name(), tool.name(), tool == self.tool, cx)
@@ -186,6 +187,7 @@ impl Render for Tools {
                 Tool::Difftastic => text::DIFFTASTIC,
                 Tool::Mergiraf => text::MERGIRAF,
                 Tool::Betterleaks => text::BETTERLEAKS,
+                Tool::Absorb => text::ABSORB,
             })
             .child(match enabled {
                 Some(path) => format!("{} · {}", text::ENABLED, path.display()),

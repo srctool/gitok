@@ -9,6 +9,7 @@ pub(crate) const CLAUDE_IS_WRITING_THE_MESSAGE: &str = "Claude is writing the me
 pub(crate) const OPENCODE_IS_WRITING_THE_MESSAGE: &str = "OpenCode is writing the message";
 pub(crate) const HERMES_IS_WRITING_THE_MESSAGE: &str = "Hermes is writing the message";
 pub(crate) const UPDATING_HISTORY: &str = "Updating history";
+pub(crate) const CREATING_FIXUPS: &str = "Creating fixup commits";
 pub(crate) const COMMITTING_GROUPS: &str = "Committing groups";
 pub(crate) const COMMITTING: &str = "Committing";
 pub(crate) const AMENDING_THE_LAST_COMMIT: &str = "Amending the last commit";

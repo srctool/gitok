@@ -12,6 +12,7 @@ pub(crate) fn label(name: &str) -> &str {
         key::STAGE => "stage",
         key::UNSTAGE => "unstage",
         key::DISCARD => "discard",
+        key::FIXUPS => "create fixup commits",
         key::GROUPED => "commit groups",
         key::COMMIT => "commit",
         key::AMEND => "amend the last commit",

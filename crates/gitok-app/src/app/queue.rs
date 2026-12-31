@@ -41,6 +41,7 @@ pub(super) enum Action {
         /// Operasi yang belum selesai saat pengguna menekan tombolnya.
         during: Option<Ongoing>,
     },
+    Fixups(Arc<gitok_core::git_tools::absorb::Plan>),
     Grouped(Arc<gitok_core::CommitPlan>, Vec<gitok_core::CommitGroup>),
     Amend(Arc<Revision>, String),
     UndoCommit(Arc<Revision>),
@@ -340,7 +341,7 @@ impl Action {
             | Self::UnstageHunk(..)
             | Self::DiscardHunk(..) => Kind::Edit,
             Self::Compose { .. } => Kind::Compose,
-            Self::Grouped(..) | Self::Commit { .. } => Kind::Commit,
+            Self::Fixups(_) | Self::Grouped(..) | Self::Commit { .. } => Kind::Commit,
             Self::RebaseLayer(_) | Self::Replay(..) => Kind::Replay,
             Self::Amend(..) | Self::UndoCommit(_) => Kind::Rewrite,
             Self::WorkspaceBranch(..)
@@ -398,7 +399,7 @@ impl Action {
         let kind = self.kind();
         matches!(
             self,
-            Self::PullWorktree(_) | Self::Clone(_) | Self::Grouped(..)
+            Self::PullWorktree(_) | Self::Clone(_) | Self::Grouped(..) | Self::Fixups(_)
         ) || kind.uses_remote()
             || kind == Kind::Compose
             || gitok_core::CAN_CANCEL_COMMIT && kind == Kind::Commit
@@ -421,6 +422,9 @@ impl Action {
             Self::RebaseLayer(plan) => plan.rebase_next(repo),
             Self::Replay(plan, order, actions) => plan.run_actions(repo, order, actions),
             Self::UndoCommit(revision) => revision.undo(repo),
+            Self::Fixups(plan) => {
+                return Ok(Outcome::Committed(plan.commit(repo, cancel)?.pop()));
+            }
             Self::Grouped(plan, groups) => {
                 let hashes = plan.commit(repo, groups, cancel)?;
                 return Ok(Outcome::Committed(Some(
@@ -536,6 +540,7 @@ impl Action {
             },
             Self::RebaseLayer(_) | Self::Replay(..) => text::UPDATING_HISTORY,
             Self::Grouped(..) => text::COMMITTING_GROUPS,
+            Self::Fixups(_) => text::CREATING_FIXUPS,
             Self::Commit { .. } => text::COMMITTING,
             Self::Amend(..) => text::AMENDING_THE_LAST_COMMIT,
             Self::UndoCommit(_) => text::UNDOING_THE_LAST_COMMIT,
@@ -599,6 +604,7 @@ impl Action {
             Self::RebaseLayer(_) => gitok_core::Operation::Rebase.label(),
             Self::Replay(plan, ..) => plan.operation().label(),
             Self::Grouped(..) => key::GROUPED,
+            Self::Fixups(_) => key::FIXUPS,
             Self::Commit { .. } => key::COMMIT,
             Self::Amend(..) => key::AMEND,
             Self::UndoCommit(_) => key::UNDO_COMMIT,
@@ -818,6 +824,9 @@ impl Job {
     pub(super) fn success(&self, outcome: &Outcome) -> Option<String> {
         use crate::i18n::success;
         let text = match (&self.action, outcome) {
+            (Action::Fixups(plan), Outcome::Committed(_)) => {
+                crate::i18n::git_tools::created_fixups(plan.suggestions().len())
+            }
             (_, Outcome::Committed(hash)) => {
                 let hash = hash.as_deref().map(|hash| {
                     if matches!(self.action, Action::Commit { .. }) {
@@ -1232,7 +1241,12 @@ impl Operations {
     pub(super) fn is_using_draft(&self, repo: &Path) -> bool {
         let queue = self.lanes.get(&(repo.to_owned(), Lane::Files));
         let mut jobs = queue.into_iter().flatten();
-        jobs.any(|job| matches!(job.action, Action::Commit { .. } | Action::Grouped(..)))
+        jobs.any(|job| {
+            matches!(
+                job.action,
+                Action::Commit { .. } | Action::Grouped(..) | Action::Fixups(_)
+            )
+        })
     }
 
     /// Masukkan ke antrean tanpa memeriksa aturannya; itu tugas pemanggil.

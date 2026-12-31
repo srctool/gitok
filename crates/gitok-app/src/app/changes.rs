@@ -342,6 +342,9 @@ impl Gitok {
             }))
             .children(guidance)
             .children(self.health_hint(repo, cx))
+            .when(self.navigation.tab().all_changes.is_none(), |this| {
+                this.children(self.fixup_action(&repo.path, status, cx))
+            })
             .when(replay.is_some(), |page| {
                 page.child(
                     h_flex().pl_3().gap_1().children(

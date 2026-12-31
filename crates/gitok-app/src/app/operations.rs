@@ -129,6 +129,7 @@ impl Gitok {
             Action::Commit { .. }
                 | Action::Amend(..)
                 | Action::Grouped(..)
+                | Action::Fixups(_)
                 | Action::Merge { .. }
                 | Action::RebaseLayer(_)
                 | Action::Replay(..)
@@ -361,6 +362,13 @@ impl Gitok {
             &result,
             Ok(Outcome::Done | Outcome::Committed(_) | Outcome::Pulled(_) | Outcome::Merge(_))
         ) {
+            if let (Action::Fixups(plan), Ok(Outcome::Committed(Some(head)))) =
+                (&job.action, &result)
+                && let Some(target) = plan.oldest_target()
+            {
+                self.fixup_reviews
+                    .insert(repo.to_owned(), (head.clone(), target.to_owned()));
+            }
             self.project.problems.resolved(repo, &job.action);
             self.settle(repo, &job.action, window, cx);
         }

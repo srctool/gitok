@@ -30,6 +30,7 @@ mod discovery;
 mod drafts;
 mod fetching;
 mod file_history;
+mod fixups;
 #[cfg(not(feature = "production"))]
 pub(crate) mod flows;
 mod git_check;
@@ -182,6 +183,7 @@ pub(crate) struct Gitok {
     comparison_dialog: Option<gpui_kit::WeakEntity<compare::Picker>>,
     replay_dialog: Option<gpui_kit::WeakEntity<replay::Preview>>,
     resolver: Option<gpui_kit::WeakEntity<resolver::Resolver>>,
+    fixup_reviews: std::collections::HashMap<PathBuf, (String, String)>,
     group_dialog: Option<gpui_kit::WeakEntity<grouping::Groups>>,
     assignment: Option<gpui_kit::WeakEntity<agent_worktree::Assignment>>,
     code_review_dialog: Option<gpui_kit::WeakEntity<code_review::CodeReview>>,
@@ -391,6 +393,7 @@ impl Gitok {
             comparison_dialog: None,
             replay_dialog: None,
             resolver: None,
+            fixup_reviews: Default::default(),
             group_dialog: None,
             assignment: None,
             code_review_dialog: None,

@@ -5,6 +5,7 @@ pub(crate) const RESOLVE: &str = "resolve conflict";
 pub(crate) const STAGE: &str = "stage";
 pub(crate) const UNSTAGE: &str = "unstage";
 pub(crate) const DISCARD: &str = "discard";
+pub(crate) const FIXUPS: &str = "create fixups";
 pub(crate) const GROUPED: &str = "commit groups";
 pub(crate) const COMMIT: &str = "commit";
 pub(crate) const AMEND: &str = "amend the last commit";

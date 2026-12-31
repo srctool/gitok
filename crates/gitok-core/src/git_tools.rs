@@ -11,7 +11,7 @@ pub const KNOWN: &[&str] = &[
     "actionlint",
     "betterleaks",
     "difftastic",
-    "git-absorb",
+    ABSORB,
     "git-cliff",
     "git-ftp",
     "git-lfs",
@@ -128,6 +128,8 @@ pub const CLIFF: &str = "git-cliff";
 pub(crate) mod preview;
 pub mod structural;
 pub use preview::temporary_directory;
+pub mod absorb;
+pub const ABSORB: &str = "git-absorb";
 pub mod secrets;
 pub const BETTERLEAKS: &str = "betterleaks";
 pub const MERGIRAF: &str = "mergiraf";
@@ -145,6 +147,7 @@ pub enum Tool {
     Difftastic,
     Mergiraf,
     Betterleaks,
+    Absorb,
 }
 
 impl Tool {
@@ -157,11 +160,13 @@ impl Tool {
             Self::Difftastic => DIFFTASTIC,
             Self::Mergiraf => MERGIRAF,
             Self::Betterleaks => BETTERLEAKS,
+            Self::Absorb => ABSORB,
         }
     }
     pub fn manual(self) -> &'static str {
         match self {
             Self::Actionlint => MANUAL,
+            Self::Absorb => "https://github.com/tummychow/git-absorb#installation",
             Self::Lfs => "https://github.com/git-lfs/git-lfs/blob/main/INSTALLING.md",
             Self::Betterleaks => "https://github.com/betterleaks/betterleaks#installation",
             Self::Mergiraf => "https://mergiraf.org/installation.html",
@@ -182,9 +187,12 @@ impl Tool {
         let flag = match self {
             Self::Actionlint => "-version",
             Self::Lfs => "version",
-            Self::Sizer | Self::Cliff | Self::Difftastic | Self::Mergiraf | Self::Betterleaks => {
-                "--version"
-            }
+            Self::Sizer
+            | Self::Cliff
+            | Self::Difftastic
+            | Self::Mergiraf
+            | Self::Betterleaks
+            | Self::Absorb => "--version",
         };
         let result = run(&path, &[flag], &[], 8)?;
         let version = String::from_utf8_lossy(&result.stdout)
@@ -254,6 +262,17 @@ impl Tool {
     fn command(self) -> &'static [&'static str] {
         match self {
             Self::Actionlint => INSTALL,
+            #[cfg(target_os = "macos")]
+            Self::Absorb => &["brew", "install", "git-absorb"],
+            #[cfg(not(target_os = "macos"))]
+            Self::Absorb => &[
+                "cargo",
+                "install",
+                "git-absorb",
+                "--locked",
+                "--version",
+                "0.9.0",
+            ],
             #[cfg(target_os = "macos")]
             Self::Betterleaks => &["brew", "install", "betterleaks"],
             #[cfg(not(target_os = "macos"))]

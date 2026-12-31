@@ -318,6 +318,27 @@ saved one. Check the repository rows in the **Push All**, **Fetch All**, and
 commit is queued, Gitok stops the commit. Refresh and review the identity
 and staged changes.
 
+### Suggest Fixups
+
+With a local branch checked out, enable [git-absorb](https://github.com/tummychow/git-absorb)
+in **Settings → Git Tools → Manage tools** for this repository. Stage the
+edits you want to review and choose **Suggest Fixups** in **Changes**.
+Gitok runs the tool in a temporary repository with a separate index.
+It considers up to ten recent first-parent commits and stops at a merge
+or history already visible in a remote-tracking branch.
+
+Review each target hash and subject, the original line numbers and the
+number of lines added or removed. **Create Fixups** makes one `fixup!`
+commit per matching target through Git, including your commit hooks.
+Unmatched edits stay staged. Unstaged work stays on disk. If a hook stops
+the sequence, check History and preview the remaining staged edits again.
+
+When the working tree is clean, **Review Autosquash** opens a separate
+interactive rebase preview. Confirm it separately to rewrite history.
+You can also select the oldest target in History and use **Edit history**
+and **Autosquash** later. This integration supports SHA-1 repositories
+and up to 4 MiB of text patches. Tested with git-absorb 0.9.0.
+
 ### Scan for Secrets
 
 In **Settings → Git Tools → Manage tools**, check or install

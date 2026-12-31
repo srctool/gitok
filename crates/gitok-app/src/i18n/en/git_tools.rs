@@ -1,3 +1,5 @@
+pub const ABSORB: &str =
+    "git-absorb 0.9 · Suggest fixup commits for staged changes in this repository.";
 pub const SCAN: &str = "Scan for Secrets";
 pub const SCAN_SCOPE: &str = "Betterleaks scans the full staged text locally. No online validation. Check skipped files separately.";
 pub const LIMITED: &str = "Showing the first 100 findings.";
@@ -43,3 +45,39 @@ pub const DIFFERENT: &str =
     "The installed path changed. Disable and enable again to approve the new location.";
 
 pub const LFS: &str = "Git LFS · Review patterns, track files and fetch large objects. Git LFS can record its format version locally. Gitok leaves your hooks and filters in place.";
+
+pub fn fixup_edit(path: &str, start: usize, removed: usize, added: usize) -> String {
+    let line = if start == 0 {
+        "start of file".to_string()
+    } else if removed == 0 {
+        format!("after line {start}")
+    } else {
+        format!("line {start}")
+    };
+    format!("{path} · {line} · −{removed} +{added}")
+}
+pub const SUGGEST_FIXUPS: &str = "Suggest Fixups";
+pub const AUTO_REVIEW: &str = "Review Autosquash";
+pub const PREPARING_FIXUPS: &str = "Matching staged changes to local commits…";
+pub const NO_FIXUPS: &str =
+    "No staged edits matched a local commit. New, deleted and renamed files stay staged.";
+pub const FIXUP_HELP: &str = "Each target gets a separate fixup! commit. Unmatched changes stay staged. Review Autosquash separately after the working tree is clean.";
+pub const FIXUP_DISABLED: &str =
+    "git-absorb is no longer enabled at this path. Check Settings → Git Tools.";
+pub fn create_fixups(count: usize) -> String {
+    if count == 1 {
+        "Create 1 Fixup".into()
+    } else {
+        format!("Create {count} Fixups")
+    }
+}
+pub fn created_fixups(count: usize) -> String {
+    if count == 1 {
+        "Created 1 fixup commit.".into()
+    } else {
+        format!("Created {count} fixup commits.")
+    }
+}
+pub fn remaining_staged(count: usize) -> String {
+    format!("Files remaining in staging · {count}")
+}

@@ -44,6 +44,16 @@ impl Gitok {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_history_preview(op, None, window, cx);
+    }
+
+    pub(super) fn open_history_preview(
+        &mut self,
+        op: Operation,
+        autosquash: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if window.has_active_dialog(cx) || self.operations.is_closing() {
             return;
         }
@@ -51,7 +61,9 @@ impl Gitok {
             return;
         };
         let title = messages::history(&repo.name());
+        let auto = autosquash.is_some();
         let target = match op {
+            Operation::Rebase if auto => autosquash,
             Operation::Continue | Operation::Abort => None,
             _ => {
                 let Some(opened) = &self.navigation.tab().commit else {
@@ -92,13 +104,17 @@ impl Gitok {
         });
         view.update(cx, |view, cx| {
             view.dialog = Some(id);
-            view.choose(op, cx);
+            view.load_plan(op, auto, cx);
         });
     }
 }
 
 impl Preview {
     pub(super) fn choose(&mut self, op: Operation, cx: &mut Context<Self>) {
+        self.load_plan(op, false, cx);
+    }
+
+    fn load_plan(&mut self, op: Operation, auto: bool, cx: &mut Context<Self>) {
         self.op = op;
         self.plan = None;
         self.accepted = false;
@@ -116,8 +132,12 @@ impl Preview {
                 view.load = None;
                 match result {
                     Ok(plan) => {
-                        view.order = (0..plan.commits().len()).collect();
-                        view.actions = vec![Step::Pick; view.order.len()];
+                        if auto {
+                            (view.order, view.actions) = plan.autosquash();
+                        } else {
+                            view.order = (0..plan.commits().len()).collect();
+                            view.actions = vec![Step::Pick; view.order.len()];
+                        }
                         view.plan = Some(Arc::new(plan));
                     }
                     Err(error) => view.problem = Some(error.to_string()),

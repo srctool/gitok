@@ -201,6 +201,10 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
         );
     }
     flow.open_project(&repos.root).await;
+    if let Some(program) = gitok_core::find_program("git-absorb") {
+        suggest_fixups(flow, repos, &program).await;
+        flow.open_project(&repos.root).await;
+    }
     if let Some(program) = gitok_core::find_program("betterleaks") {
         scan_secrets(flow, repos, &program).await;
         flow.open_project(&repos.root).await;
@@ -208,6 +212,107 @@ pub(super) async fn check(flow: &mut Flow<'_>, repos: &Repos) {
     if let Some(program) = gitok_core::find_program("difft") {
         structural_diff(flow, repos, &program).await;
     }
+}
+
+async fn suggest_fixups(flow: &mut Flow<'_>, repos: &Repos, program: &Path) {
+    use gitok_core::git_tools::ABSORB;
+    let repo = repos.beside("preview fixups");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    save(&repo, "base", "start\n");
+    save(&repo, "note", "before\n");
+    let target = git(&repo, &["rev-parse", "HEAD"]);
+    save(&repo, "other", "another commit\n");
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    fs::write(repo.join("note"), "after\n").unwrap();
+    git(&repo, &["add", "note"]);
+    let tree = git(&repo, &["write-tree"]);
+    flow.open_project(&repo).await;
+    let disabled = flow.with(|app, w, cx| app.suggest_fixups(w, cx).is_none());
+    flow.check("fixups require repo activation", disabled, disabled);
+    for confirm in [false, true] {
+        let dialog = flow.with(|app, w, cx| {
+            app.settings.set_tool(&repo, ABSORB, Some(program)).unwrap();
+            app.suggest_fixups(w, cx).unwrap()
+        });
+        let start = Instant::now();
+        while flow.with_window(|_, cx| dialog.read(cx).result.is_none())
+            && start.elapsed() < PATIENCE
+        {
+            flow.pause(PAUSE).await;
+        }
+        flow.draw();
+        let problem = flow.with_window(|_, cx| match &dialog.read(cx).result {
+            Some(Ok(plan))
+                if plan.suggestions().len() == 1 && plan.suggestions()[0].target == target =>
+            {
+                None
+            }
+            Some(Err(error)) => Some(error.clone()),
+            _ => Some("Missing match for note".into()),
+        });
+        flow.check(
+            "fixup preview pins the target and leaves HEAD untouched",
+            problem.is_none() && git(&repo, &["rev-parse", "HEAD"]) == head,
+            problem.as_deref().unwrap_or("HEAD changed"),
+        );
+        if problem.is_some() {
+            return;
+        }
+        if !confirm {
+            flow.with(|app, _, _| app.settings.set_tool(&repo, ABSORB, None).unwrap());
+            flow.with_window(|w, cx| {
+                dialog.update(cx, |v, cx| {
+                    v.submit(w, cx);
+                    v.close(w, cx)
+                })
+            });
+            flow.idle().await;
+            let unchanged =
+                git(&repo, &["rev-parse", "HEAD"]) == head && git(&repo, &["write-tree"]) == tree;
+            flow.check(
+                "disabling git-absorb invalidates the open review",
+                unchanged,
+                unchanged,
+            );
+        } else {
+            flow.with_window(|w, cx| dialog.update(cx, |v, cx| v.submit(w, cx)));
+        }
+    }
+    flow.idle().await;
+    let error = flow.error();
+    let created = git(&repo, &["log", "-1", "--format=%s"]) == format!("fixup! {target}")
+        && git(&repo, &["rev-parse", "HEAD^"]) == head
+        && git(&repo, &["write-tree"]) == tree;
+    flow.check("confirmation commits without rebasing", created, error);
+    if !created {
+        return;
+    }
+    let view = flow.with(|app, w, cx| {
+        let (tip, base) = app.fixup_reviews.get(&repo).unwrap().clone();
+        assert_eq!(tip, git(&repo, &["rev-parse", "HEAD"]));
+        app.open_history_preview(gitok_core::Operation::Rebase, Some(base), w, cx);
+        app.replay_dialog
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .unwrap()
+    });
+    let start = Instant::now();
+    while flow.with_window(|_, cx| view.read(cx).plan.is_none()) && start.elapsed() < PATIENCE {
+        flow.pause(PAUSE).await;
+    }
+    flow.draw();
+    let paired = flow.with_window(|w, cx| {
+        let paired = view.read(cx).order == [0, 2, 1];
+        w.close_dialog(cx);
+        paired
+    });
+    flow.check(
+        "Autosquash separately previews the fixup next to its target",
+        paired && git(&repo, &["rev-parse", "HEAD^"]) == head,
+        paired,
+    );
+    flow.with(|app, _, _| app.settings.set_tool(&repo, ABSORB, None).unwrap());
 }
 
 async fn scan_secrets(flow: &mut Flow<'_>, repos: &Repos, program: &Path) {

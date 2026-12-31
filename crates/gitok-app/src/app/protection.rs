@@ -110,7 +110,7 @@ impl Gitok {
                 target.push_config = config.clone();
                 self.push_warning(repo, &target)
             }
-            Action::Commit { .. } | Action::Grouped(..) | Action::Amend(..) => {
+            Action::Commit { .. } | Action::Grouped(..) | Action::Fixups(_) | Action::Amend(..) => {
                 self.commit_warning(repo)
             }
             _ => None,

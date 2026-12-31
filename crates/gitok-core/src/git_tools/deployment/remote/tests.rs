@@ -34,9 +34,20 @@ fn server_errors_never_become_an_initial_upload() {
     }
 }
 
-// A single read-only FTP connection, including an actual passive data socket.
-// Any unexpected command, upload, deletion or directory creation fails the test.
-fn serve(listener: TcpListener, body: Option<&str>, login: bool) {
+enum Step<'a> {
+    Read(Option<&'a str>),
+    Store(&'a str, &'a str),
+    Delete(bool),
+    Disconnect,
+}
+
+// Any command outside the expected operation fails the test.
+fn serve(listener: &TcpListener, step: Step<'_>, login: bool) {
+    let body = if let Step::Read(data) = step {
+        data
+    } else {
+        None
+    };
     listener.set_nonblocking(true).unwrap();
     let start = Instant::now();
     let mut conn = loop {
@@ -97,12 +108,44 @@ fn serve(listener: TcpListener, body: Option<&str>, login: bool) {
                     "550 No such file"
                 }
             }
+            "DELE old" => {
+                let Step::Delete(allow) = step else {
+                    panic!("unexpected deletion")
+                };
+                retrieved = true;
+                if allow {
+                    "250 Deleted"
+                } else {
+                    "550 Permission denied"
+                }
+            }
+            "STOR new file" if matches!(step, Step::Disconnect) => return,
+            _ if line.starts_with("STOR ") => {
+                let Step::Store(path, contents) = step else {
+                    panic!("unexpected upload")
+                };
+                assert_eq!(line, format!("STOR {path}"));
+                conn.write_all(b"150 Receiving\r\n").unwrap();
+                let data = data.take().unwrap();
+                data.set_nonblocking(true).unwrap();
+                let stream = data.accept().unwrap().0;
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                assert_eq!(std::io::read_to_string(stream).unwrap(), contents);
+                retrieved = true;
+                "226 Done"
+            }
             "QUIT" => break,
-            _ => panic!("unexpected FTP operation"),
+            _ => panic!(
+                "unexpected FTP operation {}",
+                line.split_whitespace().next().unwrap_or("")
+            ),
         };
         write!(conn, "{response}\r\n").unwrap();
     }
-    if body.is_some() {
+    if !matches!(step, Step::Read(None)) {
         assert!(retrieved);
     }
 }
@@ -125,7 +168,7 @@ fn with_server<T>(
     let netrc = temp.path().join("fixture.netrc");
     fs::write(&netrc, "machine 127.0.0.1 login preview password fixture\n").unwrap();
     thread::scope(|scope| {
-        scope.spawn(|| serve(listener, body, login));
+        scope.spawn(|| serve(&listener, Step::Read(body), login));
         read(temp.path(), &dest, &netrc)
     })
 }
@@ -194,4 +237,91 @@ fn reads_the_marker_without_writing_or_exposing_server_output() {
     assert!(!corrupt.contains("untrusted"));
     let rejected = fetch(None, false).unwrap_err().to_string();
     assert!(rejected.contains("Login failed") && !rejected.contains("fixture"));
+}
+
+#[test]
+fn sends_pinned_files_and_stops_on_delete_failure_before_updating_the_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let Some(program) = crate::git_tools::Tool::Ftp.check(root).unwrap() else {
+        return;
+    };
+    let repo = root.join("project");
+    fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        String::from_utf8(crate::git::read(&repo, args).unwrap())
+            .unwrap()
+            .trim()
+            .to_owned()
+    };
+    git(&["init", "--template=", "-q", "-b", "main"]);
+    let commit = || {
+        git(&["add", "-A"]);
+        git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=.git/empty",
+            "commit",
+            "-qm",
+            "fixture",
+        ]);
+        git(&["rev-parse", "HEAD"])
+    };
+    fs::write(repo.join("old"), "old").unwrap();
+    let base = commit();
+    fs::remove_file(repo.join("old")).unwrap();
+    fs::write(repo.join("new file"), "reviewed").unwrap();
+    let id = commit();
+    let netrc = root.join("fixture.netrc");
+    fs::write(&netrc, "machine 127.0.0.1 login preview password fixture\n").unwrap();
+    let stop = Cancel::default();
+    for (allow, disconnect) in [(false, false), (false, true), (true, false)] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let dest = Destination::new(
+            "Test",
+            Transport::PlainFtp,
+            "127.0.0.1",
+            listener.local_addr().unwrap().port().try_into().ok(),
+            "/public",
+        )
+        .unwrap();
+        let plan = Plan::preview(&repo, &program.path, &dest, &id, Some(&base), &stop).unwrap();
+        assert_eq!(plan.uploads, ["new file"]);
+        assert_eq!(plan.deletions, ["old"]);
+        fs::write(repo.join("new file"), "newer").unwrap();
+        if !allow && !disconnect {
+            commit();
+        }
+        let result = thread::scope(|scope| {
+            scope.spawn(|| {
+                serve(&listener, Step::Read(Some(&base)), true);
+                if disconnect {
+                    serve(&listener, Step::Disconnect, true);
+                    return;
+                }
+                serve(&listener, Step::Store("new file", "reviewed"), true);
+                serve(&listener, Step::Delete(allow), true);
+                if allow {
+                    serve(
+                        &listener,
+                        Step::Store(".git-ftp.log", &format!("{id}\n")),
+                        true,
+                    );
+                    serve(&listener, Step::Read(Some(&id)), true);
+                }
+            });
+            plan.deploy(&repo, &program.path, &dest, &netrc, &stop)
+        });
+        if allow {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(TransferError::PossiblyPartial)));
+        }
+        assert!(listener.accept().is_err(), "unexpected retry");
+    }
 }

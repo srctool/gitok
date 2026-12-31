@@ -1,5 +1,6 @@
-//! An explicitly requested local dry run, separate from Git operations.
+//! Deployment is separate from Git operations. One confirmation consumes one preview.
 use super::Gitok;
+use crate::settings::DeploymentState;
 use crate::{
     components::{button, choice_with_id, primary_button},
     i18n::git_tools as text,
@@ -8,7 +9,7 @@ use gitok_core::{
     Cancel,
     git_tools::{
         FTP,
-        deployment::{Destination, Plan},
+        deployment::{Destination, Plan, TransferError, Transport},
     },
 };
 use gpui_kit::{
@@ -35,6 +36,9 @@ pub(super) struct Preview {
     first: bool,
     pub(super) result: Option<Result<Plan, String>>,
     task: Option<Task<()>>,
+    pub(super) confirming: bool,
+    sending: bool,
+    pub(super) outcome: Option<String>,
     cancel: Cancel,
 }
 
@@ -46,9 +50,11 @@ impl Drop for Preview {
 
 impl Gitok {
     pub(super) fn can_preview_deployment(&self) -> bool {
-        self.navigation.repo().is_some_and(|repo| {
-            self.settings.tool(repo, FTP).is_some() && !self.settings.destinations(repo).is_empty()
-        })
+        !self.deploying
+            && self.navigation.repo().is_some_and(|repo| {
+                self.settings.tool(repo, FTP).is_some()
+                    && !self.settings.destinations(repo).is_empty()
+            })
     }
     pub(super) fn preview_deployment(
         &self,
@@ -79,6 +85,9 @@ impl Gitok {
                 first: false,
                 result: None,
                 task: None,
+                confirming: false,
+                sending: false,
+                outcome: None,
                 cancel: Cancel::default(),
             }
         });
@@ -107,7 +116,7 @@ impl Preview {
     }
 
     pub(super) fn start(&mut self, cx: &mut Context<Self>) {
-        if self.task.is_some() || self.result.is_some() || !self.valid(cx) {
+        if self.task.is_some() || self.sending || self.result.is_some() || !self.valid(cx) {
             return;
         }
         let revision = self.revision.read(cx).value().to_string();
@@ -143,6 +152,103 @@ impl Preview {
         cx.notify();
     }
 
+    pub(super) fn review(&mut self, yes: bool, cx: &mut Context<Self>) {
+        self.confirming = yes
+            && !self.sending
+            && self.outcome.is_none()
+            && self.valid(cx)
+            && matches!(&self.result,Some(Ok(plan)) if plan.previous.as_ref()!=Some(&plan.revision));
+        cx.notify();
+    }
+
+    pub(super) fn deploy(&mut self, cx: &mut Context<Self>) {
+        if !self.confirming || self.sending || self.outcome.is_some() || !self.valid(cx) {
+            return;
+        }
+        self.confirming = false;
+        let Some(Ok(plan)) = &self.result else {
+            return;
+        };
+        let Some(netrc) = std::env::home_dir()
+            .map(|home| home.join(".netrc"))
+            .filter(|p| p.is_file())
+        else {
+            self.outcome = Some(text::MISSING_NETRC.into());
+            cx.notify();
+            return;
+        };
+        let dest = self.profiles[self.selected].clone();
+        if plan.destination != dest || plan.previous.as_ref() == Some(&plan.revision) {
+            return;
+        }
+        let repo = self.repo.clone();
+        let tool = self.tool.clone();
+        let revision = plan.revision.clone();
+        let ready = self
+            .owner
+            .update(cx, |app, cx| {
+                if app.deploying || app.operations.is_closing() {
+                    return Err(text::DEPLOY_STALE.to_owned());
+                }
+                // Persist a conservative outcome before starting. This survives a
+                // closed window or crash and never causes an automatic retry.
+                app.settings.record_deployment(
+                    &repo,
+                    &dest,
+                    &revision,
+                    DeploymentState::Unconfirmed,
+                )?;
+                app.deploying = true;
+                cx.notify();
+                Ok(())
+            })
+            .unwrap_or_else(|_| Err(text::DEPLOY_STALE.into()));
+        if let Err(error) = ready {
+            self.outcome = Some(error);
+            cx.notify();
+            return;
+        }
+        let plan = plan.clone();
+        let owner = self.owner.clone();
+        let stop = self.cancel.clone();
+        self.sending = true;
+        cx.spawn(async move |view, cx| {
+            let target = dest.clone();
+            let path = repo.clone();
+            let sent = cx
+                .background_spawn(async move { plan.deploy(&path, &tool, &target, &netrc, &stop) })
+                .await;
+            let (state, mut message) = match sent {
+                Ok(()) => (DeploymentState::Completed, text::SENT.to_owned()),
+                Err(TransferError::Blocked(error)) => (
+                    DeploymentState::Blocked,
+                    format!("{} · {error}", text::NOT_SENT),
+                ),
+                Err(TransferError::PossiblyPartial) => (
+                    DeploymentState::Unconfirmed,
+                    text::UNKNOWN_DEPLOYMENT.to_owned(),
+                ),
+            };
+            let _ = owner.update(cx, |app, cx| {
+                app.deploying = false;
+                if let Err(error) = app
+                    .settings
+                    .record_deployment(&repo, &dest, &revision, state)
+                {
+                    message.push_str(&format!(" · {error}"));
+                }
+                cx.notify();
+            });
+            let _ = view.update(cx, |v, cx| {
+                v.sending = false;
+                v.outcome = Some(message);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn mode(&mut self, first: bool, cx: &mut Context<Self>) {
         self.first = first;
         cx.notify();
@@ -157,8 +263,7 @@ impl Render for Preview {
             .overflow_y_scroll()
             .gap_2()
             .text_sm()
-            .child(self.repo.display().to_string())
-            .child(text::PREVIEW_OFFLINE);
+            .child(self.repo.display().to_string());
         if !self.valid(cx) {
             return body.child(text::DEPLOY_STALE);
         }
@@ -173,8 +278,13 @@ impl Render for Preview {
                         self.selected == index,
                         cx,
                     )
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.selected = index;
+                    .on_click(cx.listener(move |v, _, w, cx| {
+                        if v.selected != index {
+                            v.previous
+                                .update(cx, |v, cx| v.set_value(String::new(), w, cx));
+                            v.first = false;
+                            v.selected = index;
+                        }
                         cx.notify();
                     })),
                 );
@@ -184,8 +294,28 @@ impl Render for Preview {
             body = body.child(dest.name().to_owned());
         }
         body = body.child(dest.endpoint().unwrap_or_else(|e| e.to_string()));
+        if self.sending {
+            return body.child(text::SEND_BUSY);
+        }
         if self.task.is_some() {
             return body.child(text::LOADING_PREVIEW);
+        }
+        if self.result.is_none() {
+            if let Ok(Some(record)) = self.owner.read_with(cx, |app, _| {
+                app.settings.deployment_result(&self.repo, dest).cloned()
+            }) {
+                let status = match record.state {
+                    DeploymentState::Completed => text::SENT,
+                    DeploymentState::Blocked => text::NOT_SENT,
+                    DeploymentState::Unconfirmed => text::UNKNOWN_DEPLOYMENT,
+                };
+                body = body.child(text::last_deployment(
+                    status,
+                    &record.revision,
+                    &record.timestamp,
+                ));
+            }
+            body = body.child(text::PREVIEW_OFFLINE);
         }
         if let Some(result) = &self.result {
             match result {
@@ -205,12 +335,42 @@ impl Render for Preview {
                         .children(plan.uploads.iter().cloned())
                         .child(text::deletions(plan.deletions.len()))
                         .children(plan.deletions.iter().cloned());
+                    if let Some(message) = &self.outcome {
+                        body = body.child(message.clone());
+                    } else if self.confirming {
+                        body = body.child(text::CONFIRM_SEND);
+                        if plan.previous.is_none() {
+                            body = body.child(text::FIRST_WARNING);
+                        }
+                        if dest.transport() == Transport::PlainFtp {
+                            body = body.child(text::FTP_WARNING);
+                        }
+                        return body.child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    button("cancel-send", text::CANCEL_SEND, true, cx)
+                                        .on_click(cx.listener(|v, _, _, cx| v.review(false, cx))),
+                                )
+                                .child(
+                                    primary_button("confirm-send", text::SEND_FILES, true, cx)
+                                        .on_click(cx.listener(|v, _, _, cx| v.deploy(cx))),
+                                ),
+                        );
+                    } else if plan.previous.as_ref() != Some(&plan.revision) {
+                        body = body.child(
+                            button("review-send", text::REVIEW_SEND, true, cx)
+                                .on_click(cx.listener(|v, _, _, cx| v.review(true, cx))),
+                        );
+                    }
                 }
             }
             return body.child(
                 button("edit-preview", text::CHANGE_PREVIEW, true, cx).on_click(cx.listener(
                     |v, _, _, cx| {
                         v.result = None;
+                        v.outcome = None;
+                        v.confirming = false;
                         cx.notify();
                     },
                 )),

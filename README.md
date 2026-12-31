@@ -341,9 +341,28 @@ With a saved profile and git-ftp enabled, choose **Preview deployment** in
 **Settings → Git Tools**. Select a destination and enter a local branch,
 tag or commit (default `HEAD`). Choose **First upload** to list all files
 or **Update** and enter the full SHA-1 from the destination's `.git-ftp.log`.
-Choose **Run dry run** to review the destination, resolved commit, uploads
+Choose **Preview files** to review the destination, resolved commit, uploads
 and deletions. This offline preview trusts the supplied baseline. It never
-contacts the server. Transfers are still in development.
+contacts the server.
+
+To send files, review the exact commit, server, folder and file lists. Choose
+**Review deployment**, then **Confirm deployment**. Only confirm for a
+trusted host with a matching entry in your home `.netrc` file. An existing
+remote folder is required. For SFTP, verify the host key independently and
+add it to `~/.ssh/known_hosts` first. FTPS uses implicit TLS. Plain FTP exposes
+credentials and content to the network.
+
+Gitok repeats the dry run at the pinned commit, checks the server log and
+stops if the plan or baseline changed. First upload requires an absent log.
+Check the server manually before a first upload because some FTP servers also
+report unreadable files as missing. The reviewed git-ftp file list is applied
+with curl, checking each operation before updating and reading back the log.
+Avoid simultaneous deployments. There is no remote lock or automatic rollback.
+
+The last attempt for each destination is recorded locally with its time,
+revision and outcome. If interrupted, inspect the server for partial changes.
+Gitok never retries automatically. To deploy an older revision, enter it
+and the current server hash, preview the changes and confirm again.
 
 Gitok uses git-ftp 1.6 and curl with support for the selected protocol.
 It checks out the commit in a temporary repository and honors its

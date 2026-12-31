@@ -22,6 +22,21 @@ pub(crate) use templates::{CommitFormat, CommitTemplates, TemplateId};
 
 const FILE: &str = "settings.json";
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DeploymentState {
+    Completed,
+    Blocked,
+    Unconfirmed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DeploymentRecord {
+    pub revision: String,
+    pub timestamp: String,
+    pub state: DeploymentState,
+}
+
 pub(crate) type BranchSet = BTreeMap<PathBuf, String>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +216,8 @@ struct Content {
     git_tools: BTreeMap<PathBuf, BTreeMap<String, PathBuf>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     deployment_profiles: BTreeMap<PathBuf, Vec<Destination>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    deployment_results: BTreeMap<PathBuf, BTreeMap<String, DeploymentRecord>>,
     branch_sets: BTreeMap<String, BTreeMap<String, BranchSet>>,
     schema_version: u64,
     expected_identities: std::collections::BTreeMap<String, String>,
@@ -403,6 +420,43 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    pub(crate) fn deployment_result(
+        &self,
+        repo: &Path,
+        dest: &Destination,
+    ) -> Option<&DeploymentRecord> {
+        self.content
+            .deployment_results
+            .get(repo)?
+            .get(&dest.endpoint().ok()?)
+    }
+
+    pub(crate) fn record_deployment(
+        &mut self,
+        repo: &Path,
+        dest: &Destination,
+        revision: &str,
+        state: DeploymentState,
+    ) -> Result<(), String> {
+        if !self.destinations(repo).contains(dest)
+            || revision.len() != 40
+            || !revision.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(crate::i18n::git_tools::DEPLOY_STALE.into());
+        }
+        let record = DeploymentRecord {
+            revision: revision.to_owned(),
+            timestamp: format!("{:.0}", jiff::Timestamp::now()),
+            state,
+        };
+        let mut next = self.content.clone();
+        next.deployment_results
+            .entry(repo.to_owned())
+            .or_default()
+            .insert(dest.endpoint().map_err(|e| e.to_string())?, record);
+        self.save(next)
+    }
+
     pub(crate) fn save_destinations(
         &mut self,
         repo: &Path,
@@ -421,6 +475,16 @@ impl Settings {
             return Err(text::DUPLICATE_PROFILE.into());
         }
         let mut next = self.content.clone();
+        if let Some(records) = next.deployment_results.get_mut(repo) {
+            records.retain(|endpoint, _| {
+                profiles
+                    .iter()
+                    .any(|dest| dest.endpoint().as_ref().ok() == Some(endpoint))
+            });
+            if records.is_empty() {
+                next.deployment_results.remove(repo);
+            }
+        }
         if profiles.is_empty() {
             next.deployment_profiles.remove(repo);
         } else {
@@ -863,6 +927,52 @@ mod tests {
 
     fn load(folder: &Path) -> (Settings, Option<String>) {
         Settings::load(Some(folder.to_owned()))
+    }
+
+    #[test]
+    fn deployment_results_are_local_to_the_exact_destination_and_contain_no_command_output() {
+        use gitok_core::git_tools::deployment::Transport;
+        let folder = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        let a = Destination::new("Stage", Transport::Sftp, "example.org", None, "/stage").unwrap();
+        let b = Destination::new("Live", Transport::Sftp, "example.org", None, "/live").unwrap();
+        let profiles = vec![a.clone(), b.clone()];
+        let mut prefs = load(folder.path()).0;
+        prefs
+            .save_destinations(root, &[], profiles.clone())
+            .unwrap();
+        let id = "a".repeat(40);
+        assert!(
+            prefs
+                .record_deployment(root, &a, "bad input", DeploymentState::Blocked)
+                .is_err()
+        );
+        prefs
+            .record_deployment(root, &a, &id, DeploymentState::Unconfirmed)
+            .unwrap();
+        let mut reopened = load(folder.path()).0;
+        let record = reopened.deployment_result(root, &a).unwrap();
+        assert_eq!(record.state, DeploymentState::Unconfirmed);
+        assert_eq!(record.revision, id);
+        assert_eq!(
+            serde_json::to_value(record)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(reopened.deployment_result(root, &b).is_none());
+        assert!(
+            reopened
+                .deployment_result(&root.join("other"), &a)
+                .is_none()
+        );
+        reopened
+            .save_destinations(root, &profiles, vec![b])
+            .unwrap();
+        assert!(load(folder.path()).0.deployment_result(root, &a).is_none());
     }
 
     #[test]

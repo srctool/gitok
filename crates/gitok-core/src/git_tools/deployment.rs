@@ -169,3 +169,4 @@ mod tests {
 mod plan;
 mod remote;
 pub use plan::Plan;
+pub use remote::TransferError;

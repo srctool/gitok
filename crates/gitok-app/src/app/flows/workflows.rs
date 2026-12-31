@@ -345,10 +345,32 @@ async fn deployment_profiles(flow: &mut Flow<'_>, repo: &Path) {
             }),
             format!("{result:?}"),
         );
-        flow.with_window(|w, cx| {
-            tools.update(cx, |v, cx| v.toggle(false, cx));
-            w.close_dialog(cx);
+        flow.with_window(|_, cx| view.update(cx, |v, cx| v.review(true, cx)));
+        flow.draw();
+        let confirming = flow.with_window(|_, cx| view.read(cx).confirming);
+        flow.with_window(|_, cx| view.update(cx, |v, cx| v.review(false, cx)));
+        let cancelled =
+            flow.with_window(|_, cx| !view.read(cx).confirming && view.read(cx).outcome.is_none());
+        let idle = flow.with(|app, _, _| {
+            !app.deploying && app.settings.deployment_result(repo, &changed[0]).is_none()
         });
+        flow.check(
+            "cancelled review leaves no pending transfer or result",
+            confirming && cancelled && idle,
+            idle,
+        );
+        let blocked = flow.with_window(|w, cx| {
+            tools.update(cx, |v, cx| v.toggle(false, cx));
+            view.update(cx, |v, cx| v.review(true, cx));
+            let blocked = !view.read(cx).confirming;
+            w.close_dialog(cx);
+            blocked
+        });
+        flow.check(
+            "disabling git-ftp prevents confirmation of an open preview",
+            blocked,
+            blocked,
+        );
         let disabled = flow.with(|app, w, cx| {
             let off =
                 app.settings.tool(repo, FTP).is_none() && app.preview_deployment(w, cx).is_none();

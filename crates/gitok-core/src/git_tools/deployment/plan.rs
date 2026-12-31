@@ -77,6 +77,7 @@ impl Destination {
                 .folder
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"/._~-".contains(&b))
+            || self.folder == "/~"
             || self.folder.starts_with("/~/")
         {
             return Err(fail(
@@ -93,7 +94,8 @@ impl Destination {
 }
 
 fn valid_path(path: &str) -> bool {
-    !path.chars().any(char::is_control)
+    !path.starts_with("~/")
+        && !path.chars().any(char::is_control)
         && !path.contains(['"', '\\', '%', '?'])
         && path
             .split('/')
@@ -138,7 +140,10 @@ fn run(
 ) -> Result<(), GitError> {
     check(cancel)?;
     let private = home.to_str().ok_or_else(|| fail(INVALID))?;
-    let search = std::env::var_os("PATH").unwrap_or_default();
+    let search = environment::path()
+        .map(ToOwned::to_owned)
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_default();
     let path = std::env::join_paths(std::env::split_paths(&search).filter(|p| p.is_absolute()))
         .map_err(|_| fail(INVALID))?;
     let mut cmd = preview::command(
@@ -253,6 +258,17 @@ impl Plan {
         previous: Option<&str>,
         cancel: &Cancel,
     ) -> Result<Self, GitError> {
+        Self::prepare(repo, tool, destination, revision, previous, cancel).map(|(plan, _)| plan)
+    }
+
+    pub(super) fn prepare(
+        repo: &Path,
+        tool: &Path,
+        destination: &Destination,
+        revision: &str,
+        previous: Option<&str>,
+        cancel: &Cancel,
+    ) -> Result<(Self, tempfile::TempDir), GitError> {
         git::offline(|| {
             check(cancel)?;
             let url = destination.endpoint()?;
@@ -276,10 +292,10 @@ impl Plan {
                 uploads: Vec::new(),
                 deletions: Vec::new(),
             };
-            if previous == Some(&plan.revision) {
-                return Ok(plan);
-            }
             let temp = temporary_directory().map_err(|_| fail(INVALID))?;
+            if previous == Some(&plan.revision) {
+                return Ok((plan, temp));
+            }
             let dir = temp.path().join("tree");
             fs::create_dir(&dir).map_err(|_| fail(INVALID))?;
             snapshot(repo, &dir, temp.path(), &plan.revision, cancel)?;
@@ -301,7 +317,7 @@ impl Plan {
                 return Err(fail("The deployment file list is too large to review."));
             }
             plan.parse(&fs::read_to_string(file).map_err(|_| fail(INVALID))?, &url)?;
-            Ok(plan)
+            Ok((plan, temp))
         })
     }
 

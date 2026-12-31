@@ -111,7 +111,7 @@ pub const DEPLOY_REF: &str = "Commit, branch or tag";
 pub const PREVIOUS_DEPLOY: &str = "Last deployed SHA-1 from .git-ftp.log";
 pub const PREVIEW_OFFLINE: &str =
     "Local dry run. Only committed files are included. No server connection or transfer.";
-pub const RUN_PREVIEW: &str = "Run dry run";
+pub const RUN_PREVIEW: &str = "Preview files";
 pub const LOADING_PREVIEW: &str = "Preparing deployment preview…";
 pub const CHANGE_PREVIEW: &str = "Change selection";
 pub const DEPLOY_STALE: &str =
@@ -128,4 +128,18 @@ pub fn uploads(count: usize) -> String {
 }
 pub fn deletions(count: usize) -> String {
     format!("Deletions ({count})")
+}
+
+pub const REVIEW_SEND: &str = "Review deployment";
+pub const SEND_FILES: &str = "Confirm deployment";
+pub const CANCEL_SEND: &str = "Cancel";
+pub const CONFIRM_SEND: &str = "Use the matching credentials from your home .netrc file. Gitok will check the server revision, apply the reviewed changes and update .git-ftp.log. This can overwrite remote files.";
+pub const FIRST_WARNING: &str = "First upload can overwrite existing files, including when the server hides an unreadable log. Check the remote folder first.";
+pub const SEND_BUSY: &str = "Checking the server and deploying. Closing the dialog cancels the operation and may leave partial changes.";
+pub const MISSING_NETRC: &str = "A .netrc file in your home folder is required.";
+pub const SENT: &str = "Deployment confirmed";
+pub const NOT_SENT: &str = "Deployment blocked";
+pub const UNKNOWN_DEPLOYMENT: &str = "Deployment unconfirmed. Files may have changed. Check the server before preparing a new preview.";
+pub fn last_deployment(status: &str, id: &str, time: &str) -> String {
+    format!("{status} · {id} · {time}")
 }

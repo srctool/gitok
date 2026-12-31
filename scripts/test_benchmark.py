@@ -69,6 +69,34 @@ class IdleTrace(unittest.TestCase):
         correlate_idle({}, data)
         self.assertNotIn("renders", data["intervals"][0])
 
+    def test_summary_separates_idle_conditions_and_legacy_reports(self):
+        self.events.update(power=["Unknown", "LowPower"], thermal=["Nominal"] * 2)
+        self.gui.update(version="0.2.4", viewport="900x540", fixture=[], startup_us=500,
+                        palette_us=[30], cached_switch_us=[20])
+        self.idle.update(cpu_percent=0.2, median_mb=100)
+        for interval in self.idle["intervals"]:
+            interval["cpu_percent"] = 0.2
+        report = dict(profile="release", base="abc", platform="macOS", gui=self.gui, idle=self.idle)
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()) as out:
+            a, b = Path(folder) / "a.json", Path(folder) / "b.json"
+            a.write_text(json.dumps(report))
+            summary([a])
+            self.assertIn("Unknown → LowPower", out.getvalue())
+            for field, pair in [("power", ["Unknown"] * 2), ("thermal", ["Fair", "Nominal"])]:
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "berbeda"):
+                    events = dict(self.events, **{field: pair})
+                    b.write_text(json.dumps(dict(report, gui=dict(self.gui, idle_events=events))))
+                    summary([a, b])
+            self.events["power"] = ["Unknown"]
+            b.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "idle conditions"):
+                summary([b])
+            del self.gui["idle_events"]
+            b.write_text(json.dumps(report))
+            summary([b])
+            with self.assertRaisesRegex(ValueError, "berbeda"):
+                summary([a, b])
+
 
 class Frames(unittest.TestCase):
     def setUp(self):

@@ -205,13 +205,21 @@ def summary(paths):
                     "workflow" in gui, "operations" in run["resources"])
         validate_stages(gui)
         stages = ("startup_stages_us" in gui, "launch_stages_us" in gui, "window_stages_us" in gui)
-        trace = gui.get("idle_events", {})
-        return (metadata, gui["version"], gui["viewport"], gui["fixture"], stages,
-                trace.get("power"), trace.get("thermal"))
+        conditions = None
+        if "idle_events" in gui:
+            trace = gui["idle_events"]
+            conditions = (trace["power"], trace["thermal"])
+            if any(not isinstance(pair, list) or len(pair) != 2
+                   or not all(isinstance(value, str) and value for value in pair)
+                   for pair in conditions):
+                raise ValueError("Missing initial or final idle conditions")
+            correlate_idle(gui, run["idle"])
+        return (metadata, gui["version"], gui["viewport"], gui["fixture"], stages, conditions)
 
     first = runs[0]
-    for path, run in zip(paths, runs):
-        if config(run) != config(first):
+    expected = config(first)
+    for path, run in zip(paths[1:], runs[1:]):
+        if config(run) != expected:
             raise ValueError(f"Konfigurasi {path} berbeda dari {paths[0]}")
     print(f"Gitok {first['gui']['version']} ({first['profile']}, {first['base'][:7]})"
           f" · {first['platform']} · {len(runs)} proses\n")
@@ -289,6 +297,9 @@ def summary(paths):
             load_row(f"Puncak Git aktif saat {name}", (r[phase]["peak_active"] for r in resources), counts=True)
         return
 
+    if "idle_events" in gui[0]:
+        trace = gui[0]["idle_events"]
+        print(f"Mode daya {' → '.join(trace['power'])}, kondisi termal {' → '.join(trace['thermal'])}\n")
     print("| Metrik | Target | Minimum | Median | Maksimum | Di bawah ambang |")
     print("| --- | ---: | ---: | ---: | ---: | ---: |")
     row("Startup (ms)", 1000, (g["startup_us"] / 1000 for g in gui))
@@ -301,7 +312,6 @@ def summary(paths):
         print("\n| Proses | Interval | CPU (%) | Render | Durasi render (µs) | Perubahan fokus | Aktif (ms) |")
         print("| ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         for number, run in enumerate(runs, 1):
-            correlate_idle(run["gui"], run["idle"])
             for index, part in enumerate(run["idle"]["intervals"], 1):
                 print(f"| {number} | {index} | {part['cpu_percent']:.3f} | {part['renders']} | "
                       f"{part['render_us']} | {part['focus_changes']} | {part['active_us'] / 1000:.3f} |"

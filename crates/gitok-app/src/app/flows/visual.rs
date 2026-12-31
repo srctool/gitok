@@ -9,6 +9,19 @@ use crate::app::{
 };
 
 mod accessibility;
+#[cfg(target_os = "macos")]
+mod folder;
+mod scale;
+
+#[cfg(target_os = "macos")]
+fn test_window() -> objc2::rc::Retained<objc2_app_kit::NSWindow> {
+    let app =
+        objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap());
+    app.windows()
+        .iter()
+        .find(|window| window.title().to_string() == crate::channel::NAME)
+        .expect("Gitok window")
+}
 
 pub(super) async fn run(flow: &mut Flow<'_>) {
     let record = match env::var("GITOK_VISUAL").as_deref() {
@@ -16,11 +29,14 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
         Ok("changes") => return changes(flow).await,
         Ok("sidebar") => return sidebar(flow).await,
         Ok("history") => return history(flow).await,
+        #[cfg(target_os = "macos")]
+        Ok("folder") => return folder::run(flow).await,
+        Ok("scale") => return scale::run(flow).await,
         Ok("settings") => return settings(flow).await,
         Ok("record") => true,
         Ok("check") => false,
         _ => check::fail(
-            "GITOK_VISUAL must be record, check, accessibility, changes, history, settings or sidebar",
+            "GITOK_VISUAL must be record, check, accessibility, changes, history, scale, settings, sidebar or folder (macOS)",
         ),
     };
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -67,7 +83,7 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
                 // Beri komponen resizable satu frame untuk menetapkan lebar panel.
                 flow.draw();
                 flow.draw();
-                let actual = capture(flow, 900, 540, scale);
+                let actual = capture(flow, 900, 540, scale * 100);
                 let file = format!("{name}-{state}-{scale}x.png");
                 let reference = references.join(&file);
                 if record {
@@ -95,9 +111,9 @@ pub(super) async fn run(flow: &mut Flow<'_>) {
     }
 }
 
-fn capture(flow: &mut Flow<'_>, width: u32, height: u32, scale: u32) -> RgbaImage {
+fn capture(flow: &mut Flow<'_>, width: u32, height: u32, percent: u32) -> RgbaImage {
     flow.with_window(|window, _| {
-        assert_eq!(window.scale_factor(), scale as f32);
+        assert_eq!(window.scale_factor(), percent as f32 / 100.);
         let expected = gpui_kit::size(super::px(width as f32), super::px(height as f32));
         if window.viewport_size() != expected {
             check::fail(format_args!(
@@ -107,7 +123,7 @@ fn capture(flow: &mut Flow<'_>, width: u32, height: u32, scale: u32) -> RgbaImag
         let frame = window
             .render_to_image()
             .unwrap_or_else(|err| check::fail(err));
-        let (width, height) = (width * scale, height * scale);
+        let (width, height) = (width * percent / 100, height * percent / 100);
         if frame.width() < width || frame.height() < height {
             check::fail(format_args!(
                 "frame {:?} smaller than {width}x{height}",
@@ -134,7 +150,7 @@ async fn settled_frame(flow: &mut Flow<'_>, width: u32, height: u32) -> RgbaImag
     flow.with_window(|w, _| w.set_scale_factor(1.));
     flow.draw();
     flow.draw();
-    capture(flow, width, height, 1)
+    capture(flow, width, height, 100)
 }
 
 async fn sidebar(flow: &mut Flow<'_>) {

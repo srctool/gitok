@@ -1,16 +1,10 @@
 //! Baca hanya jendela uji milik proses ini.
-use objc2::{MainThreadMarker, rc::Retained};
-use objc2_app_kit::{NSAccessibility, NSAccessibilityElement, NSApplication, NSView};
+use objc2::rc::Retained;
+use objc2_app_kit::{NSAccessibility, NSAccessibilityElement, NSView};
 use objc2_foundation::{NSNumber, NSString};
 
 fn view() -> Retained<NSView> {
-    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
-    let window = app
-        .windows()
-        .iter()
-        .find(|window| window.title().to_string() == crate::channel::NAME)
-        .expect("Gitok window");
-    window.contentView().unwrap()
+    super::super::test_window().contentView().unwrap()
 }
 
 // Aktifkan AccessKit tanpa menyalakan VoiceOver atau mengubah izin sistem.

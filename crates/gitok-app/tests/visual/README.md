@@ -62,3 +62,23 @@ Ulangi secara manual dengan VoiceOver di macOS, Narrator di Windows, dan Orca di
 | Tekan Tab hingga Show details, lalu Enter dua kali | Detail muncul lalu tertutup. Fokus tetap pada tombol dan status lama tidak terbaca lagi. |
 
 Catat versi Gitok, OS dan pembaca layar, tindakan, ucapan aktual, serta perbedaannya di [UX-17](../../../../NEXT.md#interaksi-harian). Keberhasilan tes otomatis tidak menjamin pengumuman suara terdengar.
+
+## Skala dan jendela
+
+Untuk [REF-P2.01](../../../../NEXT.md#ref-p2-rapikan-ui-dan-batas-akses), buka sesi desktop dan jalankan dari akar proyek.
+
+```sh
+GITOK_VISUAL=scale cargo test --locked -p gitok-app --features visual-tests --test flows -- run
+```
+
+[Skenario skala](../../src/app/flows/visual/scale.rs) mengubah skala GPUI di jendela 900 × 540 dengan teks Large. Urutannya 100%, 125%, 150%, 200%, lalu kembali ke 100%. Pengaturan layar OS tetap sama. Tes memeriksa fokus, draf, glyph Latin beraksen, Jepang, Arab dan emoji, klik Commit tools, pilihan tab dan perpindahan repo dengan panah. Font untuk keempat sampel harus tersedia. Pembulatan batas panel saat render boleh berbeda hingga satu piksel fisik. Nilai yang disimpan harus tetap 225 dan 265 piksel logis. Di macOS dengan layar 2×, periksa juga hasil render di `target/visual/macos/scale/`.
+
+Pada macOS, tes ini juga memindahkan jendela Gitok Dev lalu mengembalikannya dan memastikan tombol tutup, perkecil serta perbesar terlihat dan aktif. Untuk menjalankan [uji dialog AppKit](../../src/app/flows/visual/folder.rs) gunakan perintah berikut.
+
+```sh
+GITOK_VISUAL=folder cargo test --locked -p gitok-app --features visual-tests --test flows -- run
+```
+
+Tes membatalkan **File → Open Folder…** dan dialog penggantian repo. Keduanya hanya boleh menerima folder. Hanya dialog pertama boleh memilih lebih dari satu folder. Sesudah pembatalan, tombol panah harus tetap bekerja dan draf repo harus utuh.
+
+Pada Windows dan Linux, ulangi pada skala layar yang tersedia, termasuk perpindahan antarlayar. Seret judul jendela, perkecil, pulihkan, perbesar, lalu periksa klik pada tab dan panel. Buka dialog dengan Ctrl+O, batalkan, lalu coba buka folder uji bernama Unicode. Catat OS, sesi desktop, skala, font yang terpasang dan hasil interaksi asli secara terpisah dari simulasi GPUI.

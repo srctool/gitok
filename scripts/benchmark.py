@@ -39,15 +39,24 @@ def idle(pid):
     start = time.monotonic()
     cpu, rss = sample(pid)
     samples = [rss]
+    intervals = []
+    previous_time, previous_cpu = start, cpu
     for _ in range(3):
         time.sleep(2)
         end_cpu, rss = sample(pid)
+        end = time.monotonic()
+        seconds = end - previous_time
+        if seconds <= 0 or end_cpu < previous_cpu:
+            raise RuntimeError("invalid idle CPU sample")
+        intervals.append(dict(seconds=round(seconds, 3),
+                              cpu_percent=round(100 * (end_cpu - previous_cpu) / seconds, 3)))
+        previous_time, previous_cpu = end, end_cpu
         samples.append(rss)
-    elapsed = time.monotonic() - start
+    elapsed = end - start
     if elapsed >= 9:
         raise RuntimeError("idle sampling exceeded the idle window")
     return dict(seconds=round(elapsed, 3), cpu_percent=round(100 * (end_cpu - cpu) / elapsed, 3),
-                rss_bytes=samples, median_mb=statistics.median(samples) / 1_000_000)
+                intervals=intervals, rss_bytes=samples, median_mb=statistics.median(samples) / 1_000_000)
 
 
 STAGES = {

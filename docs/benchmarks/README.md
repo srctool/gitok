@@ -94,7 +94,7 @@ dan kedua repo dibuka sebelum mengukur perpindahan.
 
 ```sh
 python3 scripts/benchmark.py --reuse-release "$FLOWS" > idle.json
-python3 scripts/benchmark.py --summary docs/benchmarks/macos-idle-*.json
+python3 scripts/benchmark.py --summary docs/benchmarks/macos-idle-[123].json
 ```
 
 Gunakan path executable `flows` yang tercetak ketika menjalankan
@@ -109,10 +109,18 @@ Pastikan biner `target/release/gitok` berasal dari build yang sama.
 
 Dua proses memenuhi target CPU di bawah 1%. Proses ketiga juga mencatat
 lebih banyak render. Sampel CPU mencakup sekitar enam dari sembilan detik
-penghitungan render, sehingga penyebab lonjakan belum diketahui. Periksa
-perubahan fokus dan waktu render selama interval pengambilan sampel.
+penghitungan render, sehingga penyebab lonjakan belum diketahui. Untuk pelacakan berikutnya, skrip menyimpan durasi aktual dan persentase
+CPU tiap interval dua detik di `idle.intervals`. CPU keseluruhan tetap
+dihitung dari selisih waktu CPU dibagi durasi pengamatan penuh. Ketiga
+laporan di atas dibuat sebelum penambahan interval. Periksa perubahan
+fokus dan waktu render selama pengambilan sampel.
 Semua median RAM dan perpindahan repo berada di bawah target. Pengukuran
 startup dingin masih diperlukan.
+
+[Uji pencatatan interval](macos-idle-intervals.json) memakai biner yang
+sama dengan tiga proses di atas. Skrip baru mencatat CPU 0,983%, 0% dan
+0% selama 6,071 detik, dengan rata-rata tertimbang 0,329% dan satu render
+dalam sembilan detik. Lonjakan sebelumnya belum terulang.
 
 ### Presentasi GPUI di macOS
 

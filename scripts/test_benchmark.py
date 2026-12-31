@@ -5,8 +5,31 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from benchmark import frame_stats, summary
+from benchmark import frame_stats, idle, summary
+
+
+class Idle(unittest.TestCase):
+    def measure(self, times, counters):
+        readings = [(cpu, 100_000_000 + i) for i, cpu in enumerate(counters)]
+        with patch("benchmark.time.sleep"), patch("benchmark.time.monotonic", side_effect=times), \
+                patch("benchmark.sample", side_effect=readings):
+            return idle(1234)
+
+    def test_spike_preserves_duration_weighted_total(self):
+        result = self.measure([1, 3, 5, 8], [10, 10, 10.2, 10.2])
+        self.assertEqual(result["cpu_percent"], 2.857)
+        self.assertEqual([i["cpu_percent"] for i in result["intervals"]], [0, 10, 0])
+        self.assertEqual([i["seconds"] for i in result["intervals"]], [2, 2, 3])
+        self.assertEqual(len(result["rss_bytes"]), 4)
+
+    def test_invalid_counters_or_samples_outside_idle_window_are_rejected(self):
+        for times, counters in [([0, 2, 4, 9], [1, 1, 1, 1]),
+                                ([0, 2, 2, 6], [1, 1, 1, 1]),
+                                ([0, 2, 4, 6], [1, 1, 0, 1])]:
+            with self.subTest(times=times, counters=counters), self.assertRaises(RuntimeError):
+                self.measure(times, counters)
 
 
 class Frames(unittest.TestCase):

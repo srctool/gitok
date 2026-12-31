@@ -194,6 +194,8 @@ pub(crate) struct Gitok {
     palette: Option<gpui_kit::WeakEntity<palette::Palette>>,
     /// Proyek dibaca ulang sendiri saat berubah dari luar.
     keeps_up: bool,
+    #[cfg(not(feature = "production"))]
+    idle_trace: Option<flows::IdleTrace>,
     signal_restart: bool,
     update: Option<updates::Offer>,
     update_phase: Option<updates::Phase>,
@@ -330,6 +332,10 @@ impl Gitok {
             }),
             // Pengguna biasanya kembali dari editor atau terminal: perbarui.
             cx.observe_window_activation(window, |this, window, cx| {
+                #[cfg(not(feature = "production"))]
+                if let Some(trace) = &mut this.idle_trace {
+                    trace.activation(window.is_window_active());
+                }
                 motion::follow_system(cx);
                 // Hasil yang sudah terlihat; saat kembali, isinya bisa usang.
                 if !window.is_window_active() && this.done.take().is_some() {
@@ -403,6 +409,8 @@ impl Gitok {
             code_review_dialog: None,
             compose_all_editor: None,
             keeps_up: true,
+            #[cfg(not(feature = "production"))]
+            idle_trace: None,
             signal_restart,
             update: None,
             update_phase: None,
@@ -479,7 +487,9 @@ impl Render for Gitok {
                 let _ = writeln!(std::io::stdout(), "Gitok window ready");
             });
         }
-        div()
+        #[cfg(not(feature = "production"))]
+        let started = self.idle_trace.as_ref().map(|_| std::time::Instant::now());
+        let content = div()
             .id("gitok")
             .key_context(shortcuts::CONTEXT)
             .track_focus(&self.focus)
@@ -554,6 +564,11 @@ impl Render for Gitok {
             .on_drop(cx.listener(|this, dropped, window, cx| {
                 this.open_dropped(dropped, window, cx);
             }))
-            .child(self.render_drop_target(cx))
+            .child(self.render_drop_target(cx));
+        #[cfg(not(feature = "production"))]
+        if let (Some(trace), Some(started)) = (&mut self.idle_trace, started) {
+            trace.rendered(started);
+        }
+        content
     }
 }

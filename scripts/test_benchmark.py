@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from benchmark import frame_stats, idle, summary
+from benchmark import correlate_idle, frame_stats, idle, summary
 
 
 class Idle(unittest.TestCase):
@@ -30,6 +30,44 @@ class Idle(unittest.TestCase):
                                 ([0, 2, 4, 6], [1, 1, 0, 1])]:
             with self.subTest(times=times, counters=counters), self.assertRaises(RuntimeError):
                 self.measure(times, counters)
+
+
+class IdleTrace(unittest.TestCase):
+    def setUp(self):
+        self.events = dict(duration_us=900, initially_active=False,
+                           activation_us=[[50, True], [200, False], [225, True], [300, False]],
+                           render_us=[[10, 5], [190, 25], [200, 5], [300, 1], [700, 2]])
+        self.gui = dict(idle_events=self.events, idle_draws_9s=5)
+        self.idle = dict(intervals=[dict(start_us=100, end_us=200),
+                                    dict(start_us=200, end_us=300)])
+
+    def test_crossing_renders_and_focus_at_boundaries(self):
+        correlate_idle(self.gui, self.idle)
+        first, second = self.idle["intervals"]
+        self.assertEqual((first["renders"], first["render_us"]), (1, 10))
+        self.assertEqual((second["renders"], second["render_us"]), (1, 20))
+        self.assertEqual((first["focus_changes"], first["active_us"]), (0, 100))
+        self.assertEqual((second["focus_changes"], second["active_us"]), (2, 75))
+
+    def test_rejects_unaligned_samples_and_invalid_traces(self):
+        for field, bad in (("activation_us", [[90, True], [30, False]]),
+                           ("render_us", [[800, 101]] * 5), ("render_us", [])):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                correlate_idle(dict(self.gui, idle_events=dict(self.events, **{field: bad})), self.idle)
+        for left, right in ((199, 300), (201, 300), (200, 901), (200, 200)):
+            self.idle["intervals"][1].update(start_us=left, end_us=right)
+            with self.subTest(left=left, right=right), self.assertRaises(ValueError):
+                correlate_idle(self.gui, self.idle)
+
+    def test_delayed_cpu_sampler_and_legacy_binary(self):
+        with patch("benchmark.time.sleep"), patch("benchmark.time.time_ns", return_value=5_150_000), \
+                patch("benchmark.time.monotonic", side_effect=[1, 3, 5, 7]), \
+                patch("benchmark.sample", return_value=(0, 100)):
+            data = idle(42, epoch_us=5000)
+        self.assertEqual(data["intervals"][0]["start_us"], 150)
+        self.assertEqual(data["intervals"][-1]["end_us"], 6_000_150)
+        correlate_idle({}, data)
+        self.assertNotIn("renders", data["intervals"][0])
 
 
 class Frames(unittest.TestCase):

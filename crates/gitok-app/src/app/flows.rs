@@ -603,6 +603,64 @@ pub(super) static PROBE_STARTED: OnceLock<Instant> = OnceLock::new();
 pub(super) static READ_STARTED: OnceLock<Instant> = OnceLock::new();
 pub(super) static INSTALLED: OnceLock<Instant> = OnceLock::new();
 
+/// Recorded on the UI thread only during the nine-second idle phase.
+/// Duration measures Gitok::render, not a GPU presentation.
+#[derive(serde::Serialize)]
+pub(super) struct IdleTrace {
+    #[serde(skip)]
+    start: Instant,
+    duration_us: u128,
+    initially_active: bool,
+    activation_us: Vec<(u128, bool)>,
+    render_us: Vec<(u128, u128)>,
+    power: [String; 2],
+    thermal: [String; 2],
+}
+
+impl IdleTrace {
+    pub(super) fn activation(&mut self, active: bool) {
+        self.activation_us
+            .push((self.start.elapsed().as_micros(), active));
+    }
+
+    pub(super) fn rendered(&mut self, started: Instant) {
+        self.render_us.push((
+            (started - self.start).as_micros(),
+            started.elapsed().as_micros(),
+        ));
+    }
+}
+
+async fn idle_trace(flow: &mut Flow<'_>) -> IdleTrace {
+    flow.with(|app, window, cx| {
+        let power = format!("{:?}", cx.power_mode());
+        let thermal = format!("{:?}", cx.thermal_state());
+        // One shared wall-clock anchor, then monotonic offsets in each process.
+        let epoch_us = std::time::SystemTime::UNIX_EPOCH
+            .elapsed()
+            .unwrap()
+            .as_micros();
+        app.idle_trace = Some(IdleTrace {
+            start: Instant::now(),
+            duration_us: 0,
+            initially_active: window.is_window_active(),
+            activation_us: Vec::new(),
+            render_us: Vec::new(),
+            power: [power, String::new()],
+            thermal: [thermal, String::new()],
+        });
+        println!("GITOK_IDLE {} {epoch_us}", process::id());
+    });
+    flow.pause(Duration::from_secs(9)).await;
+    flow.with(|app, _, cx| {
+        let mut trace = app.idle_trace.take().unwrap();
+        trace.duration_us = trace.start.elapsed().as_micros();
+        trace.power[1] = format!("{:?}", cx.power_mode());
+        trace.thermal[1] = format!("{:?}", cx.thermal_state());
+        trace
+    })
+}
+
 async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
     let idle = Instant::now();
     flow.draw();
@@ -702,8 +760,7 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
         .drawn_while_fetching(repos, Duration::from_secs(1))
         .await;
     flow.pause(Duration::from_secs(2)).await;
-    println!("GITOK_IDLE {}", process::id());
-    let idle_frames = flow.drawn(Duration::from_secs(9)).await;
+    let idle_events = idle_trace(flow).await;
     let fixture = [&repos.root, &repos.auth, &repos.core_repo].map(|path| {
         serde_json::json!({
             "repo": path.file_name().unwrap().to_string_lossy(),
@@ -717,7 +774,8 @@ async fn benchmark(flow: &mut Flow<'_>, repos: &Repos) {
             "version": env!("CARGO_PKG_VERSION"), "viewport": format!("{size:?}"),
             "fixture": fixture, "startup_us": startup, "startup_stages_us": stages,
             "launch_stages_us": launch_stages, "window_stages_us": window_stages, "palette_us": input,
-            "cached_switch_us": cached, "fetch_draws_1s": frames, "idle_draws_9s": idle_frames,
+            "cached_switch_us": cached, "fetch_draws_1s": frames, "idle_draws_9s": idle_events.render_us.len(),
+            "idle_events": idle_events,
         })
     );
 }

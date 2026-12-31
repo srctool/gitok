@@ -35,7 +35,8 @@ def sample(pid):
     return ticks / os.sysconf("SC_CLK_TCK"), int(fields[21]) * os.sysconf("SC_PAGE_SIZE")
 
 
-def idle(pid):
+def idle(pid, epoch_us=None):
+    offset = time.time_ns() // 1000 - epoch_us if epoch_us is not None else None
     start = time.monotonic()
     cpu, rss = sample(pid)
     samples = [rss]
@@ -50,6 +51,9 @@ def idle(pid):
             raise RuntimeError("invalid idle CPU sample")
         intervals.append(dict(seconds=round(seconds, 3),
                               cpu_percent=round(100 * (end_cpu - previous_cpu) / seconds, 3)))
+        if offset is not None:
+            intervals[-1].update(start_us=offset + round((previous_time - start) * 1e6),
+                                 end_us=offset + round((end - start) * 1e6))
         previous_time, previous_cpu = end, end_cpu
         samples.append(rss)
     elapsed = end - start
@@ -57,6 +61,43 @@ def idle(pid):
         raise RuntimeError("idle sampling exceeded the idle window")
     return dict(seconds=round(elapsed, 3), cpu_percent=round(100 * (end_cpu - cpu) / elapsed, 3),
                 intervals=intervals, rss_bytes=samples, median_mb=statistics.median(samples) / 1_000_000)
+
+
+def correlate_idle(gui, measurements):
+    """Join CPU intervals and UI events on the idle phase's monotonic timeline."""
+    trace = gui.get("idle_events")
+    if trace is None:
+        return  # Reports from older binaries have no timing information.
+    duration = trace["duration_us"]
+    renders, changes = trace["render_us"], trace["activation_us"]
+    if (len(renders) != gui["idle_draws_9s"] or type(trace["initially_active"]) is not bool
+            or any(t < 0 or length < 0 or t + length > duration for t, length in renders)
+            or any(t < 0 or t > duration or type(active) is not bool for t, active in changes)
+            or any(a[0] > b[0] for a, b in zip(changes, changes[1:]))):
+        raise ValueError("Invalid idle UI trace")
+    previous = None
+    for interval in measurements["intervals"]:
+        left, right = interval["start_us"], interval["end_us"]
+        if not 0 <= left < right <= duration or (previous is not None and left != previous):
+            raise ValueError("CPU interval outside the idle trace or not contiguous")
+        previous = right
+        # Count starts once. Split a render spanning a boundary across both intervals.
+        interval["renders"] = sum(left <= t < right for t, _ in renders)
+        interval["render_us"] = sum(max(0, min(t + length, right) - max(t, left))
+                                    for t, length in renders)
+        interval["focus_changes"] = sum(left <= t < right for t, _ in changes)
+        active = trace["initially_active"]
+        active_us = 0
+        cursor = left
+        for t, state in changes:
+            if t >= right:
+                break
+            if t > cursor:
+                if active:
+                    active_us += t - cursor
+                cursor = t
+            active = state
+        interval["active_us"] = active_us + (right - cursor if active else 0)
 
 
 STAGES = {
@@ -164,7 +205,9 @@ def summary(paths):
                     "workflow" in gui, "operations" in run["resources"])
         validate_stages(gui)
         stages = ("startup_stages_us" in gui, "launch_stages_us" in gui, "window_stages_us" in gui)
-        return metadata, gui["version"], gui["viewport"], gui["fixture"], stages
+        trace = gui.get("idle_events", {})
+        return (metadata, gui["version"], gui["viewport"], gui["fixture"], stages,
+                trace.get("power"), trace.get("thermal"))
 
     first = runs[0]
     for path, run in zip(paths, runs):
@@ -254,6 +297,15 @@ def summary(paths):
     row("CPU diam (%)", 1, (run["idle"]["cpu_percent"] for run in runs))
     row("RAM diam (MB)", 150, (run["idle"]["median_mb"] for run in runs))
     row("Render repo (ms)", 100, (statistics.median(g["cached_switch_us"]) / 1000 for g in gui))
+    if "idle_events" in gui[0]:
+        print("\n| Proses | Interval | CPU (%) | Render | Durasi render (µs) | Perubahan fokus | Aktif (ms) |")
+        print("| ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        for number, run in enumerate(runs, 1):
+            correlate_idle(run["gui"], run["idle"])
+            for index, part in enumerate(run["idle"]["intervals"], 1):
+                print(f"| {number} | {index} | {part['cpu_percent']:.3f} | {part['renders']} | "
+                      f"{part['render_us']} | {part['focus_changes']} | {part['active_us'] / 1000:.3f} |"
+                      .replace(".", ","))
     for field, labels, title in [
         ("startup_stages_us", STAGES, "Tahap startup"),
         ("launch_stages_us", LAUNCH_STAGES, "Rincian peluncuran hingga jendela"),
@@ -539,7 +591,7 @@ def main():
                           stdout=subprocess.PIPE, text=True) as child:
         for line in child.stdout:
             if line.startswith("GITOK_IDLE "):
-                report["idle"] = idle(int(line.split()[1]))
+                report["idle"] = idle(*map(int, line.split()[1:]))
             elif line.startswith("GITOK_RESULT "):
                 report["gui"] = json.loads(line.split(" ", 1)[1])
             else:
@@ -552,6 +604,7 @@ def main():
         frame_stats(report["gui"], args.pacing)
     else:
         validate_stages(report["gui"])
+        correlate_idle(report["gui"], report["idle"])
     print(json.dumps(report, indent=2))
 
 

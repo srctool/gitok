@@ -304,6 +304,31 @@ Jika gambar sumber berubah, periksa lagi batas transparan dan garis
 production sebelum mengemas. Pada kanvas 256 piksel, sisi gambar
 sepanjang 206 piksel menyisakan 25 piksel di setiap tepi.
 
+[Pemeriksaan ICNS](../scripts/check-macos-icons.swift) membaca sepuluh representasi
+per kanal tanpa membuka aplikasi atau mengubah ikon. Jalankan dari akar repo.
+Perintah kedua memeriksa salinan yang digunakan kedua bundle.
+
+```sh
+swift scripts/check-macos-icons.swift
+swift scripts/check-macos-icons.swift "/Applications/Gitok.app/Contents/Resources/icon.icns" \
+    "Gitok Dev.app/Contents/Resources/icon.icns"
+```
+
+Pada macOS 27.2.1 tanggal 31 Desember 2026, ambang alfa 128 memisahkan
+bidang ikon dari bayangan tipis. Lebar × tinggi bidang dalam piksel
+diambil dari ICNS masing-masing, tanpa pembesaran Dock.
+
+| Kanvas | Gitok 0.2.4 | Gitok Dev 0.2.1 | Calculator | Notes |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 12 × 12 | 12 × 10 | 12 × 12 | 12 × 12 |
+| 32 | 26 × 26 | 26 × 24 | 26 × 26 | 26 × 26 |
+| 128 | 102 × 102 | 102 × 100 | 102 × 102 | 102 × 102 |
+| 256 | 206 × 206 | 206 × 204 | 206 × 206 | 206 × 206 |
+
+Sumber Dev memiliki sedikit ruang transparan tambahan di atas dan bawah.
+Skrip memeriksa margin tiap sisi dan menolak keluarga ukuran yang tidak
+lengkap, kedua ikon yang sama persis, serta aset tertukar.
+
 Bandingkan dua bundle dengan nama berbeda di jendela Finder yang sama.
 Buka keduanya dan periksa di Dock pada ukuran dan pembesaran yang sama.
 Gunakan Notes dan Calculator sebagai acuan. Periksa garis hitam, tepi

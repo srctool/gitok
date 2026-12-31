@@ -94,11 +94,7 @@ jobs:
           fi
           version=${tag#v}
           git merge-base --is-ancestor "$sha" origin/main
-          passed=$(gh run list --workflow ci.yml --commit "$sha" --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$passed" ]; then
-            echo "Wait for CI on main to pass for $sha and rerun this workflow." >&2
-            exit 1
-          fi
+          python3 scripts/release-version.py --check-ci "$sha"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
@@ -407,7 +403,7 @@ jobs:
         run: python3 scripts/release_assets.py publish
 
   sync-version:
-    name: Propose version update on main
+    name: Sync published version to main
     needs: [prepare, publish]
     if: >-
       github.ref_type == 'tag' && !cancelled() && needs.prepare.result == 'success' &&
@@ -416,40 +412,16 @@ jobs:
         needs.prepare.outputs.macos == 'false'))
     permissions:
       contents: write
-      pull-requests: write
+      actions: write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-      - name: Open version pull request
+          fetch-depth: 0
+      - name: Sync Cargo files and request CI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          branch="release/version-$tag"
-          python scripts/release-version.py "$tag"
-          if git diff --quiet -- Cargo.toml Cargo.lock; then exit 0; fi
-          existing=$(gh pr list --base main --head "$branch" --json number --jq '.[0].number // empty')
-          if [ -n "$existing" ]; then exit 0; fi
-          git switch -c "$branch"
-          git add Cargo.toml Cargo.lock
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Sync workspace version to $tag"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            git fetch origin "refs/heads/$branch"
-            git diff --exit-code HEAD FETCH_HEAD
-          else
-            git push origin "HEAD:refs/heads/$branch"
-          fi
-          if result=$(gh pr create --base main --head "$branch" --title "Sync workspace version to $tag" --body "Match Cargo.toml and Cargo.lock to the published release $tag." 2>&1); then
-            echo "$result"
-          elif [[ "$result" == *"GitHub Actions is not permitted to create or approve pull requests"* ]]; then
-            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"
-            echo "::warning::Repository policy requires a manual version PR. Open $url"
-            echo "### Manual version PR required" >> "$GITHUB_STEP_SUMMARY"
-            echo "[Review $branch and open the PR]($url) to sync Cargo.toml and Cargo.lock with $tag." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Failed to open version pull request for $branch." >&2
-            exit 1
-          fi
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: bash scripts/sync-release-version.sh
